@@ -22,6 +22,7 @@ import '../../power/providers/power_provider.dart';
 import '../../sensors/bloc/live_sensor_event.dart';
 import '../../sensors/models/live_sensor_snapshot.dart';
 import '../../sensors/providers/live_sensor_provider.dart';
+import '../../sensors/providers/nvidia_telemetry_provider.dart';
 import '../bloc/dgpu_bloc.dart';
 import '../bloc/dgpu_event.dart';
 import '../bloc/dgpu_state.dart';
@@ -55,6 +56,9 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
     final sensorState = ref.watch(liveSensorBlocProvider);
     final analytics = ref.watch(analyticsBlocProvider);
     final powerState = ref.watch(powerBlocProvider);
+    final nvidiaTelemetryEnabled = ref.watch(
+      nvidiaTelemetryProvider.select((state) => state.enabled),
+    );
     final bloc = ref.read(dgpuBlocProvider.bloc);
     final analyticsBloc = ref.read(analyticsBlocProvider.bloc);
     final accent = Theme.of(context).colorScheme.primary;
@@ -101,6 +105,7 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
             state: state,
             sensor: snapshot,
             isLoadingReadings: sensorState.isLoading,
+            nvidiaTelemetryEnabled: nvidiaTelemetryEnabled,
           ),
           const SizedBox(height: 16),
           TelemetryHistoryCard(
@@ -110,7 +115,9 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
             isCollecting: analytics.isCollecting,
             accentColor: accent,
             onWindowChanged: analyticsBloc.add,
-            options: _discreteHistoryOptions,
+            options: _discreteHistoryOptions(
+              nvidiaTelemetryEnabled: nvidiaTelemetryEnabled,
+            ),
           ),
           const SizedBox(height: 16),
           _ProcessesCard(
@@ -307,11 +314,13 @@ class _GpuOverview extends StatelessWidget {
     required this.state,
     required this.sensor,
     required this.isLoadingReadings,
+    required this.nvidiaTelemetryEnabled,
   });
 
   final DgpuState state;
   final LiveSensorSnapshot sensor;
   final bool isLoadingReadings;
+  final bool nvidiaTelemetryEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -392,9 +401,16 @@ class _GpuOverview extends StatelessWidget {
           if (gpu == null) ...[
             const SizedBox(height: 14),
             Text(
-              switch ((isLoadingReadings, state.isActive)) {
-                (true, _) => _loadingGpuReadings,
-                (_, false) => 'Live NVIDIA telemetry is unavailable while the GPU is suspended.',
+              switch ((
+                isLoadingReadings,
+                nvidiaTelemetryEnabled,
+                state.isActive,
+              )) {
+                (true, true, _) => _loadingGpuReadings,
+                (_, false, _) =>
+                  'Live NVIDIA readings are off so the GPU can sleep. '
+                      'Turn them on in Settings if you want live telemetry.',
+                (_, true, false) => 'Live NVIDIA telemetry is unavailable while the GPU is suspended.',
                 _ => 'Live NVIDIA telemetry is unavailable. Run nvidia-smi to check the driver.',
               },
               style: Theme.of(context).textTheme.bodySmall
@@ -553,7 +569,10 @@ class _GpuVendorMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final normalized = name.toLowerCase();
-    final vendor = normalized.contains('nvidia')
+    final vendor =
+        normalized.contains('nvidia') ||
+            normalized.contains('geforce') ||
+            normalized.contains('quadro')
         ? 'nvidia'
         : normalized.contains('amd') || normalized.contains('radeon')
         ? 'amd'
@@ -1189,26 +1208,36 @@ double? _gpuPower(SensorRecord record) => record.gpuPowerDrawW;
 double? _igpuUtilisation(SensorRecord record) => record.igpuUtilPercent;
 double? _igpuTemperature(SensorRecord record) => record.igpuTempC;
 
-const _discreteHistoryOptions = [
-  TelemetrySeriesOption(
-    label: 'Usage %',
-    unit: '%',
-    minimumY: 0,
-    maximumY: 100,
-    valueOf: _gpuUtilisation,
-  ),
-  TelemetrySeriesOption(
-    label: 'Temperature',
-    unit: '°C',
-    valueOf: _gpuTemperature,
-  ),
-  TelemetrySeriesOption(
-    label: 'Power draw',
-    unit: 'W',
-    minimumY: 0,
-    valueOf: _gpuPower,
-  ),
-];
+List<TelemetrySeriesOption> _discreteHistoryOptions({
+  required bool nvidiaTelemetryEnabled,
+}) {
+  final unavailableMessage = nvidiaTelemetryEnabled
+      ? null
+      : 'Turn on Live NVIDIA readings in Settings to record discrete GPU history.';
+  return [
+    TelemetrySeriesOption(
+      label: 'Usage %',
+      unit: '%',
+      minimumY: 0,
+      maximumY: 100,
+      valueOf: _gpuUtilisation,
+      unavailableMessage: unavailableMessage,
+    ),
+    TelemetrySeriesOption(
+      label: 'Temperature',
+      unit: '°C',
+      valueOf: _gpuTemperature,
+      unavailableMessage: unavailableMessage,
+    ),
+    TelemetrySeriesOption(
+      label: 'Power draw',
+      unit: 'W',
+      minimumY: 0,
+      valueOf: _gpuPower,
+      unavailableMessage: unavailableMessage,
+    ),
+  ];
+}
 
 const _integratedHistoryOptions = [
   TelemetrySeriesOption(

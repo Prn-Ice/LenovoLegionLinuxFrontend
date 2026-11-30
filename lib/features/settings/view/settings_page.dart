@@ -19,7 +19,9 @@ import '../../display/providers/display_provider.dart';
 import '../../diagnostics/view/diagnostics_page.dart';
 import '../../boot_logo/providers/boot_logo_provider.dart';
 import '../../boot_logo/view/boot_logo_controls.dart';
+import '../../sensors/bloc/nvidia_telemetry_bloc.dart';
 import '../../sensors/bloc/package_power_cubit.dart';
+import '../../sensors/providers/nvidia_telemetry_provider.dart';
 import '../../sensors/view/package_power_access.dart';
 import '../bloc/settings_event.dart';
 import '../providers/settings_provider.dart';
@@ -36,6 +38,7 @@ class SettingsPage extends ConsumerWidget {
     final display = ref.watch(displayBlocProvider);
     final readings = ref.watch(dashboardReadingsProvider);
     final packagePower = ref.watch(packagePowerProvider);
+    final nvidiaTelemetry = ref.watch(nvidiaTelemetryProvider);
 
     final textTheme = Theme.of(context).textTheme;
 
@@ -79,6 +82,18 @@ class SettingsPage extends ConsumerWidget {
             PackagePowerState.enabling || PackagePowerState.disabling => null,
             _ => (enabled) => _changePackagePower(context, ref, enabled),
           },
+        ),
+        const Divider(height: 16),
+        AppSwitchTile(
+          title: 'Live NVIDIA readings',
+          subtitle:
+              'Read usage, temperature, power, and VRAM with nvidia-smi '
+              'while the GPU is active. Polling can keep a hybrid GPU '
+              'from sleeping.',
+          value: nvidiaTelemetry.enabled,
+          onChanged: (enabled) => ref
+              .read(nvidiaTelemetryProvider.bloc)
+              .add(NvidiaTelemetryChanged(enabled)),
         ),
         const Divider(height: 16),
         ListTile(
@@ -260,6 +275,7 @@ class SettingsPage extends ConsumerWidget {
       errorMessage:
           state.appearanceErrorMessage ??
           readings.errorMessage ??
+          nvidiaTelemetry.errorMessage ??
           bootLogoState.errorMessage ??
           about.errorMessage ??
           devices.errorMessage ??

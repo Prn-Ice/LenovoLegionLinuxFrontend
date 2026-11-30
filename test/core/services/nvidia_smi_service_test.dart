@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -88,6 +89,61 @@ void main() {
       await runtime.delete();
       expect(await service.readSnapshot(), isNull);
       expect(calls, 1);
+    },
+  );
+
+  test(
+    'skips nvidia-smi while disabled and discards readings disabled in flight',
+    () async {
+      final root = await Directory.systemTemp.createTemp('nvidia-optin-');
+      addTearDown(() => root.delete(recursive: true));
+      final device = Directory('${root.path}/0000:02:00.0');
+      await Directory('${device.path}/power').create(recursive: true);
+      await File('${device.path}/vendor').writeAsString('0x10de');
+      await File('${device.path}/class').writeAsString('0x030200');
+      await File('${device.path}/power/runtime_status').writeAsString('active');
+
+      var enabled = false;
+      var calls = 0;
+      Completer<ProcessResult>? inFlight;
+      final started = Completer<void>();
+
+      final service = NvidiaSmiService(
+        pciDevicesPath: root.path,
+        isEnabled: () => enabled,
+        runProcess: (executable, arguments) async {
+          calls++;
+          if (inFlight case final completer?) {
+            started.complete();
+            return completer.future;
+          }
+          return ProcessResult(1, 0, 'GPU, 42, 100, 40, 0, 0, 1024, 5, P8', '');
+        },
+      );
+
+      expect(service.isEnabled, isFalse);
+      expect(await service.readSnapshot(), isNull);
+      expect(calls, 0);
+
+      enabled = true;
+      expect(service.isEnabled, isTrue);
+      expect((await service.readSnapshot())?.usagePercent, 42);
+      expect(calls, 1);
+
+      enabled = false;
+      expect(await service.readSnapshot(), isNull);
+      expect(calls, 1);
+
+      enabled = true;
+      inFlight = Completer<ProcessResult>();
+      final pending = service.readSnapshot();
+      await started.future;
+      enabled = false;
+      inFlight.complete(
+        ProcessResult(1, 0, 'GPU, 55, 100, 45, 0, 0, 1024, 8, P5', ''),
+      );
+      expect(await pending, isNull);
+      expect(calls, 2);
     },
   );
 }

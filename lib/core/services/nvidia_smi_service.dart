@@ -6,23 +6,32 @@ class NvidiaSmiService {
   NvidiaSmiService({
     this._pciDevicesPath = '/sys/bus/pci/devices',
     Future<ProcessResult> Function(String, List<String>)? runProcess,
-  }) : _runProcess = runProcess ?? Process.run;
+    bool Function()? isEnabled,
+  }) : _runProcess = runProcess ?? Process.run,
+       _isEnabled = isEnabled ?? _alwaysEnabled;
 
   final String _pciDevicesPath;
   final Future<ProcessResult> Function(String, List<String>) _runProcess;
+  final bool Function() _isEnabled;
 
-  /// Skip inactive devices before invoking nvidia-smi, which can wake a GPU.
+  static bool _alwaysEnabled() => true;
+
+  bool get isEnabled => _isEnabled();
+
+  /// Skip disabled or inactive devices before invoking nvidia-smi, which can
+  /// wake a sleeping GPU or keep an idle hybrid GPU awake.
   Future<GpuReading?> readSnapshot() async {
+    if (!_isEnabled()) return null;
     try {
       final address = await _activeDevice();
-      if (address == null) return null;
+      if (address == null || !_isEnabled()) return null;
       final result = await _runProcess('nvidia-smi', [
         '--id=$address',
         '--query-gpu=name,utilization.gpu,clocks.gr,temperature.gpu,'
             'fan.speed,memory.used,memory.total,power.draw,pstate',
         '--format=csv,noheader,nounits',
       ]).timeout(const Duration(seconds: 4));
-      if (result.exitCode != 0) return null;
+      if (!_isEnabled() || result.exitCode != 0) return null;
       return parseCsvOutput('${result.stdout}');
     } catch (_) {
       return null;

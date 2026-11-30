@@ -15,6 +15,7 @@ import '../services/package_power_telemetry_service.dart';
 import '../services/power_profile_service.dart';
 import '../services/xrandr_service.dart';
 import '../../features/analytics/models/sensor_record.dart';
+import '../../features/sensors/providers/nvidia_telemetry_provider.dart';
 
 typedef ControlTransportFactory = LegionControlTransport Function(
   Future<String> Function() resolveCliPath,
@@ -36,9 +37,12 @@ final legionCliServiceProvider = Provider<LegionCliService>((ref) {
   return service;
 });
 
-final nvidiaSmiServiceProvider = Provider<NvidiaSmiService>(
-  (ref) => NvidiaSmiService(),
-);
+final nvidiaSmiServiceProvider = Provider<NvidiaSmiService>((ref) {
+  final telemetry = ref.watch(nvidiaTelemetryProvider.bloc);
+  return NvidiaSmiService(
+    isEnabled: () => !telemetry.isClosed && telemetry.state.enabled,
+  );
+});
 
 final igpuSysfsServiceProvider = Provider<IgpuSysfsService>(
   (ref) => IgpuSysfsService(),

@@ -27,7 +27,9 @@ import 'package:legion_frontend/features/power/repository/power_repository.dart'
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_bloc.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
+import 'package:legion_frontend/features/sensors/providers/nvidia_telemetry_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
+import 'package:legion_frontend/features/sensors/repository/nvidia_telemetry_store.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:yaru/yaru.dart';
 
@@ -38,6 +40,8 @@ class _MockLiveSensorRepository extends Mock implements LiveSensorRepository {}
 class _MockPowerRepository extends Mock implements PowerRepository {}
 
 class _MockAnalyticsRepository extends Mock implements AnalyticsRepository {}
+
+class _MockNvidiaTelemetryStore extends Mock implements NvidiaTelemetryStore {}
 
 void main() {
   testWidgets('GPU shows graphics controls before live readings arrive', (
@@ -622,6 +626,79 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('discrete GPU explains when live NVIDIA readings are off', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      width: 420,
+      processes: const [],
+      nvidiaTelemetryEnabled: false,
+      dgpuActive: true,
+      dgpuReading: false,
+      history: const [],
+    );
+
+    expect(find.text('Active'), findsOneWidget);
+    expect(
+      find.text(
+        'Live NVIDIA readings are off so the GPU can sleep. '
+        'Turn them on in Settings if you want live telemetry.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Turn on Live NVIDIA readings in Settings to record discrete GPU history.',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'discrete GPU reports driver unavailable when opted in and active without readings',
+    (tester) async {
+      await _pumpPage(
+        tester,
+        width: 420,
+        processes: const [],
+        nvidiaTelemetryEnabled: true,
+        dgpuActive: true,
+        dgpuReading: false,
+      );
+
+      expect(
+        find.text(
+          'Live NVIDIA telemetry is unavailable. Run nvidia-smi to check the driver.',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'GPU identity uses NVIDIA mark for GeForce udev names when live telemetry is off',
+    (tester) async {
+      await _pumpPage(
+        tester,
+        width: 360,
+        processes: const [],
+        nvidiaTelemetryEnabled: false,
+        dgpuReading: false,
+        pciName: 'AD107M [GeForce RTX 4060 Max-Q / Mobile]',
+      );
+
+      expect(
+        find.text('AD107M [GeForce RTX 4060 Max-Q / Mobile]'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('gpu-vendor-nvidia')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<_MockDgpuRepository> _pumpPage(
@@ -631,12 +708,16 @@ Future<_MockDgpuRepository> _pumpPage(
   double textScale = 1,
   required List<GpuProcess>? processes,
   String gpuName = 'NVIDIA GeForce RTX 4060',
+  String pciName = 'NVIDIA Corporation AD107M',
   bool dgpuAvailable = true,
   bool? dgpuActive,
+  bool dgpuReading = true,
+  bool nvidiaTelemetryEnabled = true,
   GpuReading? igpu,
   GpuProcessScan? igpuProcesses,
   GraphicsModeStatus? graphicsModeStatus = _hybridStatus,
   Future<LiveSensorSnapshot>? pendingSensors,
+  List<SensorRecord>? history,
 }) async {
   tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
@@ -658,7 +739,7 @@ Future<_MockDgpuRepository> _pumpPage(
       processScan: processScan,
       pciAddress: dgpuAvailable ? '0000:01:00.0' : null,
       graphicsModeStatus: graphicsModeStatus,
-      name: 'NVIDIA Corporation AD107M',
+      name: pciName,
     ),
   );
   when(dgpuRepository.loadSnapshotAfterGraphicsWrite).thenAnswer(
@@ -667,7 +748,7 @@ Future<_MockDgpuRepository> _pumpPage(
       processScan: processScan,
       pciAddress: dgpuAvailable ? '0000:01:00.0' : null,
       graphicsModeStatus: graphicsModeStatus,
-      name: 'NVIDIA Corporation AD107M',
+      name: pciName,
     ),
   );
   for (final mode in const [
@@ -692,7 +773,7 @@ Future<_MockDgpuRepository> _pumpPage(
     if (pendingSensors != null) return pendingSensors;
     return _liveSensorSnapshot(
       gpuName,
-      dgpuReading: dgpuAvailable && (dgpuActive ?? true),
+      dgpuReading: dgpuAvailable && dgpuReading && (dgpuActive ?? true),
       igpu: igpu,
       igpuProcesses: igpuProcesses,
     );
@@ -711,34 +792,43 @@ Future<_MockDgpuRepository> _pumpPage(
   powerBloc.add(const PowerStarted());
   await powerLoaded;
 
-  final history = [
-    SensorRecord(
-      timestamp: DateTime.now().subtract(const Duration(minutes: 1)),
-      gpuUtilPercent: 32,
-      gpuPowerDrawW: 28,
-      gpuTempC: 61,
-    ),
-    SensorRecord(
-      timestamp: DateTime.now(),
-      gpuUtilPercent: 42,
-      gpuPowerDrawW: 38,
-      gpuTempC: 64,
-    ),
-  ];
+  final records =
+      history ??
+      [
+        SensorRecord(
+          timestamp: DateTime.now().subtract(const Duration(minutes: 1)),
+          gpuUtilPercent: 32,
+          gpuPowerDrawW: 28,
+          gpuTempC: 61,
+        ),
+        SensorRecord(
+          timestamp: DateTime.now(),
+          gpuUtilPercent: 42,
+          gpuPowerDrawW: 38,
+          gpuTempC: 64,
+        ),
+      ];
   final analyticsRepository = _MockAnalyticsRepository();
   when(analyticsRepository.pruneOldRecords).thenAnswer((_) async {});
-  when(analyticsRepository.recordReading).thenAnswer((_) async => history.last);
+  when(analyticsRepository.recordReading).thenAnswer(
+    (_) async => records.isNotEmpty
+        ? records.last
+        : SensorRecord(timestamp: DateTime.now()),
+  );
   when(() => analyticsRepository.readHistory(since: any(named: 'since')))
-      .thenReturn(history);
+      .thenReturn(records);
   final analyticsBloc = AnalyticsBloc(
     repository: analyticsRepository,
     pollInterval: const Duration(days: 1),
   );
+  final telemetryStore = _MockNvidiaTelemetryStore();
+  when(telemetryStore.load).thenReturn(nvidiaTelemetryEnabled);
 
   await tester.pumpWidget(
     ProviderScope(
       key: UniqueKey(),
       overrides: [
+        nvidiaTelemetryStoreProvider.overrideWithValue(telemetryStore),
         dgpuBlocProvider.overrideWith((ref) => dgpuBloc),
         liveSensorBlocProvider.overrideWith((ref) => sensorBloc),
         powerBlocProvider.overrideWith((ref) => powerBloc),
