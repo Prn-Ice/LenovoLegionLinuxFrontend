@@ -80,6 +80,7 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
 
     return AppPageBody(
       errorMessage:
+          powerState.errorMessage ??
           state.errorMessage ??
           sensorState.errorMessage ??
           analytics.errorMessage,
@@ -194,8 +195,8 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
       context,
       title: '${enabled ? 'Enable' : 'Disable'} GPU overclock',
       message:
-          'This changes the GPU overclock setting with privileged access. '
-          'Apply this change?',
+          'This changes the firmware’s GPU overclock setting. '
+          'Overclocking can increase heat, power use, and instability.',
       confirmLabel: 'Apply',
     );
     if (!context.mounted || !confirmed) return;
@@ -1022,13 +1023,6 @@ class _GpuPerformanceCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Optional firmware performance controls.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
           const SizedBox(height: 10),
           const Divider(height: 1),
           _DgpuSwitchRow(
@@ -1038,7 +1032,7 @@ class _GpuPerformanceCard extends StatelessWidget {
                 : null,
             title: 'GPU overclock',
             subtitle: isOverclockEnabled == null
-                ? 'Not supported on this device'
+                ? 'Firmware setting unavailable'
                 : boolEnabledLabel(isOverclockEnabled),
             accent: accent,
           ),

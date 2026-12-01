@@ -238,6 +238,25 @@ class PowerBloc extends Bloc<PowerEvent, PowerState> {
         emit(state.copyWith(isApplying: false));
         return;
       }
+      final actual = state.gpuOverclockEnabled;
+      if (actual != event.enabled) {
+        final action = event.enabled ? 'enable' : 'disable';
+        final result = switch (actual) {
+          true => 'The firmware still reports it as on.',
+          false => 'The firmware still reports it as off.',
+          null => 'The firmware setting is unavailable.',
+        };
+        emit(
+          state.copyWith(
+            isApplying: false,
+            errorMessage: AppFailure(
+              'Could not confirm the request to $action GPU overclocking. '
+              '$result Check the current setting before retrying.',
+            ),
+          ),
+        );
+        return;
+      }
       emit(
         state.copyWith(
           isApplying: false,
