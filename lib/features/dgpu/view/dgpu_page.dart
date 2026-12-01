@@ -22,7 +22,6 @@ import '../../power/providers/power_provider.dart';
 import '../../sensors/bloc/live_sensor_event.dart';
 import '../../sensors/models/live_sensor_snapshot.dart';
 import '../../sensors/providers/live_sensor_provider.dart';
-import '../../sensors/providers/nvidia_telemetry_provider.dart';
 import '../bloc/dgpu_bloc.dart';
 import '../bloc/dgpu_event.dart';
 import '../bloc/dgpu_state.dart';
@@ -56,23 +55,16 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
     final sensorState = ref.watch(liveSensorBlocProvider);
     final analytics = ref.watch(analyticsBlocProvider);
     final powerState = ref.watch(powerBlocProvider);
-    final nvidiaTelemetryEnabled = ref.watch(
-      nvidiaTelemetryProvider.select((state) => state.enabled),
-    );
     final bloc = ref.read(dgpuBlocProvider.bloc);
     final analyticsBloc = ref.read(analyticsBlocProvider.bloc);
     final accent = Theme.of(context).colorScheme.primary;
-
-    if (!state.hasLoaded) {
-      return const Center(child: YaruCircularProgressIndicator());
-    }
 
     final snapshot = sensorState.snapshot;
     final integratedGpu = snapshot.igpu;
     final integratedProcesses = snapshot.igpuProcesses;
     final discreteProcesses = state.processScan?.processes;
     final availableChannels = <_GpuChannel>[
-      if (state.isAvailable) _GpuChannel.discrete,
+      if (_shouldShowDiscreteGpu(state, snapshot.dgpu)) _GpuChannel.discrete,
       if (integratedGpu != null) _GpuChannel.integrated,
     ];
     final channel = availableChannels.contains(_channel)
@@ -105,7 +97,6 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
             state: state,
             sensor: snapshot,
             isLoadingReadings: sensorState.isLoading,
-            nvidiaTelemetryEnabled: nvidiaTelemetryEnabled,
           ),
           const SizedBox(height: 16),
           TelemetryHistoryCard(
@@ -115,25 +106,28 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
             isCollecting: analytics.isCollecting,
             accentColor: accent,
             onWindowChanged: analyticsBloc.add,
-            options: _discreteHistoryOptions(
-              nvidiaTelemetryEnabled: nvidiaTelemetryEnabled,
+            options: _discreteHistoryOptions,
+          ),
+          if (state.pciAddress != null) ...[
+            const SizedBox(height: 16),
+            _ProcessesCard(
+              key: const ValueKey('gpu-processes-discrete'),
+              title: 'Processes with NVIDIA devices open',
+              processes: discreteProcesses ?? const [],
+              loadingMessage: state.isLoadingProcesses
+                  ? 'Checking for open NVIDIA devices…'
+                  : null,
+              countLabel: discreteProcesses == null
+                  ? 'Unavailable'
+                  : '${discreteProcesses.length} found',
+              emptyMessage: discreteProcesses == null
+                  ? 'GPU process list unavailable.'
+                  : 'No visible processes have NVIDIA devices open.',
+              note:
+                  'The list includes processes this app can inspect. '
+                  'A process can keep a device open while the GPU sleeps.',
             ),
-          ),
-          const SizedBox(height: 16),
-          _ProcessesCard(
-            key: const ValueKey('gpu-processes-discrete'),
-            title: 'Processes with NVIDIA devices open',
-            processes: discreteProcesses ?? const [],
-            countLabel: discreteProcesses == null
-                ? 'Unavailable'
-                : '${discreteProcesses.length} found',
-            emptyMessage: discreteProcesses == null
-                ? 'GPU process list unavailable.'
-                : 'No visible processes have NVIDIA devices open.',
-            note:
-                'The list includes processes this app can inspect. '
-                'A process can keep a device open while the GPU sleeps.',
-          ),
+          ],
         ] else if (channel == _GpuChannel.integrated) ...[
           _IntegratedGpuCard(
             gpu: integratedGpu!,
@@ -156,6 +150,9 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
             key: const ValueKey('gpu-processes-integrated'),
             title: 'Processes on the integrated GPU',
             processes: integratedProcesses?.processes ?? const [],
+            loadingMessage: integratedProcesses == null && sensorState.isLoading
+                ? 'Checking integrated GPU processes…'
+                : null,
             countLabel: _integratedProcessCount(integratedProcesses),
             emptyMessage: _integratedProcessMessage(integratedProcesses),
             note:
@@ -200,6 +197,14 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
         ],
       ],
     );
+  }
+
+  bool _shouldShowDiscreteGpu(DgpuState state, GpuReading? liveReading) {
+    if (state.isAvailable) return true;
+    if (state.hasCheckedPci) return false;
+
+    final topology = state.graphicsModeStatus?.effectiveState;
+    return liveReading != null || topology == DgpuTopology.attached;
   }
 
   Future<void> _setOverclock(BuildContext context, bool enabled) async {
@@ -314,19 +319,41 @@ class _GpuOverview extends StatelessWidget {
     required this.state,
     required this.sensor,
     required this.isLoadingReadings,
-    required this.nvidiaTelemetryEnabled,
   });
 
   final DgpuState state;
   final LiveSensorSnapshot sensor;
   final bool isLoadingReadings;
-  final bool nvidiaTelemetryEnabled;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final gpu = sensor.dgpu;
     final name = gpu?.name ?? state.name ?? 'NVIDIA discrete GPU';
+    final metrics = [
+      if (gpu?.usagePercent != null)
+        _GpuMetric(
+          value: _measurement(gpu!.usagePercent, '%', 0),
+          label: 'Usage',
+        ),
+      if (gpu?.performanceState != null)
+        _GpuMetric(value: gpu!.performanceState!, label: 'Power state'),
+      if (gpu?.tempC != null)
+        _GpuMetric(
+          value: _measurement(gpu!.tempC, '°', 0),
+          label: 'Temperature',
+        ),
+      if (gpu?.powerDrawW != null)
+        _GpuMetric(
+          value: _measurement(gpu!.powerDrawW, 'W', 1),
+          label: 'Power draw',
+        ),
+      if (gpu?.vramUsedGb != null && gpu?.vramTotalGb != null)
+        _GpuMetric(
+          value: _vramLabel(gpu!.vramUsedGb, gpu.vramTotalGb),
+          label: 'VRAM',
+        ),
+    ];
     return SurfaceCard(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
       child: Column(
@@ -356,63 +383,31 @@ class _GpuOverview extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleMedium
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
-                    Text(
-                      'GPU · '
-                      '${state.graphicsModeStatus?.selectedMode.label ?? 'Graphics mode unavailable'}',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: scheme.onSurfaceVariant),
-                    ),
+                    if (state.graphicsModeStatus case final status?)
+                      Text(
+                        'GPU · ${status.selectedMode.label}',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              _RuntimeBadge(isActive: state.isActive),
+              if (state.isActive case final isActive?) ...[
+                const SizedBox(width: 12),
+                _RuntimeBadge(isActive: isActive),
+              ],
             ],
           ),
-          const SizedBox(height: 18),
-          Wrap(
-            spacing: 26,
-            runSpacing: 14,
-            children: [
-              if (gpu?.usagePercent != null)
-                _GpuMetric(
-                  value: _measurement(gpu!.usagePercent, '%', 0),
-                  label: 'Usage',
-                ),
-              if (gpu?.performanceState != null)
-                _GpuMetric(value: gpu!.performanceState!, label: 'Power state'),
-              if (gpu?.tempC != null)
-                _GpuMetric(
-                  value: _measurement(gpu!.tempC, '°', 0),
-                  label: 'Temperature',
-                ),
-              if (gpu?.powerDrawW != null)
-                _GpuMetric(
-                  value: _measurement(gpu!.powerDrawW, 'W', 1),
-                  label: 'Power draw',
-                ),
-              if (gpu?.vramUsedGb != null && gpu?.vramTotalGb != null)
-                _GpuMetric(
-                  value: _vramLabel(gpu!.vramUsedGb, gpu.vramTotalGb),
-                  label: 'VRAM',
-                ),
-            ],
-          ),
-          if (gpu == null) ...[
+          if (metrics.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            Wrap(spacing: 26, runSpacing: 14, children: metrics),
+          ],
+          if (gpu == null && !isLoadingReadings) ...[
             const SizedBox(height: 14),
             Text(
-              switch ((
-                isLoadingReadings,
-                nvidiaTelemetryEnabled,
-                state.isActive,
-              )) {
-                (true, true, _) => _loadingGpuReadings,
-                (_, false, _) =>
-                  'Live NVIDIA readings are off so the GPU can sleep. '
-                      'Turn them on in Settings if you want live telemetry.',
-                (_, true, false) => 'Live NVIDIA telemetry is unavailable while the GPU is suspended.',
-                _ => 'Live NVIDIA telemetry is unavailable. Run nvidia-smi to check the driver.',
-              },
+              state.isActive == false
+                  ? 'Live NVIDIA telemetry is unavailable while the GPU is suspended.'
+                  : 'Live NVIDIA telemetry is unavailable. Run nvidia-smi to check the driver.',
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: scheme.onSurfaceVariant),
             ),
@@ -522,12 +517,11 @@ class _IntegratedGpuCard extends StatelessWidget {
 class _RuntimeBadge extends StatelessWidget {
   const _RuntimeBadge({required this.isActive});
 
-  final bool? isActive;
+  final bool isActive;
 
   @override
   Widget build(BuildContext context) {
-    final active = isActive == true;
-    final color = active
+    final color = isActive
         ? const Color(0xff3FBF6F)
         : Theme.of(context).colorScheme.onSurfaceVariant;
     return DecoratedBox(
@@ -547,11 +541,7 @@ class _RuntimeBadge extends StatelessWidget {
             ),
             const SizedBox(width: 7),
             Text(
-              isActive == null
-                  ? 'Unknown'
-                  : active
-                  ? 'Active'
-                  : 'Inactive',
+              isActive ? 'Active' : 'Inactive',
               style: TextStyle(color: color, fontWeight: FontWeight.w600),
             ),
           ],
@@ -569,10 +559,7 @@ class _GpuVendorMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final normalized = name.toLowerCase();
-    final vendor =
-        normalized.contains('nvidia') ||
-            normalized.contains('geforce') ||
-            normalized.contains('quadro')
+    final vendor = normalized.contains('nvidia')
         ? 'nvidia'
         : normalized.contains('amd') || normalized.contains('radeon')
         ? 'amd'
@@ -634,6 +621,7 @@ class _ProcessesCard extends StatelessWidget {
     required this.emptyMessage,
     required this.note,
     this.countLabel,
+    this.loadingMessage,
   });
 
   final String title;
@@ -641,6 +629,7 @@ class _ProcessesCard extends StatelessWidget {
   final String emptyMessage;
   final String note;
   final String? countLabel;
+  final String? loadingMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -660,11 +649,12 @@ class _ProcessesCard extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleSmall
                     ?.copyWith(fontWeight: FontWeight.w700),
               ),
-              Text(
-                countLabel ?? '${processes.length} running',
-                style: monoFactStyle(scheme)
-                    .copyWith(color: scheme.onSurfaceVariant, fontSize: 11),
-              ),
+              if (loadingMessage == null)
+                Text(
+                  countLabel ?? '${processes.length} running',
+                  style: monoFactStyle(scheme)
+                      .copyWith(color: scheme.onSurfaceVariant, fontSize: 11),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -673,7 +663,7 @@ class _ProcessesCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 20),
               child: Center(
                 child: Text(
-                  emptyMessage,
+                  loadingMessage ?? emptyMessage,
                   textAlign: TextAlign.center,
                   style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
@@ -765,7 +755,8 @@ class _GraphicsModeCard extends StatelessWidget {
                       ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
-              _ReconciliationBadge(status: status),
+              if (state.hasLoadedGraphicsMode)
+                _ReconciliationBadge(status: status),
             ],
           ),
           const SizedBox(height: 4),
@@ -777,7 +768,9 @@ class _GraphicsModeCard extends StatelessWidget {
           const SizedBox(height: 16),
           if (status == null)
             Text(
-              'Graphics status is unavailable. Use Refresh to reload it before changing modes.',
+              state.hasLoadedGraphicsMode
+                  ? 'Graphics status is unavailable. Use Refresh to reload it before changing modes.'
+                  : 'Checking graphics mode…',
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: scheme.onSurfaceVariant),
             )
@@ -1208,36 +1201,26 @@ double? _gpuPower(SensorRecord record) => record.gpuPowerDrawW;
 double? _igpuUtilisation(SensorRecord record) => record.igpuUtilPercent;
 double? _igpuTemperature(SensorRecord record) => record.igpuTempC;
 
-List<TelemetrySeriesOption> _discreteHistoryOptions({
-  required bool nvidiaTelemetryEnabled,
-}) {
-  final unavailableMessage = nvidiaTelemetryEnabled
-      ? null
-      : 'Turn on Live NVIDIA readings in Settings to record discrete GPU history.';
-  return [
-    TelemetrySeriesOption(
-      label: 'Usage %',
-      unit: '%',
-      minimumY: 0,
-      maximumY: 100,
-      valueOf: _gpuUtilisation,
-      unavailableMessage: unavailableMessage,
-    ),
-    TelemetrySeriesOption(
-      label: 'Temperature',
-      unit: '°C',
-      valueOf: _gpuTemperature,
-      unavailableMessage: unavailableMessage,
-    ),
-    TelemetrySeriesOption(
-      label: 'Power draw',
-      unit: 'W',
-      minimumY: 0,
-      valueOf: _gpuPower,
-      unavailableMessage: unavailableMessage,
-    ),
-  ];
-}
+const _discreteHistoryOptions = [
+  TelemetrySeriesOption(
+    label: 'Usage %',
+    unit: '%',
+    minimumY: 0,
+    maximumY: 100,
+    valueOf: _gpuUtilisation,
+  ),
+  TelemetrySeriesOption(
+    label: 'Temperature',
+    unit: '°C',
+    valueOf: _gpuTemperature,
+  ),
+  TelemetrySeriesOption(
+    label: 'Power draw',
+    unit: 'W',
+    minimumY: 0,
+    valueOf: _gpuPower,
+  ),
+];
 
 const _integratedHistoryOptions = [
   TelemetrySeriesOption(

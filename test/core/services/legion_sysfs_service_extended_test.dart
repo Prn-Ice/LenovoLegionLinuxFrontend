@@ -236,6 +236,9 @@ void main() {
     sensor(2, 'legion_hwmon', 49000);
     write('sys/class/hwmon/hwmon2/temp2_label', 'CPU Temperature');
     write('sys/class/hwmon/hwmon2/temp2_input', 61000);
+    sensor(5, 'nvidia', 52000);
+    sensor(6, 'nouveau', 52000);
+    expect(await service.readGpuTempC(), isNull);
     sensor(3, 'amdgpu', 62500);
     sensor(4, 'nvme', 38500);
     expect(await service.readCpuTempC(), 61);

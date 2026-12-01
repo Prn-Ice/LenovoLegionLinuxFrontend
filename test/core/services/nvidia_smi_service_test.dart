@@ -93,57 +93,70 @@ void main() {
   );
 
   test(
-    'skips nvidia-smi while disabled and discards readings disabled in flight',
+    'live readings and history share a query and allow time for suspend',
     () async {
-      final root = await Directory.systemTemp.createTemp('nvidia-optin-');
+      final root = await Directory.systemTemp.createTemp('nvidia-idle-');
       addTearDown(() => root.delete(recursive: true));
       final device = Directory('${root.path}/0000:02:00.0');
       await Directory('${device.path}/power').create(recursive: true);
       await File('${device.path}/vendor').writeAsString('0x10de');
       await File('${device.path}/class').writeAsString('0x030200');
-      await File('${device.path}/power/runtime_status').writeAsString('active');
+      final runtime = File('${device.path}/power/runtime_status');
+      await runtime.writeAsString('active');
 
-      var enabled = false;
+      var elapsed = Duration.zero;
+      var usage = '0';
       var calls = 0;
-      Completer<ProcessResult>? inFlight;
       final started = Completer<void>();
-
+      final release = Completer<void>();
       final service = NvidiaSmiService(
         pciDevicesPath: root.path,
-        isEnabled: () => enabled,
-        runProcess: (executable, arguments) async {
+        elapsed: () => elapsed,
+        runProcess: (_, _) async {
           calls++;
-          if (inFlight case final completer?) {
-            started.complete();
-            return completer.future;
-          }
-          return ProcessResult(1, 0, 'GPU, 42, 100, 40, 0, 0, 1024, 5, P8', '');
+          if (!started.isCompleted) started.complete();
+          await release.future;
+          return ProcessResult(
+            1,
+            0,
+            'GPU, $usage, 100, 40, 0, 0, 1024, 5, P8',
+            '',
+          );
         },
       );
-
-      expect(service.isEnabled, isFalse);
-      expect(await service.readSnapshot(), isNull);
-      expect(calls, 0);
-
-      enabled = true;
-      expect(service.isEnabled, isTrue);
-      expect((await service.readSnapshot())?.usagePercent, 42);
-      expect(calls, 1);
-
-      enabled = false;
-      expect(await service.readSnapshot(), isNull);
-      expect(calls, 1);
-
-      enabled = true;
-      inFlight = Completer<ProcessResult>();
-      final pending = service.readSnapshot();
+      final live = service.readSnapshot();
       await started.future;
-      enabled = false;
-      inFlight.complete(
-        ProcessResult(1, 0, 'GPU, 55, 100, 45, 0, 0, 1024, 8, P5', ''),
+      final history = service.readSnapshot(allowCached: false);
+      release.complete();
+      expect((await live)?.usagePercent, 0);
+      expect((await history)?.usagePercent, 0);
+      elapsed = const Duration(seconds: 29);
+      expect((await service.readSnapshot())?.tempC, 40);
+      expect(await service.readSnapshot(allowCached: false), isNull);
+      expect(calls, 1);
+
+      await runtime.writeAsString('suspended');
+      expect(await service.readSnapshot(), isNull);
+      expect(calls, 1);
+      usage = '68';
+      await runtime.writeAsString('active');
+      expect((await service.readSnapshot())?.usagePercent, 68);
+      expect(
+        (await service.readSnapshot(allowCached: false))?.usagePercent,
+        68,
       );
-      expect(await pending, isNull);
-      expect(calls, 2);
+      expect(calls, 3);
+
+      await File('${device.path}/power/autosuspend_delay_ms')
+          .writeAsString('60000');
+      usage = 'N/A';
+      expect((await service.readSnapshot())?.tempC, 40);
+      elapsed += const Duration(seconds: 60);
+      expect(await service.readSnapshot(allowCached: false), isNull);
+      expect(calls, 4);
+      elapsed += const Duration(seconds: 2);
+      expect((await service.readSnapshot(allowCached: false))?.tempC, 40);
+      expect(calls, 5);
     },
   );
 }

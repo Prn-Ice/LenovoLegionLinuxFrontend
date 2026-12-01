@@ -24,9 +24,7 @@ import 'package:legion_frontend/features/automation/repository/automation_reposi
 import 'package:legion_frontend/features/lighting/providers/lighting_provider.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
-import 'package:legion_frontend/features/sensors/providers/nvidia_telemetry_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
-import 'package:legion_frontend/features/sensors/repository/nvidia_telemetry_store.dart';
 import 'package:legion_frontend/features/settings/providers/settings_provider.dart';
 import 'package:legion_frontend/features/settings/repository/appearance_store.dart';
 import 'package:yaru/yaru.dart';
@@ -281,9 +279,6 @@ class SafeApp {
           liveSensorRepositoryProvider.overrideWithValue(_NoLiveSensors()),
           appearanceStoreProvider.overrideWithValue(
             AppearanceStore(Hive.box<dynamic>('preferences')),
-          ),
-          nvidiaTelemetryStoreProvider.overrideWithValue(
-            NvidiaTelemetryStore(Hive.box<dynamic>('preferences')),
           ),
         ], additionalOverrides),
         child: const LegionFrontendApp(),
@@ -572,10 +567,7 @@ class _NoDaemon implements PowerProfilesDaemonClient {
 
 class _NoNvidia implements NvidiaSmiService {
   @override
-  bool get isEnabled => false;
-
-  @override
-  Future<GpuReading?> readSnapshot() async => null;
+  Future<GpuReading?> readSnapshot({bool allowCached = true}) async => null;
 }
 
 class _NoPackagePower implements PackagePowerTelemetryClient {
@@ -593,6 +585,7 @@ class _NoPackagePower implements PackagePowerTelemetryClient {
 
 class _NoLiveSensors implements LiveSensorRepository {
   @override
-  Future<LiveSensorSnapshot> loadSnapshot() async =>
-      LiveSensorSnapshot.initial();
+  Future<LiveSensorSnapshot> loadSnapshot({
+    void Function(LiveSensorSnapshot)? onReading,
+  }) async => LiveSensorSnapshot.initial();
 }

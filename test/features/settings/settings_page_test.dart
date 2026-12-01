@@ -14,6 +14,7 @@ import 'package:legion_frontend/features/dashboard/models/dashboard_metric.dart'
 import 'package:legion_frontend/features/dashboard/providers/dashboard_readings_provider.dart';
 import 'package:legion_frontend/features/about/repository/about_repository.dart';
 import 'package:legion_frontend/features/about/providers/about_provider.dart';
+import 'package:legion_frontend/features/boot_logo/models/boot_logo_image.dart';
 import 'package:legion_frontend/features/boot_logo/models/boot_logo_snapshot.dart';
 import 'package:legion_frontend/features/boot_logo/models/boot_logo_status.dart';
 import 'package:legion_frontend/features/boot_logo/providers/boot_logo_provider.dart';
@@ -24,8 +25,6 @@ import 'package:legion_frontend/features/devices/repository/devices_repository.d
 import 'package:legion_frontend/features/display/models/display_snapshot.dart';
 import 'package:legion_frontend/features/display/providers/display_provider.dart';
 import 'package:legion_frontend/features/display/repository/display_repository.dart';
-import 'package:legion_frontend/features/sensors/providers/nvidia_telemetry_provider.dart';
-import 'package:legion_frontend/features/sensors/repository/nvidia_telemetry_store.dart';
 import 'package:legion_frontend/features/settings/providers/settings_provider.dart';
 import 'package:legion_frontend/features/settings/view/settings_page.dart';
 import 'package:mocktail/mocktail.dart';
@@ -43,8 +42,6 @@ class DevicesRepo extends Mock implements DevicesRepository {}
 class DisplayRepo extends Mock implements DisplayRepository {}
 
 class PowerClient extends Mock implements PackagePowerTelemetryClient {}
-
-class NvidiaStore extends Mock implements NvidiaTelemetryStore {}
 
 class ManifestBundle extends CachingAssetBundle {
   @override
@@ -67,14 +64,12 @@ void main() {
     'appearance',
     'dashboard readings',
     'CPU power readings',
-    'Live NVIDIA readings',
   ]) {
     testWidgets('Settings $scenario uses the current provider', (tester) async {
       if (scenario == 'appearance' ||
           scenario == 'boot logo' ||
           scenario == 'dashboard readings' ||
-          scenario == 'CPU power readings' ||
-          scenario == 'Live NVIDIA readings') {
+          scenario == 'CPU power readings') {
         tester.view.physicalSize = const Size(420, 500);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -89,10 +84,12 @@ void main() {
           requiredHeight: 0,
         ),
       );
+      final image = BootLogoImage(Uint8List(0), 1, 1);
       for (final repo in [boot, nextBoot]) {
+        when(() => repo.readImage(any())).thenAnswer((_) async => image);
         when(repo.loadSnapshot).thenAnswer((_) async => logo);
       }
-      when(() => boot.enableBootLogo('/tmp/logo.png')).thenThrow(
+      when(() => boot.enableBootLogo('/tmp/logo.png', image)).thenThrow(
         const BootLogoRepositoryException(
           'Could not apply boot logo',
           kind: AppFailureKind.helperSetup,
@@ -231,32 +228,6 @@ void main() {
         await tester.pumpAndSettle();
         verify(power.disable).called(1);
         expect(tester.widget<YaruSwitchListTile>(tile).value, isFalse);
-      } else if (scenario == 'Live NVIDIA readings') {
-        final tile = find.widgetWithText(
-          YaruSwitchListTile,
-          'Live NVIDIA readings',
-        );
-        final label = find.text('Live NVIDIA readings');
-        await tester.ensureVisible(tile);
-        await tester.pumpAndSettle();
-        expect(find.textContaining('nvidia-smi'), findsOneWidget);
-        expect(
-          find.textContaining('keep a hybrid GPU from sleeping'),
-          findsOneWidget,
-        );
-        expect(tester.widget<YaruSwitchListTile>(tile).value, isFalse);
-        expect(container.read(nvidiaTelemetryProvider).enabled, isFalse);
-
-        await tester.tap(label);
-        await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsNothing);
-        expect(tester.widget<YaruSwitchListTile>(tile).value, isTrue);
-        expect(container.read(nvidiaTelemetryProvider).enabled, isTrue);
-
-        await tester.tap(label);
-        await tester.pumpAndSettle();
-        expect(tester.widget<YaruSwitchListTile>(tile).value, isFalse);
-        expect(container.read(nvidiaTelemetryProvider).enabled, isFalse);
       } else if (scenario == 'dashboard readings') {
         expect(find.text('Battery'), findsNothing);
         expect(
@@ -327,12 +298,12 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Cancel').last);
         await tester.pumpAndSettle();
-        verifyNever(() => boot.enableBootLogo('/tmp/logo.png'));
+        verifyNever(() => boot.enableBootLogo('/tmp/logo.png', image));
         await tester.tap(find.text('Apply Custom Logo'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Apply').last);
         await tester.pumpAndSettle();
-        verify(() => boot.enableBootLogo('/tmp/logo.png')).called(1);
+        verify(() => boot.enableBootLogo('/tmp/logo.png', image)).called(1);
         expect(find.text('Administrator access needs setup'), findsOneWidget);
         expect(
           container.read(bootLogoBlocProvider).errorMessage?.kind,
@@ -589,85 +560,4 @@ void main() {
       },
     );
   }
-
-  testWidgets(
-    'Settings surfaces Live NVIDIA readings storage errors without changing value',
-    (tester) async {
-      final boot = BootRepo();
-      when(boot.loadSnapshot)
-          .thenAnswer((_) async => const BootLogoSnapshot(status: null));
-      final about = AboutRepo();
-      when(about.loadSnapshot).thenThrow(Exception('unavailable'));
-      final devices = DevicesRepo();
-      when(devices.loadSnapshot).thenAnswer(
-        (_) async => const DevicesSnapshot(
-          touchpadEnabled: null,
-          touchpadSupported: false,
-          winKeyEnabled: null,
-          winKeySupported: false,
-          fnLockEnabled: null,
-          fnLockSupported: false,
-          cameraEnabled: null,
-          cameraSupported: false,
-        ),
-      );
-      final display = DisplayRepo();
-      when(display.loadSnapshot).thenAnswer(
-        (_) async => const DisplaySnapshot(
-          overdriveEnabled: null,
-          overdriveSupported: false,
-          xrandrOutputName: null,
-          availableRefreshRates: null,
-          currentRefreshRate: null,
-        ),
-      );
-      final nvidiaStore = NvidiaStore();
-      when(nvidiaStore.load).thenReturn(false);
-      when(() => nvidiaStore.save(true)).thenThrow(StateError('disk full'));
-
-      final container = ProviderContainer.test(
-        overrides: [
-          bootLogoRepositoryProvider.overrideWithValue(boot),
-          aboutRepositoryProvider.overrideWithValue(about),
-          devicesRepositoryProvider.overrideWithValue(devices),
-          displayRepositoryProvider.overrideWithValue(display),
-          nvidiaTelemetryStoreProvider.overrideWithValue(nvidiaStore),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const MaterialApp(home: Scaffold(body: SettingsPage())),
-        ),
-      );
-      await tester.pumpAndSettle();
-      if (find.text('Close').evaluate().isNotEmpty) {
-        await tester.tap(find.text('Close').last);
-        await tester.pumpAndSettle();
-      }
-
-      final tile = find.widgetWithText(
-        YaruSwitchListTile,
-        'Live NVIDIA readings',
-      );
-      await tester.ensureVisible(tile);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Live NVIDIA readings'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Action could not be completed'), findsOneWidget);
-      expect(
-        find.textContaining('Could not save NVIDIA telemetry preferences.'),
-        findsOneWidget,
-      );
-      expect(tester.widget<YaruSwitchListTile>(tile).value, isFalse);
-      expect(container.read(nvidiaTelemetryProvider).enabled, isFalse);
-
-      await tester.tap(find.text('Close').last);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    },
-  );
 }

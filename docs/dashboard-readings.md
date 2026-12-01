@@ -23,13 +23,14 @@ uses a measurement from the other GPU.
   hwmon directory. The app recognizes the kernel's `gpu_metrics` format 2 and 3
   APU layouts. Other layouts, unreadable metrics, and ambiguous multiple-APU
   configurations stay hidden rather than guessing which GPU is integrated.
-- **NVIDIA dGPU usage:** off by default so hybrid GPUs can sleep. Turn on
-  **Live NVIDIA readings** under **Settings → Hardware control** to query
-  `nvidia-smi` by the NVIDIA display controller's PCI address while the GPU is
-  active. Polling `nvidia-smi` can keep an already-awake hybrid GPU from
-  sleeping. Even when enabled, the telemetry reader skips suspended devices and
-  systems with multiple NVIDIA display controllers. Missing driver/tool support
-  stays hidden.
+- **NVIDIA dGPU readings** come from a single `nvidia-smi` query to the
+  display controller's PCI address. When usage reaches zero or the driver
+  cannot report it, the dashboard keeps the last sample while the GPU is awake.
+  The app waits at least 30 seconds before querying again so the GPU can
+  sleep. A longer kernel autosuspend delay extends the wait. History records
+  fresh samples only. While the GPU sleeps, the app checks its power state in
+  sysfs. Readings return when the app sees it wake. Systems with multiple
+  NVIDIA display controllers omit these readings.
 - **Intel iGPU and other discrete GPU drivers:** usage is not supported yet.
 
 AMD's firmware computes the usage percentage from GPU activity. We use its
@@ -68,13 +69,10 @@ The GPU page shows processes for the selected GPU card.
    Dashboard: that row should be hidden while the other selected readings remain.
 3. Close and reopen the app. The iGPU usage row should remain hidden.
 4. Re-enable the row. It should return when the driver provides a reading.
-5. With **Live NVIDIA readings** off (the default), dGPU usage, temperature,
-   power, and VRAM stay hidden on the Dashboard, and the GPU page notes that
-   live NVIDIA readings are off so the GPU can sleep. Turn on **Live NVIDIA
-   readings** under **Settings → Hardware control** to show live readings while
-   the dGPU is active; with the dGPU suspended, expect those readings to
-   disappear while CPU and iGPU readings continue. A genuine idle reading
-   should display 0%.
+5. Leave the Dashboard open and run a workload on the NVIDIA GPU. Expect
+   usage, clocks, temperature, and other supported readings. Stop the workload.
+   When the GPU suspends, its readings should disappear while CPU and iGPU
+   updates continue. Start the workload again. Its readings should return.
 6. Open the GPU page on a hybrid laptop. Switch between **Discrete GPU** and
    **Integrated GPU**. Each view shows that card's temperature history and
    process list.

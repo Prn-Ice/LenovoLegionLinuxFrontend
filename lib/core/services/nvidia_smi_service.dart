@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import '../models/gpu_reading.dart';
@@ -6,35 +7,107 @@ class NvidiaSmiService {
   NvidiaSmiService({
     this._pciDevicesPath = '/sys/bus/pci/devices',
     Future<ProcessResult> Function(String, List<String>)? runProcess,
-    bool Function()? isEnabled,
-  }) : _runProcess = runProcess ?? Process.run,
-       _isEnabled = isEnabled ?? _alwaysEnabled;
+    Duration Function()? elapsed,
+  }) : _runProcess = runProcess ?? _runNvidiaSmi,
+       _elapsed = elapsed ?? _startClock();
 
   final String _pciDevicesPath;
   final Future<ProcessResult> Function(String, List<String>) _runProcess;
-  final bool Function() _isEnabled;
+  final Duration Function() _elapsed;
+  Future<GpuReading?>? _pending;
+  String? _quietDevice;
+  Duration _retryAt = Duration.zero;
+  GpuReading? _idleReading;
 
-  static bool _alwaysEnabled() => true;
+  static Duration Function() _startClock() {
+    final clock = Stopwatch()..start();
+    return () => clock.elapsed;
+  }
 
-  bool get isEnabled => _isEnabled();
+  /// The live view keeps the last idle sample until the GPU sleeps. History
+  /// requests fresh samples so a pause leaves a gap in its measurements.
+  Future<GpuReading?> readSnapshot({bool allowCached = true}) async {
+    final reading = await (_pending ??= _sample().whenComplete(
+      () => _pending = null,
+    ));
+    return reading ?? (allowCached ? _idleReading : null);
+  }
 
-  /// Skip disabled or inactive devices before invoking nvidia-smi, which can
-  /// wake a sleeping GPU or keep an idle hybrid GPU awake.
-  Future<GpuReading?> readSnapshot() async {
-    if (!_isEnabled()) return null;
+  Future<GpuReading?> _sample() async {
     try {
       final address = await _activeDevice();
-      if (address == null || !_isEnabled()) return null;
+      if (address == null) {
+        _quietDevice = null;
+        _idleReading = null;
+        return null;
+      }
+      if (address == _quietDevice && _elapsed() < _retryAt) return null;
+      _idleReading = null;
+      final reading = await _query(address);
+      if ((reading?.usagePercent ?? 0) > 0) {
+        _quietDevice = null;
+      } else {
+        _idleReading = reading;
+        _quietDevice = address;
+        _retryAt = _elapsed() + await _quietInterval(address);
+      }
+      return reading;
+    } catch (_) {
+      _idleReading = null;
+      return null;
+    }
+  }
+
+  Future<Duration> _quietInterval(String address) async {
+    // On the RTX 4060, runtime suspend took about 15 seconds after rendering.
+    const minimum = Duration(seconds: 30);
+    try {
+      final delay = await File(
+        '$_pciDevicesPath/$address/power/autosuspend_delay_ms',
+      ).readAsString();
+      final configured = Duration(
+        milliseconds: int.tryParse(delay.trim()) ?? 0,
+      );
+      if (configured >= minimum) return configured + const Duration(seconds: 2);
+    } on FileSystemException {
+      // Drivers can manage their own delay.
+    }
+    return minimum;
+  }
+
+  Future<GpuReading?> _query(String address) async {
+    try {
       final result = await _runProcess('nvidia-smi', [
         '--id=$address',
         '--query-gpu=name,utilization.gpu,clocks.gr,temperature.gpu,'
             'fan.speed,memory.used,memory.total,power.draw,pstate',
         '--format=csv,noheader,nounits',
-      ]).timeout(const Duration(seconds: 4));
-      if (!_isEnabled() || result.exitCode != 0) return null;
+      ]);
+      if (result.exitCode != 0) return null;
       return parseCsvOutput('${result.stdout}');
     } catch (_) {
       return null;
+    }
+  }
+
+  static Future<ProcessResult> _runNvidiaSmi(
+    String executable,
+    List<String> args,
+  ) async {
+    final process = await Process.start(executable, args);
+    final timeout = Timer(
+      const Duration(seconds: 4),
+      () => process.kill(ProcessSignal.sigkill),
+    );
+    try {
+      final (output, _, code) = await (
+        process.stdout.transform(systemEncoding.decoder).join(),
+        process.stderr.drain<void>(),
+        process.exitCode,
+      ).wait;
+      return ProcessResult(process.pid, code, output, '');
+    } finally {
+      timeout.cancel();
     }
   }
 
@@ -50,8 +123,7 @@ class NvidiaSmiService {
           (await File('${device.path}/class').readAsString()).trim(),
         );
         if (deviceClass == null || deviceClass >> 16 != 0x03) continue;
-        // Count all NVIDIA display devices: ambiguity must not change identity
-        // when one of several devices suspends.
+        // Include sleeping GPUs so the PCI address stays unambiguous.
         addresses.add(device.path);
       } on FileSystemException {
         continue;

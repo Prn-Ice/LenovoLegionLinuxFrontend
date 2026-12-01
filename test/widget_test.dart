@@ -21,6 +21,7 @@ import 'package:legion_frontend/features/analytics/repository/analytics_reposito
 import 'package:legion_frontend/features/about/models/about_snapshot.dart';
 import 'package:legion_frontend/features/about/providers/about_provider.dart';
 import 'package:legion_frontend/features/about/repository/about_repository.dart';
+import 'package:legion_frontend/features/boot_logo/models/boot_logo_image.dart';
 import 'package:legion_frontend/features/boot_logo/models/boot_logo_snapshot.dart';
 import 'package:legion_frontend/features/boot_logo/providers/boot_logo_provider.dart';
 import 'package:legion_frontend/features/boot_logo/repository/boot_logo_repository.dart';
@@ -74,8 +75,9 @@ class _FakeBatteryRepository implements BatteryRepository {
 
 class _FakeLiveSensorRepository implements LiveSensorRepository {
   @override
-  Future<LiveSensorSnapshot> loadSnapshot() async =>
-      LiveSensorSnapshot.initial();
+  Future<LiveSensorSnapshot> loadSnapshot({
+    void Function(LiveSensorSnapshot)? onReading,
+  }) async => LiveSensorSnapshot.initial();
 }
 
 class _FakeAboutRepository implements AboutRepository {
@@ -126,7 +128,7 @@ class _FakeBootLogoRepository implements BootLogoRepository {
   }
 
   @override
-  Future<void> enableBootLogo(String imagePath) async {}
+  Future<void> enableBootLogo(String imagePath, BootLogoImage image) async {}
 
   @override
   Future<void> restoreBootLogo() async {}

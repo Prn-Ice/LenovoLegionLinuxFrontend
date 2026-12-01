@@ -700,10 +700,10 @@ class LegionSysfsService {
     return raw == null ? null : milliDegreesToC(raw);
   }
 
-  /// GPU temperature in °C. Returns null if unavailable.
+  /// AMD GPU temperature for history when the attributed readers have no value.
   Future<double?> readGpuTempC() async {
     final path = await _findHwmonTempInput(
-      driverNames: {'nouveau', 'amdgpu', 'nvidia', 'radeon'},
+      driverNames: {'amdgpu', 'radeon'},
       fallbackIndex: 1,
     );
     final raw = path == null ? null : await readIntFile(path);

@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:legion_frontend/features/boot_logo/models/boot_logo_image.dart';
 import 'package:legion_frontend/features/boot_logo/bloc/boot_logo_state.dart';
 import 'package:legion_frontend/features/boot_logo/models/boot_logo_status.dart';
 
@@ -36,12 +39,36 @@ void main() {
   group('BootLogoState.canApply', () {
     test('true when image selected, no validation error, not applying', () {
       final s = BootLogoState.initial().copyWith(
+        status: _status1920,
+        image: BootLogoImage(Uint8List(0), 1920, 1080),
         selectedImagePath: '/tmp/logo.png',
         validationError: null,
         isApplying: false,
       );
       expect(s.canApply, isTrue);
     });
+
+    test(
+      'refresh checks the selected image against current firmware dimensions',
+      () {
+        final selected = BootLogoState.initial().copyWith(
+          selectedImagePath: 'logo.png',
+          image: BootLogoImage(Uint8List(0), 3, 2),
+        );
+        expect(selected.canApply, isFalse);
+        final constrained = selected.copyWith(status: _status1920);
+        expect(constrained.canApply, isFalse);
+        expect(constrained.validationError, contains('1920 × 1080'));
+        final matching = constrained.copyWith(
+          status: const BootLogoStatus(
+            isCustomEnabled: false,
+            requiredWidth: 3,
+            requiredHeight: 2,
+          ),
+        );
+        expect(matching.canApply, isTrue);
+      },
+    );
 
     test('false when validationError is set', () {
       final s = BootLogoState.initial().copyWith(
@@ -53,6 +80,8 @@ void main() {
 
     test('false when isApplying is true', () {
       final s = BootLogoState.initial().copyWith(
+        status: _status1920,
+        image: BootLogoImage(Uint8List(0), 1920, 1080),
         selectedImagePath: '/tmp/logo.png',
         isApplying: true,
       );
@@ -62,13 +91,16 @@ void main() {
 
   group('BootLogoState.copyWith sentinel', () {
     test('copyWith with no args returns equal state', () {
-      expect(BootLogoState.initial().copyWith(), equals(BootLogoState.initial()));
+      expect(
+        BootLogoState.initial().copyWith(),
+        equals(BootLogoState.initial()),
+      );
     });
 
     test('copyWith(status: null) clears it', () {
-      final s = BootLogoState.initial().copyWith(status: _status1920).copyWith(
-        status: null,
-      );
+      final s = BootLogoState.initial()
+          .copyWith(status: _status1920)
+          .copyWith(status: null);
       expect(s.status, isNull);
     });
 
@@ -80,9 +112,9 @@ void main() {
     });
 
     test('copyWith(errorMessage: null) clears it', () {
-      final s = BootLogoState.initial().copyWith(errorMessage: 'oops').copyWith(
-        errorMessage: null,
-      );
+      final s = BootLogoState.initial()
+          .copyWith(errorMessage: 'oops')
+          .copyWith(errorMessage: null);
       expect(s.errorMessage, isNull);
     });
 
