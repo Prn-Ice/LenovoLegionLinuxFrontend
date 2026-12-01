@@ -60,6 +60,10 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
   @override
   void initState() {
     super.initState();
+    // Start Lighting on launch so it reapplies the user's last keyboard edit.
+    if (ref.read(rgbLightingStoreProvider).hasSavedLighting) {
+      ref.read(rgbLightingBlocProvider.bloc);
+    }
     final initialIndex = NavShellEntries.indexFor(
       ref.read(navigationBlocProvider).section,
     );

@@ -20,6 +20,27 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   WidgetController.hitTestWarningShouldBeFatal = true;
 
+  testWidgets('apply a lighting edit and remember it for the next launch', (
+    tester,
+  ) async {
+    expect(_fixturePath, isNotEmpty);
+    final directory = await Directory('$_fixturePath/manual').create();
+    final app = await SafeApp.create(fixtureDirectory: directory);
+    final lighting = SafeLighting(app);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await app.dispose();
+    });
+
+    await app.launch(additionalOverrides: lighting.overrides);
+    await openLighting(tester);
+    await paintKeyboard(tester, lighting, '1133FF');
+    await waitFor(tester, () {
+      final saved = Hive.box<dynamic>('rgb_lighting').get('config') as Map?;
+      return saved?['selectedColor'] == 0xFF1133FF;
+    }, description: 'the live color edit saved to disk');
+  });
+
   testWidgets('persist keyboard profile before native process restart', (
     tester,
   ) async {

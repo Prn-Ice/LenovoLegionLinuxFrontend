@@ -13,6 +13,8 @@ class RgbLightingStore {
   static const _namesKey = 'profileNames';
   String _profileKey(String name) => 'profile:$name';
 
+  bool get hasSavedLighting => _box?.containsKey(_key) ?? false;
+
   /// The last saved snapshot, or null if nothing is stored / it's unreadable.
   RgbLightingSnapshot? load() => _readSnapshot(_key);
 
