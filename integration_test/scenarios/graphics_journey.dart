@@ -35,6 +35,51 @@ void main() {
     },
   );
 
+  testWidgets('a blocked live switch can finish on retry without a restart', (
+    tester,
+  ) async {
+    final fixture = SafeGraphicsFixture()
+      ..supportsLiveSwitch = true
+      ..hasNvidiaClient = true;
+    final app = await SafeApp.create();
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await app.dispose();
+    });
+    await app.launch(additionalOverrides: safeGraphicsOverrides(fixture));
+    await _openGraphics(tester);
+    await _chooseMode(tester);
+    expect(find.textContaining('ask your desktop to release'), findsOneWidget);
+    expect(fixture.authorizations, 0);
+    await tester.tap(find.text('Switch mode'));
+    await waitFor(
+      tester,
+      () => find.byType(AppErrorDialog).evaluate().isNotEmpty,
+      description: 'blocked live switch',
+    );
+    expect(fixture.writes, isEmpty);
+    expect(fixture.pendingMode, GraphicsMode.hybridIgpuOnly);
+    await tester.tap(find.text('Close').last);
+    await tester.pumpAndSettle();
+    fixture.hasNvidiaClient = false;
+    final retry = find.text('Try again now');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Switch mode'));
+    await waitFor(
+      tester,
+      () =>
+          _state(tester).graphicsModeStatus?.effectiveState ==
+          DgpuTopology.detached,
+      description: 'live detachment readback',
+    );
+    expect(fixture.requests, hasLength(2));
+    expect(fixture.writes, [GraphicsMode.hybridIgpuOnly]);
+    expect(fixture.pendingMode, isNull);
+    expect(retry, findsNothing);
+  });
+
   testWidgets(
     'confirmed graphics change uses typed control and status readback',
     (tester) async {

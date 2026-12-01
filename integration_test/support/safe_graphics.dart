@@ -28,6 +28,9 @@ class SafeGraphicsFixture {
 
   final List<GraphicsMode> availableModes;
   GraphicsMode selectedMode = GraphicsMode.hybrid;
+  bool supportsLiveSwitch = false;
+  bool hasNvidiaClient = false;
+  GraphicsMode? pendingMode;
   bool failAuthorization = false;
   bool failWrite = false;
   bool statusUnavailable = false;
@@ -44,7 +47,17 @@ class SafeGraphicsFixture {
   final closed = Completer<void>();
 
   String get statusJson => jsonEncode({
-    'schema_version': 1,
+    'schema_version': supportsLiveSwitch ? 2 : 1,
+    if (supportsLiveSwitch) ...{
+      'live_igpu_switch': true,
+      'boot_support': {
+        'enabled': true,
+        'appimage_enabled': false,
+        'setup_unavailable': null,
+      },
+      'pending_mode': pendingMode?.wireValue,
+      'dgpu_state': effectiveState.wireValue,
+    },
     'selected_mode': returnUnknownStatus
         ? 'future-mode'
         : selectedMode.wireValue,
@@ -132,6 +145,22 @@ class _GraphicsTransport extends LegionControlTransport {
 
   @override
   Future<void> call(String method, List<Object> arguments) async {
+    if (method == 'SwitchIntegratedLive' &&
+        arguments.isEmpty &&
+        fixture.supportsLiveSwitch) {
+      fixture.requests.add(GraphicsMode.hybridIgpuOnly);
+      if (fixture.hasNvidiaClient) {
+        fixture.pendingMode = GraphicsMode.hybridIgpuOnly;
+        throw const LegionControlGraphicsBlockedException(
+          'An application has NVIDIA open.',
+        );
+      }
+      fixture.pendingMode = null;
+      fixture.selectedMode = GraphicsMode.hybridIgpuOnly;
+      fixture.effectiveState = DgpuTopology.detached;
+      fixture.writes.add(GraphicsMode.hybridIgpuOnly);
+      return;
+    }
     if (method != 'SetGraphicsMode' ||
         arguments.length != 1 ||
         arguments.single is! String) {

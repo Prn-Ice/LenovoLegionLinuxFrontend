@@ -69,6 +69,23 @@ void main() {
       expect(status.bootSupport?.appImageEnabled, isTrue);
     });
 
+    test(
+      'requires system-wide client inspection before offering a live switch',
+      () {
+        final status = GraphicsModeStatus.parse('''
+{
+  "schema_version": 2,
+  "selected_mode": "hybrid",
+  "dgpu_state": "attached",
+  "available_modes": ["hybrid", "hybrid-igpu-only"],
+  "live_igpu_switch": true,
+  "boot_support": {"enabled": true, "appimage_enabled": false, "setup_unavailable": "missing-lsof"}
+}
+''');
+        expect(status.canTryLiveSwitch, isFalse);
+      },
+    );
+
     test('rejects unknown selected mode', () {
       expect(
         () => GraphicsModeStatus.parse(
