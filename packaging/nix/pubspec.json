@@ -16,6 +16,7 @@
     "hive_ce_flutter": "^2.5.0",
     "material_ui": "^1.9.0",
     "riverbloc": "^3.0.0",
+    "window_manager": "^0.5.2",
     "yaru": "^12.0.0"
   },
   "description": "Flutter desktop frontend for LenovoLegionLinux - laptop control on Linux.",
@@ -30,8 +31,7 @@
     "integration_test": {
       "sdk": "flutter"
     },
-    "mocktail": "^1.0.4",
-    "window_manager": "^0.5.2"
+    "mocktail": "^1.0.4"
   },
   "environment": {
     "flutter": ">=3.50.0",

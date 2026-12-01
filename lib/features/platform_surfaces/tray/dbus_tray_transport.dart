@@ -18,24 +18,58 @@ class DBusTrayTransport implements TrayTransport {
   final _item = _StatusItem();
   final _menu = _Menu();
   StreamSubscription<DBusNameOwnerChangedEvent>? _subscription;
+  StreamSubscription<DBusSignal>? _hostSubscription;
   final _changes = StreamController<bool>.broadcast();
+  final _hostChanges = StreamController<void>.broadcast();
   bool _closed = false;
 
   @override
   Stream<bool> get watcherChanges => _changes.stream;
 
   @override
+  Stream<void> get hostChanges => _hostChanges.stream;
+
+  DBusRemoteObject get _watcherObject => DBusRemoteObject(
+    _client,
+    name: _watcher,
+    path: DBusObjectPath('/StatusNotifierWatcher'),
+  );
+
+  @override
   Future<void> open() async {
     _subscription = _client.nameOwnerChanged.listen(
       (event) {
-        if (event.name == _watcher && !_closed) {
+        if (_closed) return;
+        if (event.name == _watcher) {
           _changes.add(event.newOwner != null);
+        } else if (_isHostName(event.name)) {
+          _hostChanges.add(null);
         }
       },
       onError: (Object error, StackTrace stack) {
         if (!_closed) _changes.addError(error, stack);
       },
     );
+    _hostSubscription =
+        DBusSignalStream(
+          _client,
+          sender: _watcher,
+          path: _watcherObject.path,
+          interface: _watcher,
+        ).listen(
+          (signal) {
+            if (!_closed &&
+                (signal.name == 'StatusNotifierHostRegistered' ||
+                    signal.name == 'StatusNotifierHostUnregistered' ||
+                    signal.name == 'StatusNotifierItemRegistered' ||
+                    signal.name == 'StatusNotifierItemUnregistered')) {
+              _hostChanges.add(null);
+            }
+          },
+          onError: (Object error, StackTrace stack) {
+            if (!_closed) _changes.addError(error, stack);
+          },
+        );
     await _client.registerObject(_item);
     await _client.registerObject(_menu);
   }
@@ -44,14 +78,35 @@ class DBusTrayTransport implements TrayTransport {
   Future<bool> watcherPresent() => _client.nameHasOwner(_watcher);
 
   @override
-  Future<void> register() async {
-    final watcher = DBusRemoteObject(
-      _client,
-      name: _watcher,
-      path: DBusObjectPath('/StatusNotifierWatcher'),
+  Future<bool> hostPresent() async {
+    final registered = await _watcherObject.getProperty(
+      _watcher,
+      'IsStatusNotifierHostRegistered',
+      signature: DBusSignature('b'),
     );
+    // Plasma's watcher reports true even while the tray process is absent.
+    if (!registered.asBoolean() ||
+        !(await _client.listNames()).any(_isHostName)) {
+      return false;
+    }
+    final items = await _watcherObject.getProperty(
+      _watcher,
+      'RegisteredStatusNotifierItems',
+      signature: DBusSignature('as'),
+    );
+    return items.asStringArray().contains(
+      '${_client.uniqueName}/StatusNotifierItem',
+    );
+  }
+
+  bool _isHostName(String name) =>
+      name.startsWith('org.kde.StatusNotifierHost-') ||
+      name.startsWith('org.freedesktop.StatusNotifierHost-');
+
+  @override
+  Future<void> register() async {
     // The object path form registers the caller's unique bus name.
-    await watcher.callMethod(_watcher, 'RegisterStatusNotifierItem', [
+    await _watcherObject.callMethod(_watcher, 'RegisterStatusNotifierItem', [
       DBusString('/StatusNotifierItem'),
     ], noAutoStart: true);
   }
@@ -64,8 +119,10 @@ class DBusTrayTransport implements TrayTransport {
     if (_closed) return;
     _closed = true;
     await _subscription?.cancel();
+    await _hostSubscription?.cancel();
     await _client.close();
     await _changes.close();
+    await _hostChanges.close();
   }
 }
 

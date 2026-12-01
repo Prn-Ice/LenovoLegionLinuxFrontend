@@ -16,6 +16,7 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char **dart_entrypoint_arguments;
+  gboolean start_hidden;
   // Keep the engine alive until the main loop stops: flutter/flutter#193742.
   FlEngine *engine;
 };
@@ -277,11 +278,17 @@ static void my_application_activate(GApplication *application) {
   RegisterControlChannel(view);
   gtk_widget_show(GTK_WIDGET(view));
 
-  // Show the window when Flutter renders.
-  // Requires the view to be realized so we can start rendering.
-  g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
-                           self);
+  // At login, Dart shows the window if the desktop tray is unavailable.
+  if (!self->start_hidden) {
+    g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
+                             self);
+  }
   gtk_widget_realize(GTK_WIDGET(view));
+
+  // handy_window shows the top-level during registration. Hide it before GTK
+  // paints its first frame when the desktop starts the app in the tray.
+  if (self->start_hidden)
+    gtk_widget_hide(GTK_WIDGET(window));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -293,6 +300,7 @@ static gboolean my_application_local_command_line(GApplication *application,
   MyApplication *self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  self->start_hidden = g_strv_contains(*arguments + 1, "--start-hidden");
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
