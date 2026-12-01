@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:legion_frontend/features/boot_logo/models/boot_logo_image.dart';
 import 'package:legion_frontend/features/boot_logo/bloc/boot_logo_event.dart';
 import 'package:legion_frontend/features/boot_logo/models/boot_logo_snapshot.dart';
 import 'package:legion_frontend/features/boot_logo/models/boot_logo_status.dart';
@@ -44,6 +47,7 @@ void main() {
   for (final scenario in [
     'replacement',
     'selection changed',
+    'image replaced at same path',
     'disposed',
     'cancelled',
   ]) {
@@ -57,9 +61,16 @@ void main() {
           requiredHeight: 0,
         ),
       );
+      final image = BootLogoImage(Uint8List(0), 1, 1);
       for (final repository in [first, replacement]) {
+        when(() => repository.readImage(any())).thenAnswer((_) async => image);
         when(repository.loadSnapshot).thenAnswer((_) async => snapshot);
-        when(() => repository.enableBootLogo(any())).thenAnswer((_) async {});
+        when(() => repository.enableBootLogo(any(), image))
+            .thenAnswer((_) async {});
+      }
+      if (scenario == 'image replaced at same path') {
+        when(() => replacement.readImage(any()))
+            .thenAnswer((_) async => BootLogoImage(Uint8List(0), 2, 1));
       }
       final container = ProviderContainer.test(
         overrides: [bootLogoRepositoryProvider.overrideWithValue(first)],
@@ -112,15 +123,53 @@ void main() {
         find.text(scenario == 'cancelled' ? 'Cancel' : 'Apply').last,
       );
       await tester.pumpAndSettle();
-      verifyNever(() => first.enableBootLogo(any()));
-      if (scenario == 'replacement') {
-        verify(() => replacement.enableBootLogo('/tmp/logo.png')).called(1);
+      verifyNever(() => first.enableBootLogo(any(), image));
+      if (scenario == 'image replaced at same path') {
+        verifyNever(
+          () => replacement.enableBootLogo(
+            '/tmp/logo.png',
+            container.read(bootLogoBlocProvider).image!,
+          ),
+        );
+      } else if (scenario == 'replacement') {
+        verify(() => replacement.enableBootLogo('/tmp/logo.png', image))
+            .called(1);
       } else {
-        verifyNever(() => replacement.enableBootLogo(any()));
+        verifyNever(() => replacement.enableBootLogo(any(), image));
       }
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('clearing a pending selection keeps Apply disabled', (
+    tester,
+  ) async {
+    final repo = MockBootLogoRepository();
+    final pending = Completer<BootLogoImage>();
+    when(repo.loadSnapshot).thenAnswer(
+      (_) async => const BootLogoSnapshot(
+        status: BootLogoStatus(
+          isCustomEnabled: false,
+          requiredWidth: 3,
+          requiredHeight: 2,
+        ),
+      ),
+    );
+    when(() => repo.readImage('logo.png')).thenAnswer((_) => pending.future);
+    final container = ProviderContainer.test(
+      overrides: [bootLogoRepositoryProvider.overrideWithValue(repo)],
+    );
+    final bloc = container.read(bootLogoBlocProvider.bloc);
+    bloc.add(const BootLogoFileSelected('logo.png'));
+    await tester.pump();
+    expect(bloc.state.canApply, isFalse);
+    bloc.add(const BootLogoFileSelected(''));
+    await tester.pump();
+    pending.complete(BootLogoImage(Uint8List(0), 3, 2));
+    await tester.pump();
+    expect(bloc.state.image, isNull);
+    expect(bloc.state.canApply, isFalse);
+  });
 
   testWidgets('picker completion after disposal is ignored', (tester) async {
     final originalPicker = FilePickerPlatform.instance;
@@ -176,6 +225,8 @@ void main() {
     for (final repo in [first, replacement]) {
       when(repo.loadSnapshot).thenAnswer((_) async => snapshot);
     }
+    when(() => replacement.readImage('/tmp/logo.png'))
+        .thenAnswer((_) async => BootLogoImage(Uint8List(0), 1, 1));
     final replacementLoad = Completer<BootLogoSnapshot>();
     when(replacement.loadSnapshot).thenAnswer((_) => replacementLoad.future);
     final container = ProviderContainer.test(
