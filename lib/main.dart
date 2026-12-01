@@ -9,6 +9,7 @@ import 'features/navigation/view/navigation_shell.dart';
 import 'features/analytics/models/sensor_record.dart';
 import 'features/dashboard/providers/dashboard_readings_provider.dart';
 import 'features/dashboard/repository/dashboard_readings_store.dart';
+import 'features/sensors/repository/package_power_preferences.dart';
 import 'features/settings/providers/settings_provider.dart';
 import 'features/settings/repository/appearance_store.dart';
 
@@ -27,12 +28,12 @@ Future<void> main() async {
         dashboardReadingsStoreProvider.overrideWithValue(
           DashboardReadingsStore(preferences),
         ),
+        packagePowerPreferencesProvider.overrideWithValue(
+          PackagePowerPreferences(preferences),
+        ),
       ],
       child: LegionFrontendApp(
-        home: NavigationShell(
-          onReady: (context, ref) =>
-              requestPackagePowerAccess(context, ref, preferences: preferences),
-        ),
+        home: NavigationShell(onReady: requestPackagePowerAccess),
       ),
     ),
   );
