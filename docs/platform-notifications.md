@@ -6,16 +6,18 @@ desktop notifications or access hardware.
 
 ## Usage
 
-`ConfirmedPlatformChanges.observePower` and `observeFans` accept feature states
-and return confirmed change events. `DesktopNotifications.show` accepts an
-event plus `enabled` and `resultVisible` inputs. Defaults are `enabled: false`
+Pass power and fan states to `observePower` and `observeFans` on the same
+`PowerAndFanChangeDetector` instance. For example, a first reading of Quiet
+returns `null`. A later reading of Performance returns a `PowerModeChanged`
+event. `DesktopNotifications.show` accepts an event plus `enabled` and
+`resultVisible` inputs. Defaults are `enabled: false`
 and `resultVisible: true`.
 
 - Keep notifications disabled (`enabled: false`) until preferences have loaded.
 - Set `resultVisible` to true when both the result's page and the window are
   visible. If visibility is unknown, pass true to suppress the notification.
-- Keep updating the observers while notifications are suppressed, so enabling
-  them does not announce old changes.
+- Keep passing readings to the detector while notifications are suppressed so
+  it remembers the current settings.
 - Call `close()` once at shutdown. A provider may register asynchronous service
   cleanup, but must not close the Bloc again.
 - If notifications are unavailable, leave the hardware result unchanged and do
@@ -25,14 +27,11 @@ Delivery results are `sent`, `suppressed`, `unavailable`, or `disposed`.
 
 ## Supported events
 
-- Power: `PowerBloc._reloadState` applies `PowerRepository.loadSnapshot()`;
-  observe stable, non-error `currentMode` changes, not request or notice strings.
-- Fan boost: `FansBloc._reloadState` applies `FansRepository.loadSnapshot()`;
-  observe stable, non-error `maximumFanSpeedEnabled` changes.
-- Observers emit no events for initial or unknown values, loading, pending
-  changes, or errors. Initial values establish the baseline; unknown values reset
-  it. During a write, observers keep the last confirmed value. They can detect
-  changes made by other tools through polling. They do not start the feature Blocs.
+- For power mode, the detector compares `PowerState.currentMode` from successive
+  snapshots. For fan boost, it compares `FansState.maximumFanSpeedEnabled`.
+  A fresh snapshot can also reveal a change made by another tool.
+- The detector skips loading, applying, and error states. When a reading has an
+  unknown value, the next known value becomes the new starting point.
 - Lighting currently exposes white-backlight on/off, not a confirmed brightness
   fraction. No brightness producer is provided.
 - Saving a keyboard-profile assignment does not confirm that the profile was

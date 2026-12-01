@@ -2,10 +2,12 @@ import '../../fans/bloc/fans_state.dart';
 import '../../power/bloc/power_state.dart';
 import '../models/platform_event.dart';
 
-/// Feed state emissions from explicit app-owned listeners. Initial values and
-/// unknown readings establish/reset the baseline; they are not change events.
-/// This class does not subscribe to features or send desktop notifications.
-class ConfirmedPlatformChanges {
+/// Returns an event when a reading shows that power mode or fan boost changed.
+///
+/// It saves each setting's first known value for comparison. An unknown value
+/// clears that setting's saved reading. It skips loading, applying, and error
+/// states.
+class PowerAndFanChangeDetector {
   String? _powerMode;
   bool? _fanBoost;
 
