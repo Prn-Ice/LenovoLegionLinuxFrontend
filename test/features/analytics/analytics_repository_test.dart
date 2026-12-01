@@ -108,7 +108,7 @@ void main() {
     when(() => sysfs.readBatteryPowerDrawW()).thenAnswer((_) async => 12.4);
     when(() => sysfs.readBatteryTempC()).thenAnswer((_) async => 29.5);
     nvidia = MockNvidiaSmiService();
-    when(() => nvidia.readSnapshot()).thenAnswer((_) async => null);
+    when(() => nvidia.readSnapshot(allowCached: false)).thenAnswer((_) async => null);
 
     repo = AnalyticsRepository(
       sysfsService: sysfs,
@@ -137,7 +137,7 @@ void main() {
 
   test('persists attributed dGPU temperature without relabelling legacy GPU records', () async {
     await box.add(SensorRecord(timestamp: DateTime.now(), gpuTempC: 48));
-    when(nvidia.readSnapshot)
+    when(() => nvidia.readSnapshot(allowCached: false))
         .thenAnswer((_) async => const GpuReading(tempC: 67, usagePercent: 31));
     final record = await repo.recordReading();
     expect(record.dgpuTempC, 67);
@@ -272,7 +272,7 @@ void main() {
     'records integrated GPU usage and temperature when NVIDIA is absent',
     () async {
       final igpu = MockIgpuSysfsService();
-      when(() => nvidia.readSnapshot()).thenAnswer((_) async => null);
+      when(() => nvidia.readSnapshot(allowCached: false)).thenAnswer((_) async => null);
       when(() => igpu.readSnapshot()).thenAnswer(
         (_) async => const GpuReading(
           name: 'AMD Integrated Graphics',

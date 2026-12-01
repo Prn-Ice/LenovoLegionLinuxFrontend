@@ -32,7 +32,7 @@ class AnalyticsRepository {
       _sysfsService.readBatteryPercent(),
       _sysfsService.readBatteryPowerDrawW(),
       _sysfsService.readBatteryTempC(),
-      _nvidiaSmiService.readSnapshot(),
+      _nvidiaSmiService.readSnapshot(allowCached: false),
       _igpuSysfsService?.readSnapshot() ?? Future<GpuReading?>.value(null),
     ]);
     final nvidia = results[8] as GpuReading?;

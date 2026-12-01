@@ -190,25 +190,30 @@ class PowerProfileService {
       );
     }
 
-    if (daemonProfile != null && daemon?.supports(daemonProfile) == true) {
-      await _daemonClient.setActiveProfile(daemonProfile);
+    try {
+      if (daemonProfile != null && daemon?.supports(daemonProfile) == true) {
+        await _daemonClient.setActiveProfile(daemonProfile);
 
-      // PPD ignores max-power/custom changes, so setting its already-active
-      // profile can be a no-op when returning to a standard firmware mode.
-      final current = await _sysfsService.readPlatformProfile();
-      if (current != null &&
-          daemonProfileForPlatformValue(current) != daemonProfile) {
-        await writePlatformProfile(writeTarget);
+        // PPD ignores max-power/custom changes, so setting its already-active
+        // profile can be a no-op when returning to a standard firmware mode.
+        final current = await _sysfsService.readPlatformProfile();
+        if (current != null &&
+            daemonProfileForPlatformValue(current) != daemonProfile) {
+          await writePlatformProfile(writeTarget);
+        }
+        return;
       }
-      return;
-    }
 
-    if (daemonProfile == null && daemon?.supports('performance') == true) {
-      // Vendor-only modes have no PPD representation. Pair them with its
-      // performance CPU policy before selecting the firmware profile.
-      await _daemonClient.setActiveProfile('performance');
+      if (daemonProfile == null && daemon?.supports('performance') == true) {
+        // Vendor-only modes have no PPD representation. Pair them with its
+        // performance CPU policy before selecting the firmware profile.
+        await _daemonClient.setActiveProfile('performance');
+      }
+      await writePlatformProfile(writeTarget);
+    } finally {
+      // A caller can reload the dashboard before Linux delivers its notification.
+      _sysfsService.invalidateProfileReadings();
     }
-    await writePlatformProfile(writeTarget);
   }
 
   static bool _requiresExternalPower(String profile) =>

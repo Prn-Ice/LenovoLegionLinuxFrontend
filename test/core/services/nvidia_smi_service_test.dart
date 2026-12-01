@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -88,6 +89,74 @@ void main() {
       await runtime.delete();
       expect(await service.readSnapshot(), isNull);
       expect(calls, 1);
+    },
+  );
+
+  test(
+    'live readings and history share a query and allow time for suspend',
+    () async {
+      final root = await Directory.systemTemp.createTemp('nvidia-idle-');
+      addTearDown(() => root.delete(recursive: true));
+      final device = Directory('${root.path}/0000:02:00.0');
+      await Directory('${device.path}/power').create(recursive: true);
+      await File('${device.path}/vendor').writeAsString('0x10de');
+      await File('${device.path}/class').writeAsString('0x030200');
+      final runtime = File('${device.path}/power/runtime_status');
+      await runtime.writeAsString('active');
+
+      var elapsed = Duration.zero;
+      var usage = '0';
+      var calls = 0;
+      final started = Completer<void>();
+      final release = Completer<void>();
+      final service = NvidiaSmiService(
+        pciDevicesPath: root.path,
+        elapsed: () => elapsed,
+        runProcess: (_, _) async {
+          calls++;
+          if (!started.isCompleted) started.complete();
+          await release.future;
+          return ProcessResult(
+            1,
+            0,
+            'GPU, $usage, 100, 40, 0, 0, 1024, 5, P8',
+            '',
+          );
+        },
+      );
+      final live = service.readSnapshot();
+      await started.future;
+      final history = service.readSnapshot(allowCached: false);
+      release.complete();
+      expect((await live)?.usagePercent, 0);
+      expect((await history)?.usagePercent, 0);
+      elapsed = const Duration(seconds: 29);
+      expect((await service.readSnapshot())?.tempC, 40);
+      expect(await service.readSnapshot(allowCached: false), isNull);
+      expect(calls, 1);
+
+      await runtime.writeAsString('suspended');
+      expect(await service.readSnapshot(), isNull);
+      expect(calls, 1);
+      usage = '68';
+      await runtime.writeAsString('active');
+      expect((await service.readSnapshot())?.usagePercent, 68);
+      expect(
+        (await service.readSnapshot(allowCached: false))?.usagePercent,
+        68,
+      );
+      expect(calls, 3);
+
+      await File('${device.path}/power/autosuspend_delay_ms')
+          .writeAsString('60000');
+      usage = 'N/A';
+      expect((await service.readSnapshot())?.tempC, 40);
+      elapsed += const Duration(seconds: 60);
+      expect(await service.readSnapshot(allowCached: false), isNull);
+      expect(calls, 4);
+      elapsed += const Duration(seconds: 2);
+      expect((await service.readSnapshot(allowCached: false))?.tempC, 40);
+      expect(calls, 5);
     },
   );
 }

@@ -39,7 +39,7 @@ class FansRepository extends PrivilegedRepository {
   ];
 
   Future<FansSnapshot> loadSnapshot() async {
-    final profile = await _sysfsService.readPlatformProfile();
+    final profile = await _sysfsService.readPlatformProfile(forDisplay: true);
     final onPowerSupply = await _sysfsService.readOnPowerSupplyMode();
 
     final recommendedPreset = _computeRecommendedPreset(
@@ -50,7 +50,7 @@ class FansRepository extends PrivilegedRepository {
     final miniFanCurve = await _sysfsService.readMiniFanCurveMode();
     final lockFanController = await _sysfsService.readLockFanControllerMode();
     final maximumFanSpeed = await _sysfsService.readMaximumFanSpeedMode();
-    final fanCurve = await _sysfsService.readFanCurve();
+    final fanCurve = await _sysfsService.readFanCurve(forDisplay: true);
     final presets = fanCurve?.canEdit == true
         ? defaultPresets
         : const <String>[];
