@@ -5,8 +5,6 @@ import '../../../core/theme/legion_accent.dart';
 import '../../../core/widgets/legion_mark.dart';
 import '../models/platform_event.dart';
 
-/// Compact readout only; window placement, timing and event delivery are native
-/// integration responsibilities, not behavior provided by this widget.
 class PlatformOsd extends StatelessWidget {
   const PlatformOsd({super.key, required this.event});
 
@@ -19,36 +17,17 @@ class PlatformOsd extends StatelessWidget {
     final accent =
         LegionAccent.fromPowerModeValue(event.powerModeValue)?.color ??
         scheme.primary;
-    final (title, value, icon) = switch (event) {
-      PowerModeChanged(:final label) => (
-        'Power mode',
-        _available(label),
-        YaruIcons.power,
-      ),
-      KeyboardBrightnessChanged(:final fraction) => (
-        'Keyboard brightness',
-        _brightness(fraction),
+    final title = event.title;
+    final value = event.displayValue ?? 'Unavailable';
+    final (icon, brightness) = switch (event) {
+      PowerModeChanged() => (YaruIcons.power, null),
+      KeyboardBrightnessChanged(:final validFraction) => (
         YaruIcons.keyboard,
+        validFraction,
       ),
-      FanBoostChanged(:final enabled) => (
-        'Fan boost',
-        enabled == null ? 'Unavailable' : (enabled ? 'On' : 'Off'),
-        YaruIcons.snow,
-      ),
-      AutomationChanged(:final description) => (
-        'Automation',
-        _available(description),
-        null,
-      ),
+      FanBoostChanged() => (YaruIcons.snow, null),
+      AutomationChanged() => (null, null),
     };
-    final brightness = event is KeyboardBrightnessChanged
-        ? (event as KeyboardBrightnessChanged).fraction
-        : null;
-    final validBrightness =
-        brightness != null &&
-        brightness.isFinite &&
-        brightness >= 0 &&
-        brightness <= 1;
 
     return Semantics(
       container: true,
@@ -80,7 +59,7 @@ class PlatformOsd extends StatelessWidget {
                           Text(title, style: theme.textTheme.bodySmall),
                           const SizedBox(height: 3),
                           Text(value, style: theme.textTheme.titleSmall),
-                          if (validBrightness) ...[
+                          if (brightness != null) ...[
                             const SizedBox(height: 8),
                             LinearProgressIndicator(
                               value: brightness,
@@ -103,14 +82,4 @@ class PlatformOsd extends StatelessWidget {
       ),
     );
   }
-}
-
-String _available(String? value) =>
-    value == null || value.trim().isEmpty ? 'Unavailable' : value;
-
-String _brightness(double? fraction) {
-  if (fraction == null || !fraction.isFinite || fraction < 0 || fraction > 1) {
-    return 'Unavailable';
-  }
-  return '${(fraction * 100).round()}%';
 }

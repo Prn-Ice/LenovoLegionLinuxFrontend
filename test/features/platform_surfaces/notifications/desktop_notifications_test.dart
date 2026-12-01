@@ -77,7 +77,7 @@ void main() {
   );
 
   test(
-    'real Notify signature, escaped body, no actions and per-kind replacement',
+    'sends escaped text and replaces the last notification of the same kind',
     () async {
       final bus = FakeBus();
       final notifications = DesktopNotifications(createClient: () => bus);
@@ -100,6 +100,7 @@ void main() {
         bus.calls.first[4],
         const DBusString('Power mode: &lt;b&gt;A&amp;B&lt;/b&gt;'),
       );
+      expect(bus.calls.last[4], const DBusString('Fan boost enabled'));
       expect(bus.calls.first[5], DBusArray.string([]));
       expect(bus.calls.first[6], DBusDict.stringVariant({}));
       expect(bus.calls.first[7], const DBusInt32(4000));
@@ -111,21 +112,43 @@ void main() {
     },
   );
 
-  test('absent server is nonfatal and later appearance retries', () async {
-    final bus = FakeBus()..owner = null;
-    final notifications = DesktopNotifications(createClient: () => bus);
-    addTearDown(notifications.close);
-    expect(
-      await notifications.show(event, enabled: true, resultVisible: false),
-      NotificationDelivery.unavailable,
-    );
-    expect(bus.calls, isEmpty);
-    bus.owner = ':1.42';
-    expect(
-      await notifications.show(event, enabled: true, resultVisible: false),
-      NotificationDelivery.sent,
-    );
-  });
+  test(
+    'shows brightness as a percentage and automation as its description',
+    () async {
+      final bus = FakeBus();
+      final notifications = DesktopNotifications(createClient: () => bus);
+      addTearDown(notifications.close);
+      for (final event in const [
+        KeyboardBrightnessChanged(fraction: 0.375),
+        AutomationChanged(description: 'Applied Quiet'),
+      ]) {
+        await notifications.show(event, enabled: true, resultVisible: false);
+      }
+      expect(bus.calls.map((call) => call[4]), [
+        const DBusString('Keyboard brightness: 38%'),
+        const DBusString('Applied Quiet'),
+      ]);
+    },
+  );
+
+  test(
+    'sends the next event when the notification server becomes available',
+    () async {
+      final bus = FakeBus()..owner = null;
+      final notifications = DesktopNotifications(createClient: () => bus);
+      addTearDown(notifications.close);
+      expect(
+        await notifications.show(event, enabled: true, resultVisible: false),
+        NotificationDelivery.unavailable,
+      );
+      expect(bus.calls, isEmpty);
+      bus.owner = ':1.42';
+      expect(
+        await notifications.show(event, enabled: true, resultVisible: false),
+        NotificationDelivery.sent,
+      );
+    },
+  );
 
   test('server replacement resets notification IDs', () async {
     final bus = FakeBus();

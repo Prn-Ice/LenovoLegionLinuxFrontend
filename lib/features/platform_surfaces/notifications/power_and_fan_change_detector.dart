@@ -1,26 +1,29 @@
 import '../../fans/bloc/fans_state.dart';
 import '../../power/bloc/power_state.dart';
+import '../../power/models/power_mode.dart';
 import '../models/platform_event.dart';
 
-/// Feed state emissions from explicit app-owned listeners. Initial values and
-/// unknown readings establish/reset the baseline; they are not change events.
-/// This class does not subscribe to features or send desktop notifications.
-class ConfirmedPlatformChanges {
-  String? _powerMode;
+/// Returns an event when a reading shows that power mode or fan boost changed.
+///
+/// It saves each setting's first known value for comparison. An unknown value
+/// clears that setting's saved reading. It skips loading, applying, and error
+/// states.
+class PowerAndFanChangeDetector {
+  PowerMode? _powerMode;
   bool? _fanBoost;
 
-  PlatformEvent? observePower(PowerState state) {
+  PowerModeChanged? observePower(PowerState state) {
     if (state.isLoading || state.isApplying || state.errorMessage != null) {
       return null;
     }
     final mode = state.currentMode;
     final previous = _powerMode;
-    _powerMode = mode?.value;
-    if (previous == null || mode == null || previous == mode.value) return null;
+    _powerMode = mode;
+    if (previous == null || mode == null || previous == mode) return null;
     return PowerModeChanged(label: mode.label, powerModeValue: mode.value);
   }
 
-  PlatformEvent? observeFans(FansState state) {
+  FanBoostChanged? observeFans(FansState state) {
     if (state.isLoading || state.isApplying || state.errorMessage != null) {
       return null;
     }

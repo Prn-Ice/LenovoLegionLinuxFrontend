@@ -1,15 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/features/fans/bloc/fans_state.dart';
 import 'package:legion_frontend/features/platform_surfaces/models/platform_event.dart';
-import 'package:legion_frontend/features/platform_surfaces/notifications/confirmed_platform_changes.dart';
+import 'package:legion_frontend/features/platform_surfaces/notifications/power_and_fan_change_detector.dart';
 import 'package:legion_frontend/features/power/bloc/power_state.dart';
 import 'package:legion_frontend/features/power/models/power_mode.dart';
 
 void main() {
   test(
-    'power baseline, busy readback, confirmed completion, errors and unknown',
+    'reports a power mode change after a successful reading',
     () {
-      final changes = ConfirmedPlatformChanges();
+      final changes = PowerAndFanChangeDetector();
       final quiet = PowerState.initial().copyWith(
         currentMode: const PowerMode('quiet'),
       );
@@ -41,8 +41,8 @@ void main() {
     },
   );
 
-  test('fan boost only reports known stable changes, not first load', () {
-    final changes = ConfirmedPlatformChanges();
+  test('reports when fan boost changes from off to on', () {
+    final changes = PowerAndFanChangeDetector();
     final off = FansState.initial().copyWith(maximumFanSpeedEnabled: false);
     final on = off.copyWith(maximumFanSpeedEnabled: true);
     expect(changes.observeFans(off), isNull);

@@ -4,11 +4,7 @@ import '../models/platform_event.dart';
 
 enum OsdDelivery { shown, suppressed, unavailable }
 
-/// Presentation-only boundary. Call only after authoritative feature readback.
-///
-/// The owner supplies the live preference and foreground state, and must dispose
-/// this instance with its feature listener. No subscriptions or hardware writes
-/// are created here. Native code owns replacement and the bounded hide timer.
+/// Shows a temporary popup through the Linux runner.
 class NativeOsd {
   NativeOsd({MethodChannel? channel})
     : _channel =
@@ -19,7 +15,7 @@ class NativeOsd {
   bool _disposed = false;
   Future<void>? _disposal;
 
-  /// False includes Wayland: GTK3 has no portable layer-shell placement API.
+  /// The Linux runner supports popup placement on X11.
   Future<bool> isSupported() async {
     if (_disposed) return false;
     try {
@@ -40,13 +36,12 @@ class NativeOsd {
     if (_disposed || !enabled || mainWindowVisible) {
       return OsdDelivery.suppressed;
     }
-    final content = _content(event);
-    // Unavailable/unknown values are not confirmed changes.
-    if (content == null) return OsdDelivery.suppressed;
+    final value = event.displayValue;
+    if (value == null) return OsdDelivery.suppressed;
     try {
       final shown = await _channel.invokeMethod<bool>('show', {
-        'title': content.$1,
-        'value': content.$2,
+        'title': event.title,
+        'value': String.fromCharCodes(value.runes.take(240)),
         'durationMs': duration.inMilliseconds.clamp(500, 5000),
       });
       return shown == true ? OsdDelivery.shown : OsdDelivery.unavailable;
@@ -78,24 +73,4 @@ class NativeOsd {
     _disposed = true;
     return _disposal = _hide();
   }
-}
-
-(String, String)? _content(PlatformEvent event) {
-  final (title, value) = switch (event) {
-    PowerModeChanged(:final label) => ('Power mode', label),
-    KeyboardBrightnessChanged(:final fraction) => (
-      'Keyboard brightness',
-      fraction != null && fraction.isFinite && fraction >= 0 && fraction <= 1
-          ? '${(fraction * 100).round()}%'
-          : null,
-    ),
-    FanBoostChanged(:final enabled) => (
-      'Fan boost',
-      enabled == null ? null : (enabled ? 'On' : 'Off'),
-    ),
-    AutomationChanged(:final description) => ('Automation', description),
-  };
-  if (value == null || value.trim().isEmpty) return null;
-  // Bound native layout and message size, including externally supplied labels.
-  return (title, String.fromCharCodes(value.runes.take(240)));
 }

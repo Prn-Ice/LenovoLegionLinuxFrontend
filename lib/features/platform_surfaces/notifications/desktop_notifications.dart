@@ -6,8 +6,7 @@ import '../models/platform_event.dart';
 
 enum NotificationDelivery { sent, suppressed, unavailable, disposed }
 
-/// Optional desktop feedback. Construction does not connect to the session bus.
-/// The owner must close this service; injected clients are owned too.
+/// Sends notifications over the session bus. The first send opens the connection.
 class DesktopNotifications {
   DesktopNotifications({DBusClient Function()? createClient})
     : _createClient = createClient ?? DBusClient.session;
@@ -21,8 +20,7 @@ class DesktopNotifications {
   final Completer<void> _disposeSignal = Completer<void>();
   bool _disposed = false;
 
-  /// Call only with confirmed changes. Re-evaluate preferences and visibility
-  /// at the integration boundary; initial snapshots must not be sent as changes.
+  /// Sends a change when notifications are enabled and the result is out of view.
   Future<NotificationDelivery> show(
     PlatformEvent event, {
     bool enabled = false,
@@ -42,7 +40,7 @@ class DesktopNotifications {
     if (_disposed) return NotificationDelivery.disposed;
     try {
       final client = _client ??= _createClient();
-      // Resolve every time: IDs belong to one notification server, not the bus.
+      // A restarted notification server assigns its own replacement IDs.
       final owner = await _untilDisposed(
         client.getNameOwner('org.freedesktop.Notifications'),
       );
@@ -101,7 +99,7 @@ class DesktopNotifications {
     _disposeSignal.future.then<T>((_) => throw StateError('Disposed')),
   ]);
 
-  /// Idempotent. Pending operations cannot start another connection after close.
+  /// Closes the bus connection and cancels queued notifications.
   Future<void> close() => _closing ??= _close();
 
   Future<void> _close() async {
@@ -125,20 +123,14 @@ String _escapeBody(String text) => text
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&apos;');
 
-String? _body(PlatformEvent event) => switch (event) {
-  PowerModeChanged(:final label)
-      when label != null && label.trim().isNotEmpty =>
-    'Power mode: $label',
-  KeyboardBrightnessChanged(:final fraction)
-      when fraction != null &&
-          fraction.isFinite &&
-          fraction >= 0 &&
-          fraction <= 1 =>
-    'Keyboard brightness: ${(fraction * 100).round()}%',
-  FanBoostChanged(:final enabled) when enabled != null =>
-    'Fan boost ${enabled ? 'enabled' : 'disabled'}',
-  AutomationChanged(:final description)
-      when description != null && description.trim().isNotEmpty =>
-    description,
-  _ => null,
-};
+String? _body(PlatformEvent event) {
+  final value = event.displayValue;
+  if (value == null) return null;
+  return switch (event) {
+    PowerModeChanged() ||
+    KeyboardBrightnessChanged() => '${event.title}: $value',
+    FanBoostChanged(:final enabled) =>
+      'Fan boost ${enabled == true ? 'enabled' : 'disabled'}',
+    AutomationChanged() => value,
+  };
+}
