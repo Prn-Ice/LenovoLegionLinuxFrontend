@@ -1,5 +1,6 @@
 import '../../fans/bloc/fans_state.dart';
 import '../../power/bloc/power_state.dart';
+import '../../power/models/power_mode.dart';
 import '../models/platform_event.dart';
 
 /// Returns an event when a reading shows that power mode or fan boost changed.
@@ -8,21 +9,21 @@ import '../models/platform_event.dart';
 /// clears that setting's saved reading. It skips loading, applying, and error
 /// states.
 class PowerAndFanChangeDetector {
-  String? _powerMode;
+  PowerMode? _powerMode;
   bool? _fanBoost;
 
-  PlatformEvent? observePower(PowerState state) {
+  PowerModeChanged? observePower(PowerState state) {
     if (state.isLoading || state.isApplying || state.errorMessage != null) {
       return null;
     }
     final mode = state.currentMode;
     final previous = _powerMode;
-    _powerMode = mode?.value;
-    if (previous == null || mode == null || previous == mode.value) return null;
+    _powerMode = mode;
+    if (previous == null || mode == null || previous == mode) return null;
     return PowerModeChanged(label: mode.label, powerModeValue: mode.value);
   }
 
-  PlatformEvent? observeFans(FansState state) {
+  FanBoostChanged? observeFans(FansState state) {
     if (state.isLoading || state.isApplying || state.errorMessage != null) {
       return null;
     }

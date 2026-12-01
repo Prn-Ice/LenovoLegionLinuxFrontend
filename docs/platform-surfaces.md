@@ -8,7 +8,7 @@
 | `PlatformEvent` / `PlatformOsd` | Change-event types and a Flutter OSD widget | No automatic feature-state connection |
 | [Native OSD](platform-osd.md) | MethodChannel and lazy GTK popup | X11 only; appearance differs from the Flutter widget |
 | [Tray](platform-tray.md) | StatusNotifierItem and partial DBusMenu transport | Not connected to app state or actions |
-| [Notifications](platform-notifications.md) | Session-bus transport and confirmed-state observers | Not connected to app events or saved preferences |
+| [Notifications](platform-notifications.md) | Compares power and fan readings and sends events over D-Bus | Not connected to app events or saved preferences |
 
 ## Requirements
 
