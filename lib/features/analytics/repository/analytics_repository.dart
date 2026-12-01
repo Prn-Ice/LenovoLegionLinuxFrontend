@@ -7,7 +7,7 @@ import '../../../core/services/nvidia_smi_service.dart';
 import '../models/sensor_record.dart';
 
 class AnalyticsRepository {
-  const AnalyticsRepository({
+  AnalyticsRepository({
     required this._sysfsService,
     required this._nvidiaSmiService,
     this._igpuSysfsService,
@@ -21,8 +21,14 @@ class AnalyticsRepository {
   final Box<SensorRecord> _box;
   final Duration _retention;
 
-  /// Read telemetry in parallel and persist one aligned sample.
+  DateTime _nvidiaSince = DateTime.now();
+
+  void startCollection() => _nvidiaSince = DateTime.now();
+
+  /// Save the current sensor readings and one NVIDIA measurement from this interval.
   Future<SensorRecord> recordReading() async {
+    final since = _nvidiaSince;
+    final start = DateTime.now();
     final results = await Future.wait([
       _sysfsService.readFan1Rpm(),
       _sysfsService.readFan2Rpm(),
@@ -32,13 +38,15 @@ class AnalyticsRepository {
       _sysfsService.readBatteryPercent(),
       _sysfsService.readBatteryPowerDrawW(),
       _sysfsService.readBatteryTempC(),
-      _nvidiaSmiService.readSnapshot(allowCached: false),
+      _nvidiaSmiService.readHistorySample(since),
       _igpuSysfsService?.readSnapshot() ?? Future<GpuReading?>.value(null),
     ]);
-    final nvidia = results[8] as GpuReading?;
+    final sample = results[8] as NvidiaSample?;
+    final nvidia = sample?.reading;
     final igpu = results[9] as GpuReading?;
     final record = SensorRecord(
-      timestamp: DateTime.now(),
+      timestamp: start,
+      dgpuSampledAt: sample?.time,
       fan1Rpm: results[0] as int?,
       fan2Rpm: results[1] as int?,
       fan3Rpm: results[2] as int?,
@@ -54,6 +62,12 @@ class AnalyticsRepository {
       igpuUtilPercent: igpu?.usagePercent,
     );
     await _box.add(record);
+    if (_nvidiaSince == since) {
+      final measured = sample?.time;
+      _nvidiaSince = measured != null && measured.isAfter(start)
+          ? measured
+          : start;
+    }
     return record;
   }
 

@@ -105,6 +105,9 @@ class _FakeAboutRepository implements AboutRepository {
 
 class _FakeAnalyticsRepository implements AnalyticsRepository {
   @override
+  void startCollection() {}
+
+  @override
   Future<SensorRecord> recordReading() async =>
       SensorRecord(timestamp: DateTime.utc(2026));
 

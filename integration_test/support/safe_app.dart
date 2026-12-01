@@ -567,6 +567,9 @@ class _NoDaemon implements PowerProfilesDaemonClient {
 
 class _NoNvidia implements NvidiaSmiService {
   @override
+  Future<NvidiaSample?> readHistorySample(DateTime since) async => null;
+
+  @override
   Future<GpuReading?> readSnapshot({bool allowCached = true}) async => null;
 }
 

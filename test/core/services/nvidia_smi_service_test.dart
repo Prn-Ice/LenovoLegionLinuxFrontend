@@ -75,7 +75,10 @@ void main() {
           calls++;
           expect(executable, 'nvidia-smi');
           expect(arguments, contains('--id=0000:02:00.0'));
-          return ProcessResult(1, 0, 'GPU, 42, 100, 40, 0, 0, 1024, 5, P8', '');
+          final row = calls == 1
+              ? 'GPU, 42, 100, 40, 0, 0, 1024, 5, P2'
+              : 'GPU, 0, 100, 35, 0, 0, 1024, 2, P8';
+          return ProcessResult(1, 0, row, '');
         },
       );
       for (final state in ['suspended', 'suspending', 'resuming']) {
@@ -86,9 +89,18 @@ void main() {
       await runtime.writeAsString('active');
       expect((await service.readSnapshot())?.usagePercent, 42);
       expect(calls, 1);
+      expect((await service.readSnapshot())?.usagePercent, 0);
+      final nextInterval = DateTime.now();
+      await runtime.writeAsString('suspended');
+      expect(await service.readSnapshot(), isNull);
+      final burst = await service.readHistorySample(DateTime(2000));
+      expect(burst?.reading.tempC, 40);
+      expect(burst?.reading.powerDrawW, 5);
+      expect(await service.readHistorySample(nextInterval), isNull);
+      expect(calls, 2);
       await runtime.delete();
       expect(await service.readSnapshot(), isNull);
-      expect(calls, 1);
+      expect(calls, 2);
     },
   );
 

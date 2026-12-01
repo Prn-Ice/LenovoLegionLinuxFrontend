@@ -90,6 +90,8 @@ void main() {
   late MockNvidiaSmiService nvidia;
   late Box<SensorRecord> box;
 
+  setUpAll(() => registerFallbackValue(DateTime(2026)));
+
   setUp(() async {
     tmpDir = await Directory.systemTemp.createTemp('hive_test_');
     Hive.init(tmpDir.path);
@@ -108,7 +110,7 @@ void main() {
     when(() => sysfs.readBatteryPowerDrawW()).thenAnswer((_) async => 12.4);
     when(() => sysfs.readBatteryTempC()).thenAnswer((_) async => 29.5);
     nvidia = MockNvidiaSmiService();
-    when(() => nvidia.readSnapshot(allowCached: false)).thenAnswer((_) async => null);
+    when(() => nvidia.readHistorySample(any())).thenAnswer((_) async => null);
 
     repo = AnalyticsRepository(
       sysfsService: sysfs,
@@ -137,8 +139,11 @@ void main() {
 
   test('persists attributed dGPU temperature without relabelling legacy GPU records', () async {
     await box.add(SensorRecord(timestamp: DateTime.now(), gpuTempC: 48));
-    when(() => nvidia.readSnapshot(allowCached: false))
-        .thenAnswer((_) async => const GpuReading(tempC: 67, usagePercent: 31));
+    final measured = DateTime(2026, 1, 1, 12, 30);
+    when(() => nvidia.readHistorySample(any())).thenAnswer((_) async => (
+      time: measured,
+      reading: const GpuReading(tempC: 67, usagePercent: 31, powerDrawW: 24.5),
+    ));
     final record = await repo.recordReading();
     expect(record.dgpuTempC, 67);
     expect(record.gpuUtilPercent, 31);
@@ -147,6 +152,8 @@ void main() {
     expect(box.values.first.gpuTempC, 48);
     expect(box.values.first.dgpuTempC, isNull);
     expect(box.values.last.dgpuTempC, 67);
+    expect(box.values.last.dgpuSampledAt, measured);
+    expect(box.values.last.gpuPowerDrawW, 24.5);
   });
 
   test('readHistory returns all records within the window', () async {
@@ -272,7 +279,7 @@ void main() {
     'records integrated GPU usage and temperature when NVIDIA is absent',
     () async {
       final igpu = MockIgpuSysfsService();
-      when(() => nvidia.readSnapshot(allowCached: false)).thenAnswer((_) async => null);
+      when(() => nvidia.readHistorySample(any())).thenAnswer((_) async => null);
       when(() => igpu.readSnapshot()).thenAnswer(
         (_) async => const GpuReading(
           name: 'AMD Integrated Graphics',

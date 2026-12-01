@@ -3,6 +3,8 @@ import 'dart:io';
 
 import '../models/gpu_reading.dart';
 
+typedef NvidiaSample = ({DateTime time, GpuReading reading});
+
 class NvidiaSmiService {
   NvidiaSmiService({
     this._pciDevicesPath = '/sys/bus/pci/devices',
@@ -18,14 +20,26 @@ class NvidiaSmiService {
   String? _quietDevice;
   Duration _retryAt = Duration.zero;
   GpuReading? _idleReading;
+  NvidiaSample? _latestSample;
+  NvidiaSample? _latestBusySample;
 
   static Duration Function() _startClock() {
     final clock = Stopwatch()..start();
     return () => clock.elapsed;
   }
 
-  /// The live view keeps the last idle sample until the GPU sleeps. History
-  /// requests fresh samples so a pause leaves a gap in its measurements.
+  /// Keep the last working sample in the interval, even if the GPU idles afterward.
+  Future<NvidiaSample?> readHistorySample(DateTime since) async {
+    final busy = _latestBusySample;
+    if (busy != null && busy.time.isAfter(since)) return busy;
+    final sample = _latestSample;
+    if (sample != null && sample.time.isAfter(since)) return sample;
+    await readSnapshot(allowCached: false);
+    final fresh = _latestSample;
+    return fresh != null && fresh.time.isAfter(since) ? fresh : null;
+  }
+
+  /// The live view keeps the last idle sample until the GPU sleeps.
   Future<GpuReading?> readSnapshot({bool allowCached = true}) async {
     final reading = await (_pending ??= _sample().whenComplete(
       () => _pending = null,
@@ -44,7 +58,11 @@ class NvidiaSmiService {
       if (address == _quietDevice && _elapsed() < _retryAt) return null;
       _idleReading = null;
       final reading = await _query(address);
+      if (reading != null) {
+        _latestSample = (time: DateTime.now(), reading: reading);
+      }
       if ((reading?.usagePercent ?? 0) > 0) {
+        _latestBusySample = _latestSample;
         _quietDevice = null;
       } else {
         _idleReading = reading;

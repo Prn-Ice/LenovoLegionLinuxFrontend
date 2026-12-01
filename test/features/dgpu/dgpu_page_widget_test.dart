@@ -327,6 +327,40 @@ void main() {
     },
   );
 
+  testWidgets('shows the time and value of one measured NVIDIA burst', (
+    tester,
+  ) async {
+    final time = DateTime.now().subtract(const Duration(minutes: 2));
+    final labelTime = '${time.hour.toString().padLeft(2, '0')}:'
+        '${time.minute.toString().padLeft(2, '0')}';
+    await _pumpPage(
+      tester,
+      width: 900,
+      processes: const [],
+      dgpuActive: false,
+      samples: [
+        SensorRecord(
+          timestamp: time.add(const Duration(minutes: 1)),
+          dgpuSampledAt: time,
+          dgpuTempC: 57,
+          gpuPowerDrawW: 18.5,
+        ),
+        SensorRecord(timestamp: time.add(const Duration(minutes: 2))),
+      ],
+    );
+    final card = find.byKey(const ValueKey('gpu-history-discrete'));
+    for (final (label, value) in [
+      ('Temperature', '57.0 °C'),
+      ('Power draw', '18.5 W'),
+    ]) {
+      final tab = find.descendant(of: card, matching: find.text(label));
+      await tester.ensureVisible(tab);
+      await tester.tap(tab);
+      await tester.pumpAndSettle();
+      expect(find.text('$value at $labelTime'), findsOneWidget);
+    }
+  });
+
   testWidgets('iGPU-only history plots integrated samples for both series', (
     tester,
   ) async {

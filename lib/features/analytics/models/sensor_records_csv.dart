@@ -20,6 +20,7 @@ Uint8List sensorRecordsCsv(List<SensorRecord> records) {
       'fan2_rpm',
       'dgpu_temp_c',
       'fan3_rpm',
+      'dgpu_sampled_at',
     ],
     for (final record in records)
       [
@@ -35,6 +36,7 @@ Uint8List sensorRecordsCsv(List<SensorRecord> records) {
         cell(record.fan2Rpm),
         cell(record.dgpuTempC),
         cell(record.fan3Rpm),
+        cell(record.dgpuSampledAt?.toIso8601String()),
       ],
   ];
 

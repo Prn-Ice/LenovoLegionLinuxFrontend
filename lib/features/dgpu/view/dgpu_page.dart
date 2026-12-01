@@ -1203,6 +1203,8 @@ class _DeactivateCard extends StatelessWidget {
   }
 }
 
+DateTime _dgpuSampleTime(SensorRecord record) =>
+    record.dgpuSampledAt ?? record.timestamp;
 double? _gpuUtilisation(SensorRecord record) => record.gpuUtilPercent;
 double? _gpuTemperature(SensorRecord record) => record.dgpuTempC;
 double? _gpuPower(SensorRecord record) => record.gpuPowerDrawW;
@@ -1216,17 +1218,20 @@ const _discreteHistoryOptions = [
     minimumY: 0,
     maximumY: 100,
     valueOf: _gpuUtilisation,
+    timestampOf: _dgpuSampleTime,
   ),
   TelemetrySeriesOption(
     label: 'Temperature',
     unit: '°C',
     valueOf: _gpuTemperature,
+    timestampOf: _dgpuSampleTime,
   ),
   TelemetrySeriesOption(
     label: 'Power draw',
     unit: 'W',
     minimumY: 0,
     valueOf: _gpuPower,
+    timestampOf: _dgpuSampleTime,
   ),
 ];
 
