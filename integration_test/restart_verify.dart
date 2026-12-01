@@ -21,6 +21,27 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   WidgetController.hitTestWarningShouldBeFatal = true;
 
+  testWidgets('restore the last lighting edit before opening Lighting', (
+    tester,
+  ) async {
+    expect(_fixturePath, isNotEmpty);
+    final directory = Directory('$_fixturePath/manual');
+    final app = await SafeApp.create(fixtureDirectory: directory);
+    final lighting = SafeLighting(app);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await app.dispose();
+    });
+
+    await app.launch(additionalOverrides: lighting.overrides);
+    await waitFor(
+      tester,
+      () => lighting.writes.isNotEmpty,
+      description: 'the keyboard receiving its saved colors on launch',
+    );
+    expect(lighting.writes.single, ['1133FF', '1133FF', '1133FF']);
+  });
+
   testWidgets('restore persisted keyboard profile in a fresh native process', (
     tester,
   ) async {
@@ -72,9 +93,8 @@ void main() {
       0xFF1133FF,
       0xFF1133FF,
     ]);
-    final persisted = await AutomationRepository(
-      configFile: configFile,
-    ).loadConfig();
+    final persisted = await AutomationRepository(configFile: configFile)
+        .loadConfig();
     expect(persisted.profiles[KeyboardPowerMode.balanced], _profileName);
 
     await app.launch(additionalOverrides: lighting.overrides);
