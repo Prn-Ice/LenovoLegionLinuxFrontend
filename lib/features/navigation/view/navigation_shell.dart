@@ -32,6 +32,7 @@ import '../../fans/view/fans_page.dart';
 import '../../fans/bloc/fans_event.dart';
 import '../../fans/providers/fans_provider.dart';
 import '../../lighting/view/lighting_page.dart';
+import '../../power/bloc/cpu_activity_cubit.dart';
 import '../../power/bloc/power_event.dart';
 import '../../power/providers/power_provider.dart';
 import '../../power/view/power_page.dart';
@@ -150,6 +151,7 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
         ref.read(batteryBlocProvider.bloc).add(const BatteryRefreshRequested());
       },
       AppSection.power => () {
+        ref.read(cpuActivityProvider.bloc).refresh();
         ref.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
         ref.read(batteryBlocProvider.bloc).add(const BatteryRefreshRequested());
       },

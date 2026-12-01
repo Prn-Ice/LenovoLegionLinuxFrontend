@@ -14,12 +14,14 @@ import '../../battery/bloc/battery_event.dart';
 import '../../battery/providers/battery_provider.dart';
 import '../../sensors/bloc/live_sensor_event.dart';
 import '../../sensors/providers/live_sensor_provider.dart';
+import '../bloc/cpu_activity_cubit.dart';
 import '../bloc/power_bloc.dart';
 import '../bloc/power_event.dart';
 import '../bloc/power_state.dart';
 import '../models/power_limit.dart';
 import '../models/power_mode.dart';
 import '../providers/power_provider.dart';
+import 'cpu_activity_card.dart';
 
 class PowerPage extends ConsumerStatefulWidget {
   const PowerPage({super.key});
@@ -131,6 +133,8 @@ class _PowerPageState extends ConsumerState<PowerPage> {
             onGpuChanged: (enabled) => _setGpuOverclock(context, bloc, enabled),
           ),
         ],
+        const SizedBox(height: 16),
+        CpuActivityCard(activity: ref.watch(cpuActivityProvider)),
       ],
     );
   }

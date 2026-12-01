@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/core/models/cpu_policy_snapshot.dart';
+import 'package:legion_frontend/core/services/cpu_activity_service.dart';
+import 'package:legion_frontend/features/power/bloc/cpu_activity_cubit.dart';
 import 'package:legion_frontend/features/battery/models/battery_snapshot.dart';
 import 'package:legion_frontend/features/battery/repository/battery_repository.dart';
 import 'package:legion_frontend/features/battery/providers/battery_provider.dart';
@@ -21,6 +23,8 @@ import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:yaru/yaru.dart';
+
+class _MockCpuActivityService extends Mock implements CpuActivityService {}
 
 class _MockPowerRepository extends Mock implements PowerRepository {}
 
@@ -117,6 +121,12 @@ void main() {
     await _pumpPage(tester, width: 320);
 
     expect(find.text('Power'), findsNothing);
+    expect(find.text('CPU activity'), findsOneWidget);
+    expect(find.text('Total CPU use 75%'), findsOneWidget);
+    expect(find.text('renderer'), findsOneWidget);
+    expect(find.text('PID 123'), findsOneWidget);
+    expect(find.text('42.5%'), findsOneWidget);
+    expect(find.text('xhci_hcd · IRQ 7 · 18 events'), findsOneWidget);
     expect(find.text('Quiet'), findsOneWidget);
     expect(find.text('Balanced'), findsWidgets);
     expect(find.text('Performance'), findsOneWidget);
@@ -624,6 +634,14 @@ Future<_PowerHarness> _pumpPage(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 
+  final cpu = _MockCpuActivityService();
+  when(cpu.sample).thenAnswer(
+    (_) async => const CpuActivity(
+      busyPercent: 75,
+      processes: [(pid: 123, name: 'renderer', percent: 42.5)],
+      busiestInterrupt: (irq: 7, handlers: 'xhci_hcd', count: 18),
+    ),
+  );
   final repository = _MockPowerRepository();
   final resolvedSnapshot = snapshot ?? _snapshot();
   when(() => repository.loadSnapshot())
@@ -663,6 +681,9 @@ Future<_PowerHarness> _pumpPage(
           charging ?? _ChargingRepository(),
         ),
         powerBlocProvider.overrideWith((ref) => bloc),
+        cpuActivityProvider.overrideWith(
+          (ref) => CpuActivityCubit(cpu)..refresh(),
+        ),
         liveSensorBlocProvider.overrideWith((ref) => sensorBloc),
       ],
       child: YaruTheme(
