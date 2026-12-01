@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -325,6 +326,52 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('iGPU-only history plots integrated samples for both series', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    await _pumpPage(
+      tester,
+      width: 900,
+      processes: const [],
+      dgpuAvailable: false,
+      graphicsModeStatus: _igpuOnlyStatus,
+      igpu: const GpuReading(
+        name: 'AMD Radeon 780M',
+        usagePercent: 18,
+        tempC: 48,
+      ),
+      samples: [
+        SensorRecord(
+          timestamp: now.subtract(const Duration(minutes: 1)),
+          gpuUtilPercent: 72,
+          gpuTempC: 65,
+        ),
+        SensorRecord(
+          timestamp: now.subtract(const Duration(seconds: 30)),
+          igpuUtilPercent: 0,
+          igpuTempC: 42,
+        ),
+        SensorRecord(timestamp: now, igpuUtilPercent: 18, igpuTempC: 48),
+      ],
+    );
+
+    final card = find.byKey(const ValueKey('gpu-history-integrated'));
+    final chart = find.descendant(of: card, matching: find.byType(LineChart));
+    List<FlSpot> plottedSamples() =>
+        tester.widget<LineChart>(chart).data.lineBarsData.single.spots;
+    expect(plottedSamples(), [const FlSpot(1, 0), const FlSpot(2, 18)]);
+
+    final temperature = find.descendant(
+      of: card,
+      matching: find.text('Temperature'),
+    );
+    await tester.ensureVisible(temperature);
+    await tester.tap(temperature);
+    await tester.pumpAndSettle();
+    expect(plottedSamples(), [const FlSpot(1, 42), const FlSpot(2, 48)]);
+  });
 
   testWidgets('switcher shows one GPU card and its own history and processes', (
     tester,
@@ -681,6 +728,7 @@ Future<_MockDgpuRepository> _pumpPage(
   double height = 1400,
   double textScale = 1,
   required List<GpuProcess>? processes,
+  List<SensorRecord>? samples,
   String gpuName = 'NVIDIA GeForce RTX 4060',
   bool dgpuAvailable = true,
   bool? dgpuActive,
@@ -768,25 +816,27 @@ Future<_MockDgpuRepository> _pumpPage(
   powerBloc.add(const PowerStarted());
   await powerLoaded;
 
-  final history = [
-    SensorRecord(
-      timestamp: DateTime.now().subtract(const Duration(minutes: 1)),
-      gpuUtilPercent: 32,
-      gpuPowerDrawW: 28,
-      gpuTempC: 61,
-    ),
-    SensorRecord(
-      timestamp: DateTime.now(),
-      gpuUtilPercent: 42,
-      gpuPowerDrawW: 38,
-      gpuTempC: 64,
-    ),
-  ];
+  final history =
+      samples ??
+      [
+        SensorRecord(
+          timestamp: DateTime.now().subtract(const Duration(minutes: 1)),
+          gpuUtilPercent: 32,
+          gpuPowerDrawW: 28,
+          gpuTempC: 61,
+        ),
+        SensorRecord(
+          timestamp: DateTime.now(),
+          gpuUtilPercent: 42,
+          gpuPowerDrawW: 38,
+          gpuTempC: 64,
+        ),
+      ];
   final analyticsRepository = _MockAnalyticsRepository();
   when(analyticsRepository.pruneOldRecords).thenAnswer((_) async {});
   when(analyticsRepository.recordReading).thenAnswer((_) async => history.last);
   when(() => analyticsRepository.readHistory(since: any(named: 'since')))
-      .thenReturn(history);
+      .thenReturn(history.sublist(0, history.length - 1));
   final analyticsBloc = AnalyticsBloc(
     repository: analyticsRepository,
     pollInterval: const Duration(days: 1),

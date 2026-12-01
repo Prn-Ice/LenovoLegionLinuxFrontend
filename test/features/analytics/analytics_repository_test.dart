@@ -195,6 +195,7 @@ void main() {
             fan2Rpm: 1700,
             cpuTempC: 61.5,
             batteryPercent: 80,
+            gpuUtilPercent: 63,
             dgpuTempC: 58.5,
           ),
         );
@@ -231,6 +232,9 @@ void main() {
         );
 
         expect(history, hasLength(2));
+        expect(history.first.igpuTempC, isNull);
+        expect(history.first.igpuUtilPercent, isNull);
+        expect(history.first.gpuUtilPercent, 63);
         expect(history.first.fan3Rpm, isNull);
         expect(history.first.dgpuTempC, includeDgpu ? 58.5 : null);
         expect(history.first.fan1Rpm, 1800);
@@ -290,6 +294,14 @@ void main() {
       expect(record.igpuTempC, 44.5);
       expect(record.igpuUtilPercent, 18);
       expect(record.gpuTempC, 44.5);
+
+      await box.close();
+      box = await Hive.openBox<SensorRecord>('sensor_records_test');
+      final saved = box.values.single;
+      expect(saved.igpuUtilPercent, 18);
+      expect(saved.igpuTempC, 44.5);
+      expect(saved.gpuUtilPercent, isNull);
+      expect(saved.dgpuTempC, isNull);
     },
   );
 }
