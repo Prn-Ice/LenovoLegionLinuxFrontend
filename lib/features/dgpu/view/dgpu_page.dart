@@ -80,6 +80,7 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
 
     return AppPageBody(
       errorMessage:
+          powerState.errorMessage ??
           state.errorMessage ??
           sensorState.errorMessage ??
           analytics.errorMessage,
@@ -194,8 +195,8 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
       context,
       title: '${enabled ? 'Enable' : 'Disable'} GPU overclock',
       message:
-          'This changes the GPU overclock setting with privileged access. '
-          'Apply this change?',
+          'This changes the firmware’s GPU overclock setting. '
+          'Overclocking can increase heat, power use, and instability.',
       confirmLabel: 'Apply',
     );
     if (!context.mounted || !confirmed) return;
@@ -209,11 +210,18 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
     GraphicsMode mode,
   ) async {
     final bootSupport = state.graphicsModeStatus?.bootSupport;
+    final tryLive = mode == GraphicsMode.hybridIgpuOnly &&
+        state.graphicsModeStatus?.canTryLiveSwitch == true;
     final message = switch (mode) {
       GraphicsMode.hybrid =>
         'This makes integrated and NVIDIA graphics available. '
             'Changing which GPU drives the display may require a restart. '
             'Save your work before continuing.',
+      GraphicsMode.hybridIgpuOnly when tryLive =>
+        'Legion will ask your desktop to release the NVIDIA GPU. Once apps and '
+            'displays release it, Legion will ask the firmware to disconnect it. '
+            'If the GPU stays in use, Legion will schedule the switch for your '
+            'next restart. You can close the apps and try again sooner.',
       GraphicsMode.hybridIgpuOnly when bootSupport != null =>
         'NVIDIA graphics will disconnect when you restart. Displays connected '
             'through NVIDIA may stop working after the restart.',
@@ -235,7 +243,7 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
       confirmLabel: 'Switch mode',
     );
     if (!context.mounted || !confirmed) return;
-    bloc.add(DgpuGraphicsModeSetRequested(mode));
+    bloc.add(DgpuGraphicsModeSetRequested(mode, tryLive: tryLive));
   }
 
   Future<void> _setGraphicsBootSupport(
@@ -806,6 +814,11 @@ class _GraphicsModeCard extends StatelessWidget {
             ],
             if (status.pendingMode case final pending?) ...[
               Text('${pending.label} is scheduled for your next restart.'),
+              if (pending == GraphicsMode.hybridIgpuOnly && status.canTryLiveSwitch)
+                TextButton(
+                  onPressed: state.isApplying ? null : () => onModeSelected(pending),
+                  child: const Text('Try again now'),
+                ),
               const SizedBox(height: 12),
             ] else if (status.reconciliation !=
                 GraphicsReconciliation.settled) ...[
@@ -836,6 +849,11 @@ class _GraphicsModeCard extends StatelessWidget {
                     'Install lsof system-wide to set up iGPU-only at startup.',
                   null => 'Set up startup support to use iGPU-only.',
                 }),
+                const SizedBox(height: 8),
+              ],
+              if (status.supportsLiveSwitch && bootSupport.enabled &&
+                  bootSupport.setupUnavailable == GraphicsBootSetupUnavailable.missingLsof) ...[
+                const Text('Install lsof system-wide to try switching before restart.'),
                 const SizedBox(height: 8),
               ],
               if (bootSupport.appImageEnabled ||
@@ -893,7 +911,7 @@ class _GraphicsModeCard extends StatelessWidget {
                         const SizedBox(height: 6),
                         Text(
                           mode == GraphicsMode.hybridIgpuOnly &&
-                                  bootSupport != null
+                                  bootSupport != null && !status.canTryLiveSwitch
                               ? 'Switching to this mode requires a restart. '
                                     'It reduces power use and may disable displays '
                                     'connected through NVIDIA.'
@@ -1005,13 +1023,6 @@ class _GpuPerformanceCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Optional firmware performance controls.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
           const SizedBox(height: 10),
           const Divider(height: 1),
           _DgpuSwitchRow(
@@ -1021,7 +1032,7 @@ class _GpuPerformanceCard extends StatelessWidget {
                 : null,
             title: 'GPU overclock',
             subtitle: isOverclockEnabled == null
-                ? 'Not supported on this device'
+                ? 'Firmware setting unavailable'
                 : boolEnabledLabel(isOverclockEnabled),
             accent: accent,
           ),

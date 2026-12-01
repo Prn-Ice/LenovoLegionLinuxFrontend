@@ -115,6 +115,11 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
     Emitter<DgpuState> emit,
   ) async {
     if (state.isApplying || event.mode == GraphicsMode.hybridAuto) return;
+    if (event.tryLive &&
+        (event.mode != GraphicsMode.hybridIgpuOnly ||
+            state.graphicsModeStatus?.canTryLiveSwitch != true)) {
+      return;
+    }
     emit(
       state.copyWith(
         isApplying: true,
@@ -126,7 +131,7 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
 
     AppFailure? actionErrorMessage;
     try {
-      await _repository.setGraphicsMode(event.mode);
+      await _repository.setGraphicsMode(event.mode, tryLive: event.tryLive);
     } on DgpuRepositoryException catch (error) {
       actionErrorMessage = error;
     }

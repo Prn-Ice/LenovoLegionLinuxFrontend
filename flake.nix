@@ -61,7 +61,7 @@
       nixosModules.default =
         { pkgs, ... }:
         {
-          environment.systemPackages = [ frontend ];
+          environment.systemPackages = [ frontend pkgs.lsof ];
           systemd.services.legion-graphics = {
             description = "Apply Lenovo iGPU-only graphics before sign-in";
             after = [ "systemd-modules-load.service" "systemd-udev-trigger.service" ];

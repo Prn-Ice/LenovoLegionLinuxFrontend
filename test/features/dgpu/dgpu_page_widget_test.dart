@@ -41,6 +41,69 @@ class _MockPowerRepository extends Mock implements PowerRepository {}
 class _MockAnalyticsRepository extends Mock implements AnalyticsRepository {}
 
 void main() {
+  for (final (label, readback, writeFails, expectedError) in [
+    ('confirms the firmware change', true, false, null),
+    (
+      'shows that the setting is still off',
+      false,
+      false,
+      'The firmware still reports it as off.',
+    ),
+    (
+      'shows that the firmware setting is unreadable',
+      null,
+      false,
+      'The firmware setting is unavailable.',
+    ),
+    ('shows the command error', false, true, 'Could not set GPU overclock.'),
+  ]) {
+    testWidgets('GPU overclock $label', (tester) async {
+      final powerRepository = _MockPowerRepository();
+      var snapshot = _powerSnapshot;
+      when(powerRepository.loadSnapshot).thenAnswer((_) async => snapshot);
+      when(() => powerRepository.setGpuOverclock(true)).thenAnswer((_) async {
+        if (writeFails) {
+          throw const PowerRepositoryException('Could not set GPU overclock.');
+        }
+        snapshot = PowerSnapshot(
+          currentMode: snapshot.currentMode,
+          availableModes: snapshot.availableModes,
+          powerLimits: snapshot.powerLimits,
+          cpuOverclockEnabled: snapshot.cpuOverclockEnabled,
+          gpuOverclockEnabled: readback,
+        );
+      });
+      await _pumpPage(
+        tester,
+        width: 420,
+        height: 500,
+        processes: const [],
+        powerRepository: powerRepository,
+      );
+
+      final toggle = find.byType(YaruSwitch);
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+
+      verify(() => powerRepository.setGpuOverclock(true)).called(1);
+      if (expectedError != null) {
+        expect(find.textContaining(expectedError), findsOneWidget);
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(expectedError), findsNothing);
+      }
+      expect(find.byType(AlertDialog), findsNothing);
+      final overclockSwitch = tester.widget<YaruSwitch>(toggle);
+      expect(overclockSwitch.value, readback ?? false);
+      expect(overclockSwitch.onChanged, readback == null ? isNull : isNotNull);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('GPU shows graphics mode while checking for open devices', (
     tester,
   ) async {
@@ -405,7 +468,8 @@ void main() {
     tester,
   ) async {
     final time = DateTime.now().subtract(const Duration(minutes: 2));
-    final labelTime = '${time.hour.toString().padLeft(2, '0')}:'
+    final labelTime =
+        '${time.hour.toString().padLeft(2, '0')}:'
         '${time.minute.toString().padLeft(2, '0')}';
     await _pumpPage(
       tester,
@@ -878,6 +942,7 @@ Future<_MockDgpuRepository> _pumpPage(
   Future<LiveSensorSnapshot>? pendingSensors,
   Future<GpuProcessScan?>? pendingProcesses,
   Future<GraphicsModeStatus?>? pendingMode,
+  PowerRepository? powerRepository,
 }) async {
   tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
@@ -946,8 +1011,11 @@ Future<_MockDgpuRepository> _pumpPage(
     repository: sensorRepository,
     pollInterval: const Duration(days: 1),
   );
-  final powerRepository = _MockPowerRepository();
-  when(powerRepository.loadSnapshot).thenAnswer((_) async => _powerSnapshot);
+  if (powerRepository == null) {
+    final repository = _MockPowerRepository();
+    when(repository.loadSnapshot).thenAnswer((_) async => _powerSnapshot);
+    powerRepository = repository;
+  }
   final powerBloc = PowerBloc(
     repository: powerRepository,
     pollInterval: const Duration(days: 1),

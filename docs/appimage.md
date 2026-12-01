@@ -57,8 +57,11 @@ action requests approval; closing the app ends the helper session.
 ### Integrated graphics only
 
 On supported laptops, open **GPU** and choose **Set up iGPU-only at
-startup**. Approve the admin prompt, choose **Integrated graphics only**, then
-restart. This requires a host `legion_cli` with `graphics-mode boot-support`,
+startup**. Approve the admin prompt, then choose **Integrated graphics only**.
+With a live-switch capable driver, Legion asks the desktop to release NVIDIA.
+If the GPU stays in use, close the listed apps and try again, or restart to
+finish. Older drivers schedule the switch for restart. Setup requires a host
+`legion_cli` with `graphics-mode boot-support`,
 system-wide `lsof`, and working NVIDIA runtime power management. The startup
 command uses the installed CLI, so moving or replacing the AppImage keeps boot
 support available. [Driver CLI with boot support](https://github.com/Prn-Ice/LenovoLegionLinux/commit/3492884b83c4fb626cba4e4ddc32b3ef3dcc5f70)

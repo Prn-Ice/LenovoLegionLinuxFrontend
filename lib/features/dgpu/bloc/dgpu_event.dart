@@ -26,12 +26,13 @@ final class DgpuDeviceDetailsRequested extends DgpuEvent {
 }
 
 final class DgpuGraphicsModeSetRequested extends DgpuEvent {
-  const DgpuGraphicsModeSetRequested(this.mode);
+  const DgpuGraphicsModeSetRequested(this.mode, {this.tryLive = false});
 
   final GraphicsMode mode;
+  final bool tryLive;
 
   @override
-  List<Object?> get props => [mode];
+  List<Object?> get props => [mode, tryLive];
 }
 
 final class DgpuGraphicsBootSupportSetRequested extends DgpuEvent {

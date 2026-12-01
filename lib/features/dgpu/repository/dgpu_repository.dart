@@ -120,7 +120,15 @@ class DgpuRepository extends PrivilegedRepository {
     }
   }
 
-  Future<void> setGraphicsMode(GraphicsMode mode) async {
+  Future<void> setGraphicsMode(
+    GraphicsMode mode, {
+    bool tryLive = false,
+  }) async {
+    if (tryLive && mode != GraphicsMode.hybridIgpuOnly) {
+      throw const DgpuRepositoryException(
+        'Only integrated graphics supports a live disconnect.',
+      );
+    }
     if (mode == GraphicsMode.hybridAuto) {
       throw const DgpuRepositoryException(
         'Automatic graphics switching is not supported. Choose Hybrid instead.',
@@ -129,19 +137,26 @@ class DgpuRepository extends PrivilegedRepository {
 
     try {
       await bridgeService.runControlOperation(
-        operation: (client) => client.setGraphicsMode(mode),
-        method: 'graphics_mode.set',
-        args: [mode.wireValue],
-        timeout: const Duration(seconds: 45),
+        operation: (client) => tryLive
+            ? client.switchIntegratedLive()
+            : client.setGraphicsMode(mode),
+        method: tryLive
+            ? 'graphics_mode.switch_integrated_live'
+            : 'graphics_mode.set',
+        args: tryLive ? const [] : [mode.wireValue],
+        timeout: Duration(seconds: tryLive ? 115 : 45),
       );
     } on LegionBridgeException catch (error) {
       switch (error.code) {
         case LegionBridgeErrorCode.graphicsBlocked:
           throw DgpuRepositoryException(
-            '${mode.label} was not applied. Close applications using NVIDIA '
-            'graphics and disconnect external displays, then try again. '
-            'If the desktop is using NVIDIA graphics, log out and switch '
-            'modes from a text console.',
+            tryLive
+                ? 'Close apps using NVIDIA graphics and disconnect displays driven by NVIDIA. '
+                      'Choose Try again now, or restart to finish switching.'
+                : '${mode.label} was not applied. Close applications using NVIDIA '
+                      'graphics and disconnect external displays, then try again. '
+                      'If the desktop is using NVIDIA graphics, log out and switch '
+                      'modes from a text console.',
             kind: AppFailureKind.graphicsBlocked,
             details: error.details,
           );
