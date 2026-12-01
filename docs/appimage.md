@@ -16,6 +16,14 @@ Launch with the standard runner:
 appimage-run ./legion-frontend.AppImage
 ```
 
+To start Legion when you sign in, keep the executable AppImage in a permanent
+location and enable **Settings → Startup → Start at login**. After moving or
+renaming the file, open it once to update the login entry. Login requires the
+desktop to be able to execute the image directly. Extracted AppDirs lack a
+stable AppImage path. For login startup, choose a path without a percent sign,
+equals sign, backslash, or control character. Spaces and quotes work.
+See the [desktop tray guide](platform-tray.md).
+
 With `binfmt` enabled, executable AppImages also launch directly. The runner
 extracts and caches the AppImage in its usual compatibility environment. The
 app resolves fixed host CLI locations for unprivileged reads. The host root
@@ -230,7 +238,7 @@ Normal-close checks remain required for each release candidate.
 Open the app and record the current Conservation mode value.
 Change it and, if a password prompt appears, cancel first: the setting must stay
 unchanged. Retry, approve, and confirm the new value in the app. Restore the
-original value, confirm it, and close the app normally. Confirm that the session's
+original value, confirm it, and quit the app from the tray or close it on a desktop without a tray. Confirm that the session's
 privileged control helper has stopped. Record the package hash, desktop and
 X11/Wayland session, any error, and the numeric terminal exit status; expect zero.
 This checks the actual driver, CLI, and desktop approval; the VM tests use

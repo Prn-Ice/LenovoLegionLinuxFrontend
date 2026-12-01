@@ -1,21 +1,53 @@
 import 'package:riverbloc/riverbloc.dart';
 
 import '../repository/appearance_store.dart';
+import '../repository/login_start_store.dart';
 import 'settings_event.dart';
 import 'settings_state.dart';
 
 class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
-  SettingsBloc({AppearanceStore? appearanceStore})
-    : _appearanceStore = appearanceStore,
-      super(_initialState(appearanceStore)) {
-    // One queue across all appearance fields: every save includes all choices.
-    on<AppearanceChanged>(
-      _onAppearanceChanged,
-      transformer: (events, mapper) => events.asyncExpand(mapper),
-    );
+  SettingsBloc({
+    AppearanceStore? appearanceStore,
+    LoginStartStore? loginStartStore,
+  }) : _appearanceStore = appearanceStore,
+       super(_loadSettings(appearanceStore, loginStartStore)) {
+    on<SettingsEvent>((event, emit) async {
+      switch (event) {
+        case AppearanceChanged():
+          await _onAppearanceChanged(event, emit);
+        case LoginStartChanged():
+          emit(state.copyWith(loginErrorMessage: null));
+          try {
+            final enabled = loginStartStore?.setEnabled(event.enabled);
+            emit(state.copyWith(startAtLogin: enabled));
+          } catch (error) {
+            emit(
+              state.copyWith(
+                loginErrorMessage:
+                    'Could not change Start at login. Check that your autostart folder is writable, then try again.\n$error',
+              ),
+            );
+          }
+      }
+    }, transformer: (events, mapper) => events.asyncExpand(mapper));
   }
 
   final AppearanceStore? _appearanceStore;
+
+  static SettingsState _loadSettings(
+    AppearanceStore? appearance,
+    LoginStartStore? login,
+  ) {
+    final state = _initialState(appearance);
+    try {
+      return state.copyWith(startAtLogin: login?.load(refreshPath: true));
+    } catch (error) {
+      return state.copyWith(
+        loginErrorMessage:
+            'Could not read Start at login. Check your autostart folder permissions, then reopen the app.\n$error',
+      );
+    }
+  }
 
   static SettingsState _initialState(AppearanceStore? store) {
     try {
