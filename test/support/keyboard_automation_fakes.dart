@@ -32,6 +32,8 @@ class ObservedPowerMode implements DashboardRepository {
 
 class RecordingKeyboard extends RgbLightingRepository {
   final writes = <List<Color>>[];
+  bool available = true;
+  int probes = 0;
   static const device = RgbLightingDevice(
     index: 0,
     name: 'Test keyboard',
@@ -40,7 +42,11 @@ class RecordingKeyboard extends RgbLightingRepository {
     leds: ['A'],
   );
   @override
-  Future<RgbLightingDevice?> loadKeyboard() async => device;
+  Future<RgbLightingDevice?> loadKeyboard() async {
+    probes++;
+    return available ? device : null;
+  }
+
   @override
   Future<void> applyDirect(
     RgbLightingDevice device,
@@ -56,6 +62,7 @@ class NoNativeKeyboard extends SpectrumRgbRepository {
 
 class MemoryLightingProfiles extends RgbLightingStore {
   MemoryLightingProfiles() : super(null);
+  RgbLightingSnapshot? savedSnapshot;
   final profiles = <String, RgbLightingSnapshot>{
     'Night': const RgbLightingSnapshot(
       keyColors: [Color(0xFF0000FF)],
@@ -72,6 +79,10 @@ class MemoryLightingProfiles extends RgbLightingStore {
       effects: [],
     ),
   };
+  @override
+  bool get hasSavedLighting => savedSnapshot != null;
+  @override
+  RgbLightingSnapshot? load() => savedSnapshot;
   @override
   List<String> profileNames() => profiles.keys.toList();
   @override

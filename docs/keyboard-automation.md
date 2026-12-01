@@ -2,8 +2,12 @@
 
 Save named profiles in **Lighting**, then assign them to Quiet, Balanced,
 Performance, or Custom in **Automation**. Each mode starts at **Leave unchanged**.
-The app applies assignments when it opens and when its observed power mode
-changes. Selecting a profile for the current mode also applies it immediately.
+The app applies the current mode's profile at launch, even if you stay on Home.
+If the current mode is unknown, the app waits for a reading. If the RGB keyboard
+is unavailable, the app checks again every few seconds while the mode has an
+assignment. A mode with no assignment keeps the last saved lighting at launch.
+While the app is open, changing modes or assigning a profile to the current mode
+applies the matching profile.
 
 Keep the app open for automatic switching. The existing dashboard poll observes
 changes from Fn+Q, the CLI, desktop power settings, and this app; the keyboard
