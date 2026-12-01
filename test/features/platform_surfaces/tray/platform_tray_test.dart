@@ -3,22 +3,30 @@ import 'dart:io';
 
 import 'package:dbus/dbus.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:legion_frontend/features/platform_surfaces/tray/app_window_tray.dart';
 import 'package:legion_frontend/features/platform_surfaces/tray/dbus_tray_transport.dart';
 import 'package:legion_frontend/features/platform_surfaces/tray/platform_tray.dart';
 import 'package:legion_frontend/features/platform_surfaces/tray/tray_menu.dart';
 
 class FakeTransport implements TrayTransport {
   final events = StreamController<bool>.broadcast(sync: true);
+  final hosts = StreamController<void>.broadcast(sync: true);
   final registrations = <Completer<void>>[];
   final opened = Completer<void>();
+  List<TrayMenuItem> menu = [];
   bool present = false;
+  bool hosted = false;
   bool closed = false;
   @override
   Stream<bool> get watcherChanges => events.stream;
   @override
+  Stream<void> get hostChanges => hosts.stream;
+  @override
   Future<void> open() => opened.future;
   @override
   Future<bool> watcherPresent() async => present;
+  @override
+  Future<bool> hostPresent() async => hosted;
   @override
   Future<void> register() {
     final result = Completer<void>();
@@ -27,23 +35,42 @@ class FakeTransport implements TrayTransport {
   }
 
   @override
-  Future<void> updateMenu(List<TrayMenuItem> items) async {}
+  Future<void> updateMenu(List<TrayMenuItem> items) async => menu = items;
   @override
   Future<void> close() async {
     closed = true;
     await events.close();
+    await hosts.close();
   }
 }
 
 class FakeWatcher extends DBusObject {
   FakeWatcher() : super(DBusObjectPath('/StatusNotifierWatcher'));
   final registration = Completer<DBusMethodCall>();
+  final items = <String>[];
+
+  @override
+  Future<DBusMethodResponse> getProperty(String interface, String name) async {
+    if (interface != 'org.kde.StatusNotifierWatcher') {
+      return DBusMethodErrorResponse.unknownInterface();
+    }
+    return switch (name) {
+      'IsStatusNotifierHostRegistered' => DBusGetPropertyResponse(
+        DBusBoolean(true),
+      ),
+      'RegisteredStatusNotifierItems' => DBusGetPropertyResponse(
+        DBusArray.string(items),
+      ),
+      _ => DBusMethodErrorResponse.unknownProperty(),
+    };
+  }
 
   @override
   Future<DBusMethodResponse> handleMethodCall(DBusMethodCall call) async {
     if (call.interface == 'org.kde.StatusNotifierWatcher' &&
         call.name == 'RegisterStatusNotifierItem' &&
         call.signature == DBusSignature('s')) {
+      items.add('${call.sender}${call.values.single.asString()}');
       registration.complete(call);
       return DBusMethodSuccessResponse();
     }
@@ -52,6 +79,81 @@ class FakeWatcher extends DBusObject {
 }
 
 void main() {
+  test(
+    'hidden startup shows the window when no watcher is available',
+    () async {
+      final transport = FakeTransport()..opened.complete();
+      final tray = PlatformTray(transport);
+      addTearDown(tray.dispose);
+      var showCount = 0;
+      var closed = false;
+      final windowTray = AppWindowTray(
+        tray: tray,
+        showWindow: () async => showCount++,
+        presentWindow: () async => fail('The menu did not request Open'),
+        hideWindow: () async => fail('The app must be able to exit'),
+        closeWindow: () async => closed = true,
+      );
+
+      await windowTray.start(startHidden: true);
+      expect(showCount, 1);
+      await windowTray.onWindowClose();
+      expect(closed, isTrue);
+    },
+  );
+
+  test('tray keeps the window reachable through Open and host loss', () async {
+    final transport = FakeTransport()..present = true;
+    final tray = PlatformTray(transport);
+    addTearDown(tray.dispose);
+    final operations = <String>[];
+    final quit = Completer<bool>();
+    late final AppWindowTray windowTray;
+    windowTray = AppWindowTray(
+      tray: tray,
+      showWindow: () async => operations.add('show'),
+      presentWindow: () async => operations.add('present'),
+      hideWindow: () async => operations.add('hide'),
+      closeWindow: () async => quit.complete(true),
+    );
+    transport.opened.complete();
+    final start = windowTray.start(startHidden: true);
+    await Future<void>.delayed(Duration.zero);
+    transport.registrations.single.complete();
+    await tray.changes.firstWhere(
+      (state) => state == TrayRegistration.registered,
+    );
+    expect(operations, isEmpty);
+    transport.hosted = true;
+    transport.hosts.add(null);
+    await start;
+    expect(operations, isEmpty);
+
+    transport.menu.firstWhere((item) => item.label == 'Open').onActivate!();
+    await Future<void>.delayed(Duration.zero);
+    expect(operations, ['present']);
+    await windowTray.onWindowClose();
+    expect(operations, ['present', 'hide']);
+
+    final lostHost = tray.changes.firstWhere(
+      (state) => state == TrayRegistration.registered,
+    );
+    transport.hosted = false;
+    transport.hosts.add(null);
+    await lostHost;
+    expect(operations, ['present', 'hide', 'show']);
+
+    final restoredHost = tray.changes.firstWhere(
+      (state) => state == TrayRegistration.hosted,
+    );
+    transport.hosted = true;
+    transport.hosts.add(null);
+    await restoredHost;
+    transport.menu.firstWhere((item) => item.label == 'Quit').onActivate!();
+    expect(await quit.future, isTrue);
+    expect(operations, ['present', 'hide', 'show']);
+  });
+
   test(
     'watcher replacement ignores stale registration and disposal closes',
     () async {
@@ -87,31 +189,48 @@ void main() {
     expect(transport.closed, isTrue);
   });
 
-  test('registers the exported object with an existing watcher', () async {
-    final directory = await Directory.systemTemp.createTemp('tray-');
-    addTearDown(() => directory.delete(recursive: true));
-    final server = DBusServer();
-    addTearDown(server.close);
-    final address = await server.listenAddress(
-      DBusAddress.unix(dir: directory),
-    );
-    final watcherClient = DBusClient(address);
-    addTearDown(watcherClient.close);
-    final watcher = FakeWatcher();
-    await watcherClient.registerObject(watcher);
-    await watcherClient.requestName('org.kde.StatusNotifierWatcher');
-    final client = DBusClient(address);
-    final tray = PlatformTray(DBusTrayTransport(client: client));
-    addTearDown(tray.dispose);
-    final registered = tray.changes.firstWhere(
-      (state) => state == TrayRegistration.registered,
-    );
-    await tray.start();
-    final call = await watcher.registration.future;
-    await registered;
-    expect(call.sender, client.uniqueName);
-    expect(call.values.single.asString(), '/StatusNotifierItem');
-  });
+  test(
+    'requires a host on the bus before the registered tray can hide the window',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('tray-');
+      addTearDown(() => directory.delete(recursive: true));
+      final server = DBusServer();
+      addTearDown(server.close);
+      final address = await server.listenAddress(
+        DBusAddress.unix(dir: directory),
+      );
+      final watcherClient = DBusClient(address);
+      addTearDown(watcherClient.close);
+      final watcher = FakeWatcher();
+      await watcherClient.registerObject(watcher);
+      await watcherClient.requestName('org.kde.StatusNotifierWatcher');
+      final client = DBusClient(address);
+      final tray = PlatformTray(DBusTrayTransport(client: client));
+      addTearDown(tray.dispose);
+      final registered = tray.changes.firstWhere(
+        (state) => state == TrayRegistration.registered,
+      );
+      await tray.start();
+      final call = await watcher.registration.future;
+      await registered;
+      expect(call.sender, client.uniqueName);
+      expect(call.values.single.asString(), '/StatusNotifierItem');
+
+      final host = DBusClient(address);
+      addTearDown(host.close);
+      final hosted = tray.changes.firstWhere(
+        (state) => state == TrayRegistration.hosted,
+      );
+      await host.requestName('org.kde.StatusNotifierHost-1');
+      await hosted;
+
+      final lostHost = tray.changes.firstWhere(
+        (state) => state == TrayRegistration.registered,
+      );
+      await host.releaseName('org.kde.StatusNotifierHost-1');
+      await lostHost;
+    },
+  );
 
   test('exported menu has native layout and ignores disabled clicks', () async {
     final directory = await Directory.systemTemp.createTemp('tray-');

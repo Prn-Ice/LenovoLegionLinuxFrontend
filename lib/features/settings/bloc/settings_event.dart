@@ -13,6 +13,13 @@ sealed class AppearanceChanged extends SettingsEvent {
   const AppearanceChanged();
 }
 
+final class LoginStartChanged extends SettingsEvent {
+  const LoginStartChanged(this.enabled);
+  final bool enabled;
+  @override
+  List<Object?> get props => [enabled];
+}
+
 final class AccentFollowsPowerModeChanged extends AppearanceChanged {
   const AccentFollowsPowerModeChanged(this.enabled);
   final bool enabled;

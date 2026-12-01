@@ -1,54 +1,33 @@
-# Tray icon
+# Desktop tray
 
-The tray code is implemented but not connected to the app yet. The desktop draws
-the menu, and the adapter uses the generic `computer` icon.
+Select **Settings → Startup → Start at login** to launch Legion when you sign
+in. The setting starts off. On a desktop with a tray, login starts the app with
+its window hidden. A manual launch opens the window, including when Legion is
+already running.
 
-## Usage
+The tray uses the desktop's computer icon and has two menu items. **Open**
+shows the window. **Quit** exits the app and ends its privileged control
+session. The desktop may put the icon in its overflow menu.
 
-- Create one `PlatformTray(DBusTrayTransport())` for the app. Call `start()` once,
-  update it with `updateMenu`, and await `dispose()` at shutdown.
-- `TrayRegistration.registered` means the watcher accepted registration. It does
-  not guarantee a host or visible icon. Do not enable minimize-to-tray based on
-  registration alone.
-- Watcher owner changes trigger re-registration; stale completions are ignored.
-  Opening or registration failures report unavailable.
-- After a session-bus connection failure, create a new adapter. The app must also
-  retry registration failures when the watcher has not changed.
+Closing the window hides it while the tray is available. Minimize uses the
+desktop's normal taskbar behavior. If the tray disappears while Legion is
+hidden, the window opens. On a desktop without a tray, startup shows the
+window and Close exits the app.
 
-## Menu requirements
+## Login entry
 
-`TrayMenuItem` supplies:
+Settings manages an XDG desktop entry in the user's autostart directory.
+The installed package starts through `legion_frontend` on the desktop's PATH,
+so upgrades use the current package. An AppImage starts from its executable
+file. After moving it, open it once to update the login entry. Turning the
+setting off removes the entry that Legion created.
 
-- A stable, positive, unique ID, label, and enabled state.
-- An optional `radio`/`checkmark` toggle type and nullable checked state. Unknown
-  checked state has no toggle marker.
-- Nested children and an optional activation callback.
+## Desktop integration
 
-Events invoke only enabled items. Build the menu from confirmed feature state and
-capabilities. On activation, recheck whether the action is supported and busy,
-then use the existing confirmation, Polkit, and readback flow. Do not add
-privileged tray actions until confirmation works with the main window hidden.
+Legion exports a StatusNotifierItem at `/StatusNotifierItem` and its menu at
+`/MenuBar` on the session bus. Before hiding the window, it checks that the
+watcher lists the item, reports a host, and that a host owns a bus name.
+The desktop controls icon placement and visibility.
 
-The initial menu contains only a disabled “Status unavailable” item.
-
-## D-Bus interface
-
-The adapter exports `org.kde.StatusNotifierItem` at `/StatusNotifierItem` and
-`com.canonical.dbusmenu` at `/MenuBar` on a dedicated session-bus connection.
-
-References: [Status Notifier Item specification](https://specifications.freedesktop.org/status-notifier-item/latest-single),
-[DBusMenu interface](https://github.com/Alexays/Waybar/blob/master/protocol/dbus-menu.xml).
-
-## Not implemented
-
-- Full DBusMenu protocol and introspection coverage.
-- A packaged Legion icon.
-- App state and actions: Open, Quit, hide, hardware actions, and settings toggles.
-- Window recovery.
-- Automatic transport reconnection.
-
-## Not tested on a desktop
-
-- Actual watchers, hosts, and menus on X11 and Wayland.
-- Hardware, Polkit, and application-lifecycle behavior; private-bus tests do not
-  verify these.
+The menu uses the [Status Notifier Item specification](https://specifications.freedesktop.org/status-notifier-item/latest-single)
+and the [DBusMenu interface](https://github.com/Alexays/Waybar/blob/master/protocol/dbus-menu.xml).
