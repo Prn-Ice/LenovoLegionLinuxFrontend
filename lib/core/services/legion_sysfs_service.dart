@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -88,6 +89,9 @@ class LegionSysfsService {
   static const String _legacyBatteryPath = '/sys/class/power_supply/BAT0';
 
   final Map<String, String?> _powerSupplyDirCache = {};
+  final _profileReadings = <String, Future<String?>>{};
+  StreamSubscription<FileSystemEvent>? _profileWatch;
+  bool _closed = false;
   static const String _dmiPath = '/sys/class/dmi/id';
 
   /// Reads the hardware files included in diagnostics. DMI probes include only
@@ -324,7 +328,7 @@ class LegionSysfsService {
 
   Future<SystemStatus> readSystemStatus() async {
     try {
-      final powerProfile = await readPlatformProfile();
+      final powerProfile = await readPlatformProfile(forDisplay: true);
       return SystemStatus(
         updatedAt: DateTime.now(),
         powerProfile: powerProfile,
@@ -340,8 +344,48 @@ class LegionSysfsService {
     }
   }
 
-  Future<String?> readPlatformProfile() async {
-    return _readTrimmedFile(_sys(_platformProfilePath));
+  Future<String?> readPlatformProfile({bool forDisplay = false}) {
+    final path = _sys(_platformProfilePath);
+    return forDisplay ? _readProfileSetting(path) : _readTrimmedFile(path);
+  }
+
+  /// Linux notifies this file when the platform profile changes, including
+  /// changes from the firmware hotkey. The fan limits depend on that profile.
+  Future<String?> _readProfileSetting(String path) async {
+    if (_closed) return null;
+    if (_profileWatch == null) {
+      final profile = File(_sys(_platformProfilePath));
+      if (!profile.existsSync()) return _readTrimmedFile(path);
+      try {
+        _profileWatch = profile.watch().listen(
+          (_) => invalidateProfileReadings(),
+          onError: (Object error) => _forgetProfileWatch(),
+          onDone: _forgetProfileWatch,
+          cancelOnError: true,
+        );
+      } on FileSystemException {
+        return _readTrimmedFile(path);
+      }
+    }
+    final pending = _profileReadings[path] ??= _readTrimmedFile(path);
+    final value = await pending;
+    if (value == null && identical(_profileReadings[path], pending)) {
+      _profileReadings.remove(path);
+    }
+    return value;
+  }
+
+  void invalidateProfileReadings() => _profileReadings.clear();
+
+  void _forgetProfileWatch() {
+    _profileWatch = null;
+    invalidateProfileReadings();
+  }
+
+  Future<void> close() async {
+    _closed = true;
+    await _profileWatch?.cancel();
+    _forgetProfileWatch();
   }
 
   Future<List<String>> readPlatformProfileChoices() async {
@@ -475,7 +519,7 @@ class LegionSysfsService {
     return _readBoolFile('${hwmonPath}minifancurve');
   }
 
-  Future<FanCurve?> readFanCurve() async {
+  Future<FanCurve?> readFanCurve({bool forDisplay = false}) async {
     final hwmonPath = await _findFanHwmonDir();
     if (hwmonPath == null) {
       return null;
@@ -500,11 +544,17 @@ class LegionSysfsService {
     if (unit == FanSpeedUnit.level ||
         (await File('${hwmonPath}pwm1_auto_point1_pwm').exists() &&
             !await File('${hwmonPath}pwm1_auto_point1_temp').exists())) {
-      final fan1Raw = await _readFirstLegionAttribute('fan1_level_rpm_table');
-      final fan2Raw = await _readFirstLegionAttribute('fan2_level_rpm_table');
+      final fan1Raw = await _readFirstLegionAttribute(
+        'fan1_level_rpm_table',
+        cacheForProfile: forDisplay,
+      );
+      final fan2Raw = await _readFirstLegionAttribute(
+        'fan2_level_rpm_table',
+        cacheForProfile: forDisplay,
+      );
       final fan1Table = _readLevelRpmTableValue(fan1Raw ?? '');
       final fan2Table = _readLevelRpmTableValue(fan2Raw ?? '');
-      final fan1Max = await readIntFile('${hwmonPath}fan1_max');
+      final fan1Max = await _fanMaximum(hwmonPath, 1, forDisplay: forDisplay);
       final points = <FanCurvePoint>[];
       for (var i = 1; i <= count; i++) {
         final value = await readIntFile('${hwmonPath}pwm1_auto_point${i}_pwm');
@@ -540,8 +590,8 @@ class LegionSysfsService {
       );
     }
 
-    final fan1Max = await readIntFile('${hwmonPath}fan1_max');
-    final fan2Max = await readIntFile('${hwmonPath}fan2_max');
+    final fan1Max = await _fanMaximum(hwmonPath, 1, forDisplay: forDisplay);
+    final fan2Max = await _fanMaximum(hwmonPath, 2, forDisplay: forDisplay);
 
     if (fan1Max == null || fan1Max <= 0 || fan2Max == null || fan2Max <= 0) {
       return null;
@@ -615,9 +665,14 @@ class LegionSysfsService {
     );
   }
 
-  Future<String?> _readFirstLegionAttribute(String attribute) async {
+  Future<String?> _readFirstLegionAttribute(
+    String attribute, {
+    bool cacheForProfile = false,
+  }) async {
     for (final path in _legionPaths(attribute)) {
-      final value = await _readTrimmedFile(path);
+      final value = cacheForProfile
+          ? await _readProfileSetting(path)
+          : await _readTrimmedFile(path);
       if (value != null) return value;
     }
     return null;
@@ -1065,7 +1120,18 @@ class LegionSysfsService {
   Future<int?> _readFanMaxRpm(int fanNumber) async {
     final controller = await _findFanHwmonDir();
     if (controller == null) return null;
-    final value = await readIntFile('${controller}fan${fanNumber}_max');
+    return _fanMaximum(controller, fanNumber, forDisplay: true);
+  }
+
+  Future<int?> _fanMaximum(
+    String controller,
+    int fanNumber, {
+    required bool forDisplay,
+  }) async {
+    final path = '${controller}fan${fanNumber}_max';
+    final value = forDisplay
+        ? int.tryParse(await _readProfileSetting(path) ?? '')
+        : await readIntFile(path);
     return value == null || value <= 0 ? null : value;
   }
 

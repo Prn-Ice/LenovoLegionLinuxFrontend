@@ -26,9 +26,11 @@ final controlTransportFactoryProvider = Provider<ControlTransportFactory>((
   return (resolveCliPath) =>
       HelperControlTransport(resolveCliPath: resolveCliPath);
 });
-final legionSysfsServiceProvider = Provider<LegionSysfsService>(
-  (ref) => LegionSysfsService(),
-);
+final legionSysfsServiceProvider = Provider<LegionSysfsService>((ref) {
+  final service = LegionSysfsService();
+  ref.onDispose(service.close);
+  return service;
+});
 
 final legionCliServiceProvider = Provider<LegionCliService>((ref) {
   final service = LegionCliService(pathResolver: resolveNativeHostCli);

@@ -15,6 +15,11 @@ CPU, integrated GPU (iGPU), and discrete GPU (dGPU) usage have separate rows.
 The two GPU temperatures also appear separately. A missing GPU reading never
 uses a measurement from the other GPU.
 
+Fan RPM updates on each sensor poll. The app reads the power profile and fan
+limits when first displayed and refreshes them after Linux reports a profile
+change, including a change made with Fn+Q. Repeated firmware reads of these
+settings can keep the NVIDIA GPU awake on a hybrid laptop.
+
 ## Sources and support
 
 - **CPU usage:** samples of `/proc/stat`, collected by the existing CPU reader.

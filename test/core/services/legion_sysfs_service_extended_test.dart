@@ -20,7 +20,40 @@ void main() {
       procRoot: '${root.path}/proc',
     );
   });
-  tearDown(() => root.delete(recursive: true));
+  tearDown(() async {
+    await service.close();
+    await root.delete(recursive: true);
+  });
+
+  test('profile notifications refresh fan limits while RPM stays live', () async {
+    const profile = 'sys/firmware/acpi/platform_profile';
+    const fan =
+        'sys/module/legion_laptop/drivers/platform:legion/legion/hwmon/hwmon0/fan1';
+    write(profile, 'balanced');
+    write('${fan}_max', 4600);
+    write('${fan}_input', 2500);
+    expect((await service.readSystemStatus()).powerProfile, 'balanced');
+    expect(await service.readFan1MaxRpm(), 4600);
+    expect(await service.readFan1Rpm(), 2500);
+
+    write('${fan}_input', 3200);
+    write('${fan}_max', 5200);
+    expect(await service.readFan1Rpm(), 3200);
+    expect(await service.readFan1MaxRpm(), 4600);
+
+    write(profile, 'performance');
+    expect(await service.readPlatformProfile(), 'performance');
+    final deadline = Stopwatch()..start();
+    while ((await service.readSystemStatus()).powerProfile != 'performance') {
+      expect(deadline.elapsed, lessThan(const Duration(seconds: 5)));
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(await service.readFan1MaxRpm(), 5200);
+
+    write('${fan}_max', 4800);
+    service.invalidateProfileReadings();
+    expect(await service.readFan1MaxRpm(), 4800);
+  });
 
   test(
     'empty roots report unavailable hardware without host fallback',
