@@ -108,7 +108,11 @@ void main() {
     await File('${proc.path}/42/comm').writeAsString('browser\n');
     final withProcesses = IgpuSysfsService(
       drmPath: root.path,
-      processService: DrmProcessService(procPath: proc.path, pciPath: pciPath),
+      processService: DrmProcessService(
+        procPath: proc.path,
+        pciPath: pciPath,
+        readOwners: (_) async => {},
+      ),
     );
 
     final scan = await withProcesses.readProcesses();

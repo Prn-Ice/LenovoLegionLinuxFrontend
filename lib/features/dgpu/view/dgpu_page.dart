@@ -683,11 +683,17 @@ class _ProcessesCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            process.name,
-                            maxLines: 1,
+                            process.owner ?? process.name,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.w500),
                           ),
+                          if (process.owner != null &&
+                              process.owner != process.name)
+                            Text(
+                              process.name,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
                           if (process.devices.isNotEmpty)
                             Text(
                               process.devices.map(_gpuDeviceLabel).join(', '),

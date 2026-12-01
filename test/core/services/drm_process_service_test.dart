@@ -18,6 +18,7 @@ void main() {
       procPath: proc.path,
       pciPath: '${proc.path}/pci',
       devicePath: devicePath,
+      readOwners: (_) async => {},
     );
     await Directory('${service.pciPath}/devices/$integrated/drm/renderD128')
         .create(recursive: true);
@@ -214,6 +215,49 @@ void main() {
     expect(scan.processes.single.usedMemoryMib, 4);
   });
 
+  test(
+    'adds session labels to visible GPU clients and keeps their process names',
+    () async {
+      await addNvidiaDevices();
+      await process(17, name: 'decoder', devices: ['nvidia0'], fdinfo: []);
+      await process(18, name: 'renderer', devices: ['nvidia0'], fdinfo: []);
+      await process(19, name: 'other', devices: ['nvidiactl'], fdinfo: []);
+      final reader = DrmProcessService(
+        procPath: proc.path,
+        pciPath: service.pciPath,
+        devicePath: devicePath,
+        readOwners: (pids) async {
+          expect(pids, unorderedEquals([17, 18]));
+          return {17: 'Example Video Editor'};
+        },
+      );
+      final rows = (await reader.readOpenDevices(discrete))!.processes;
+      expect(rows.map((p) => (p.name, p.owner)), [
+        ('decoder', 'Example Video Editor'),
+        ('renderer', null),
+      ]);
+    },
+  );
+
+  test(
+    'keeps process names and memory when the session manager is unavailable',
+    () async {
+      await process(
+        42,
+        name: 'renderer',
+        fdinfo: ['drm-pdev: $integrated\ndrm-memory-vram: 2048 KiB'],
+      );
+      final reader = DrmProcessService(
+        procPath: proc.path,
+        pciPath: service.pciPath,
+        devicePath: devicePath,
+        readOwners: (_) async => throw StateError('No session bus'),
+      );
+      final row = (await reader.readProcesses(integrated))!.processes.single;
+      expect((row.name, row.owner, row.usedMemoryMib), ('renderer', null, 2));
+    },
+  );
+
   test('reports when DRM clients exist without a GPU address', () async {
     await process(
       42,
@@ -267,6 +311,7 @@ void main() {
       devicePath: devicePath,
       minimumInterval: const Duration(seconds: 10),
       clock: () => now,
+      readOwners: (_) async => {},
     );
     await process(42, name: 'first', fdinfo: ['drm-pdev:\t0000:05:00.0\n']);
 

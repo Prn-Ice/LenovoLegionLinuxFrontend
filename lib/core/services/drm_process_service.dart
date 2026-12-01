@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../models/gpu_process.dart';
 import '../models/gpu_process_scan.dart';
+import 'session_process_owners.dart';
 
 /// Reads the GPU device handles and DRM client statistics visible in procfs.
 class DrmProcessService {
@@ -12,7 +13,9 @@ class DrmProcessService {
     this.devicePath = '/dev',
     this.minimumInterval = const Duration(seconds: 15),
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+    Future<Map<int, String>> Function(Iterable<int>)? readOwners,
+  }) : _clock = clock ?? DateTime.now,
+       _readOwners = readOwners ?? readSessionProcessOwners;
 
   final String procPath;
   final String pciPath;
@@ -21,6 +24,7 @@ class DrmProcessService {
   /// Reuse recent process scans between sensor polls.
   final Duration minimumInterval;
   final DateTime Function() _clock;
+  final Future<Map<int, String>> Function(Iterable<int>) _readOwners;
 
   static final _drmNode = RegExp(r'^(card|renderD)[0-9]+$');
   static final _driverNode = RegExp(r'^nvidia[0-9]+$');
@@ -58,7 +62,8 @@ class DrmProcessService {
     String pciAddress, {
     required bool includeMemory,
   }) async {
-    final processes = <GpuProcess>[];
+    final clients =
+        <({int pid, String name, int? memory, List<String> devices})>[];
     var readDrmClient = false;
     var readPciAddress = false;
 
@@ -117,21 +122,37 @@ class DrmProcessService {
         }
 
         if (openDevices.isEmpty && memoryKib == null) continue;
-        processes.add(
-          GpuProcess(
-            pid: pid,
-            name: await _readName(pid),
-            usedMemoryMib: memoryKib == null ? null : memoryKib ~/ 1024,
-            devices: openDevices.toList()..sort(),
-          ),
-        );
+        clients.add((
+          pid: pid,
+          name: await _readName(pid),
+          memory: memoryKib == null ? null : memoryKib ~/ 1024,
+          devices: openDevices.toList()..sort(),
+        ));
       }
     } on FileSystemException {
       return null;
     }
 
+    var owners = <int, String>{};
+    if (clients.isNotEmpty) {
+      try {
+        owners = await _readOwners(clients.map((client) => client.pid));
+      } catch (_) {
+        // Procfs still supplies the process rows when the session bus is unavailable.
+      }
+    }
+    final processes = [
+      for (final client in clients)
+        GpuProcess(
+          pid: client.pid,
+          name: client.name,
+          owner: owners[client.pid],
+          usedMemoryMib: client.memory,
+          devices: client.devices,
+        ),
+    ];
     processes.sort((a, b) {
-      final byName = a.name.compareTo(b.name);
+      final byName = (a.owner ?? a.name).compareTo(b.owner ?? b.name);
       return byName != 0 ? byName : a.pid.compareTo(b.pid);
     });
     final reporting = switch ((includeMemory, readDrmClient, readPciAddress)) {
