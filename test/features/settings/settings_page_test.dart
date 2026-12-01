@@ -14,6 +14,7 @@ import 'package:legion_frontend/features/dashboard/models/dashboard_metric.dart'
 import 'package:legion_frontend/features/dashboard/providers/dashboard_readings_provider.dart';
 import 'package:legion_frontend/features/about/repository/about_repository.dart';
 import 'package:legion_frontend/features/about/providers/about_provider.dart';
+import 'package:legion_frontend/features/boot_logo/models/boot_logo_image.dart';
 import 'package:legion_frontend/features/boot_logo/models/boot_logo_snapshot.dart';
 import 'package:legion_frontend/features/boot_logo/models/boot_logo_status.dart';
 import 'package:legion_frontend/features/boot_logo/providers/boot_logo_provider.dart';
@@ -83,10 +84,12 @@ void main() {
           requiredHeight: 0,
         ),
       );
+      final image = BootLogoImage(Uint8List(0), 1, 1);
       for (final repo in [boot, nextBoot]) {
+        when(() => repo.readImage(any())).thenAnswer((_) async => image);
         when(repo.loadSnapshot).thenAnswer((_) async => logo);
       }
-      when(() => boot.enableBootLogo('/tmp/logo.png')).thenThrow(
+      when(() => boot.enableBootLogo('/tmp/logo.png', image)).thenThrow(
         const BootLogoRepositoryException(
           'Could not apply boot logo',
           kind: AppFailureKind.helperSetup,
@@ -295,12 +298,12 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Cancel').last);
         await tester.pumpAndSettle();
-        verifyNever(() => boot.enableBootLogo('/tmp/logo.png'));
+        verifyNever(() => boot.enableBootLogo('/tmp/logo.png', image));
         await tester.tap(find.text('Apply Custom Logo'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Apply').last);
         await tester.pumpAndSettle();
-        verify(() => boot.enableBootLogo('/tmp/logo.png')).called(1);
+        verify(() => boot.enableBootLogo('/tmp/logo.png', image)).called(1);
         expect(find.text('Administrator access needs setup'), findsOneWidget);
         expect(
           container.read(bootLogoBlocProvider).errorMessage?.kind,

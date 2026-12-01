@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/core/models/app_failure.dart';
@@ -11,6 +11,7 @@ import 'package:legion_frontend/core/services/legion_sysfs_service.dart';
 import 'package:legion_frontend/core/services/power_profile_service.dart';
 import 'package:legion_frontend/core/services/xrandr_service.dart';
 import 'package:legion_frontend/features/battery/repository/battery_repository.dart';
+import 'package:legion_frontend/features/boot_logo/models/boot_logo_image.dart';
 import 'package:legion_frontend/features/boot_logo/repository/boot_logo_repository.dart';
 import 'package:legion_frontend/features/dashboard/repository/dashboard_repository.dart';
 import 'package:legion_frontend/features/devices/repository/devices_repository.dart';
@@ -199,11 +200,8 @@ void main() {
     expect(transport.calls.last.$1, 'ApplyFanCurve');
     expect(transport.calls.last.$2, [utf8.encode(curve.toYaml())]);
 
-    final directory = await Directory.systemTemp.createTemp('typed-boot-logo-');
-    addTearDown(() => directory.delete(recursive: true));
-    final image = File('${directory.path}/logo.bmp');
-    await image.writeAsBytes([66, 77, 1, 2]);
-    await boot.enableBootLogo(image.path);
+    final logo = BootLogoImage(Uint8List.fromList([66, 77, 1, 2]), 1, 1);
+    await boot.enableBootLogo('logo.bmp', logo);
     expect(transport.calls.last.$1, 'SetBootLogo');
     expect(transport.calls.last.$2, [
       [66, 77, 1, 2],
