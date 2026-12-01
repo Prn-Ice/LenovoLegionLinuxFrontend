@@ -79,18 +79,18 @@ class BootLogoControls extends ConsumerWidget {
   }
 
   Future<void> _applyLogo(BuildContext context, WidgetRef ref) async {
-    final selectedPath = ref.read(bootLogoBlocProvider).selectedImagePath;
+    final selection = ref.read(bootLogoBlocProvider);
     final confirmed = await confirmPrivilegedAction(
       context,
       title: 'Apply Boot Logo',
-      message:
-          'This writes the selected image to EFI and updates UEFI variables. Changes take effect on the next boot.',
+      message: 'This writes the selected image to EFI and updates UEFI variables. Changes take effect on the next boot.',
       confirmLabel: 'Apply',
     );
-    if (confirmed &&
-        context.mounted &&
-        ref.read(bootLogoBlocProvider).canApply &&
-        ref.read(bootLogoBlocProvider).selectedImagePath == selectedPath) {
+    if (!confirmed || !context.mounted) return;
+    final current = ref.read(bootLogoBlocProvider);
+    if (current.canApply &&
+        current.selectedImagePath == selection.selectedImagePath &&
+        identical(current.image, selection.image)) {
       ref.read(bootLogoBlocProvider.bloc).add(const BootLogoApplyRequested());
     }
   }
@@ -99,8 +99,7 @@ class BootLogoControls extends ConsumerWidget {
     final confirmed = await confirmPrivilegedAction(
       context,
       title: 'Restore Default Logo',
-      message:
-          'This clears the custom boot logo flag in UEFI variables and restores the stock logo on the next boot.',
+      message: 'This clears the custom boot logo flag in UEFI variables and restores the stock logo on the next boot.',
       confirmLabel: 'Restore',
     );
     if (confirmed &&
@@ -203,9 +202,8 @@ class _FilePickerRow extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             validationError!,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.error,
-            ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: Theme.of(context).colorScheme.error),
           ),
         ],
       ],
