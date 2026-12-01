@@ -28,6 +28,7 @@ import 'package:legion_frontend/features/display/providers/display_provider.dart
 import 'package:legion_frontend/features/sensors/repository/package_power_preferences.dart';
 import 'package:legion_frontend/features/display/repository/display_repository.dart';
 import 'package:legion_frontend/features/settings/providers/settings_provider.dart';
+import 'package:legion_frontend/features/settings/repository/login_start_store.dart';
 import 'package:legion_frontend/features/settings/view/settings_page.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:yaru/yaru.dart';
@@ -46,6 +47,8 @@ class DisplayRepo extends Mock implements DisplayRepository {}
 class PowerClient extends Mock implements PackagePowerTelemetryClient {}
 
 class PreferenceBox extends Mock implements Box<dynamic> {}
+
+class LoginStore extends Mock implements LoginStartStore {}
 
 class ManifestBundle extends CachingAssetBundle {
   @override
@@ -66,6 +69,7 @@ void main() {
     'win key',
     'win key unavailable',
     'appearance',
+    'login',
     'dashboard readings',
     'CPU power readings',
   ]) {
@@ -134,6 +138,10 @@ void main() {
         );
       }
       final display = DisplayRepo();
+      final login = LoginStore();
+      when(() => login.load(refreshPath: true)).thenReturn(false);
+      when(() => login.setEnabled(true)).thenReturn(true);
+      when(() => login.setEnabled(false)).thenReturn(false);
       final power = PowerClient();
       final preferences = PreferenceBox();
       when(() => preferences.put(any(), any())).thenAnswer((_) async {});
@@ -147,6 +155,7 @@ void main() {
         ),
       );
       overrides(BootRepo logoRepo, DevicesRepo deviceRepo) => [
+        loginStartStoreProvider.overrideWithValue(login),
         bootLogoRepositoryProvider.overrideWithValue(logoRepo),
         aboutRepositoryProvider.overrideWithValue(about),
         devicesRepositoryProvider.overrideWithValue(deviceRepo),
@@ -188,7 +197,17 @@ void main() {
       ]) {
         expect(find.text(label), findsWidgets);
       }
-      if (scenario == 'CPU power readings') {
+      if (scenario == 'login') {
+        final tile = find.widgetWithText(YaruSwitchListTile, 'Start at login');
+        await tester.ensureVisible(tile);
+        await tester.pumpAndSettle();
+        for (final enabled in [true, false]) {
+          await tester.tap(find.text('Start at login'));
+          await tester.pumpAndSettle();
+          expect(tester.widget<YaruSwitchListTile>(tile).value, enabled);
+          verify(() => login.setEnabled(enabled)).called(1);
+        }
+      } else if (scenario == 'CPU power readings') {
         final tile = find.widgetWithText(
           YaruSwitchListTile,
           'CPU power readings',

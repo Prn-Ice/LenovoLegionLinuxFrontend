@@ -258,6 +258,7 @@ class SettingsPage extends ConsumerWidget {
 
     return AppPageBody(
       errorMessage:
+          state.loginErrorMessage ??
           state.appearanceErrorMessage ??
           readings.errorMessage ??
           bootLogoState.errorMessage ??
@@ -272,6 +273,25 @@ class SettingsPage extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 appearance,
+                const SizedBox(height: 24),
+                _SettingsSection(
+                  title: 'Startup',
+                  children: [
+                    AppSwitchTile(
+                      title: 'Start at login',
+                      value: state.startAtLogin ?? false,
+                      subtitle: state.startAtLogin == null
+                          ? ref.watch(loginStartStoreProvider)?.unavailableReason ??
+                                'Open the installed app to manage login startup.'
+                          : 'Start in the tray when you sign in. If the tray is unavailable, the window opens.',
+                      onChanged: state.startAtLogin == null
+                          ? null
+                          : (enabled) => ref
+                                .read(settingsBlocProvider.bloc)
+                                .add(LoginStartChanged(enabled)),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 24),
                 deviceControls,
                 const SizedBox(height: 24),

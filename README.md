@@ -113,12 +113,17 @@ environment.systemPackages = [ pkgs.lenovo-legion ];
 
 ## Running
 
+Enable **Settings → Startup → Start at login** to start Legion when you sign in.
+With a tray, Close hides the window, Minimize sends it to the taskbar, and
+**Quit** in the tray menu exits the app. Without a tray, Legion opens its
+window and Close exits. See the [desktop tray guide](docs/platform-tray.md).
+
 Hardware controls discover `legion_cli` in fixed host locations. The privileged
 control helper checks root ownership before executing privileged commands.
 Persistent service management and next-boot graphics changes are unavailable through the
 helper. Choose **Allow** at startup or turn on **CPU power readings** in
 Settings to show CPU power in watts on supported hardware. The app remembers
-the setting and requests administrator access on each launch while readings
+the setting and requests administrator access when the window first opens while readings
 are enabled. Keyboard access requires separate host setup.
 On NixOS, use the [native Nix package](docs/nix.md):
 
