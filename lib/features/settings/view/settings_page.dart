@@ -70,7 +70,7 @@ class SettingsPage extends ConsumerWidget {
           subtitle: switch (packagePower) {
             PackagePowerState.enabling => 'Requesting access…',
             PackagePowerState.disabling => 'Stopping CPU power readings…',
-            _ => 'Read CPU power in watts for this session.',
+            _ => 'Show CPU power in watts. The app requests administrator access on launch when this is on.',
           },
           value:
               packagePower == PackagePowerState.on ||
@@ -306,7 +306,7 @@ Future<void> _changePackagePower(
     final confirmed = await confirmPrivilegedAction(
       context,
       title: 'Show CPU power usage?',
-      message: 'Allow access to your CPU’s energy counter to see power in watts for this session.',
+      message: 'Show CPU power in watts using your CPU’s energy counter. The app asks for administrator access each time it opens while readings are enabled.',
       confirmLabel: 'Allow',
     );
     if (!confirmed || !context.mounted) return;

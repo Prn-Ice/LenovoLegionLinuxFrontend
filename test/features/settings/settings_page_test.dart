@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:legion_frontend/core/models/app_failure.dart';
 import 'package:legion_frontend/core/providers/system_services_provider.dart';
 import 'package:legion_frontend/core/services/legion_control_client.dart';
@@ -24,6 +25,7 @@ import 'package:legion_frontend/features/devices/providers/devices_provider.dart
 import 'package:legion_frontend/features/devices/repository/devices_repository.dart';
 import 'package:legion_frontend/features/display/models/display_snapshot.dart';
 import 'package:legion_frontend/features/display/providers/display_provider.dart';
+import 'package:legion_frontend/features/sensors/repository/package_power_preferences.dart';
 import 'package:legion_frontend/features/display/repository/display_repository.dart';
 import 'package:legion_frontend/features/settings/providers/settings_provider.dart';
 import 'package:legion_frontend/features/settings/view/settings_page.dart';
@@ -42,6 +44,8 @@ class DevicesRepo extends Mock implements DevicesRepository {}
 class DisplayRepo extends Mock implements DisplayRepository {}
 
 class PowerClient extends Mock implements PackagePowerTelemetryClient {}
+
+class PreferenceBox extends Mock implements Box<dynamic> {}
 
 class ManifestBundle extends CachingAssetBundle {
   @override
@@ -131,6 +135,8 @@ void main() {
       }
       final display = DisplayRepo();
       final power = PowerClient();
+      final preferences = PreferenceBox();
+      when(() => preferences.put(any(), any())).thenAnswer((_) async {});
       when(display.loadSnapshot).thenAnswer(
         (_) async => const DisplaySnapshot(
           overdriveEnabled: false,
@@ -146,6 +152,9 @@ void main() {
         devicesRepositoryProvider.overrideWithValue(deviceRepo),
         displayRepositoryProvider.overrideWithValue(display),
         packagePowerTelemetryClientProvider.overrideWithValue(power),
+        packagePowerPreferencesProvider.overrideWithValue(
+          PackagePowerPreferences(preferences),
+        ),
       ];
       final originalPicker = FilePickerPlatform.instance;
       final picker = ControlledPicker();
@@ -220,14 +229,17 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<YaruSwitchListTile>(tile).onChanged, isNull);
         expect(tester.widget<YaruSwitchListTile>(tile).value, isFalse);
+        verifyNever(() => preferences.put(any(), any()));
         starting.complete();
         await tester.pumpAndSettle();
         expect(tester.widget<YaruSwitchListTile>(tile).value, isTrue);
+        verify(() => preferences.put('packagePowerEnabled', true)).called(1);
 
         await tester.tap(label);
         await tester.pumpAndSettle();
         verify(power.disable).called(1);
         expect(tester.widget<YaruSwitchListTile>(tile).value, isFalse);
+        verify(() => preferences.put('packagePowerEnabled', false)).called(1);
       } else if (scenario == 'dashboard readings') {
         expect(find.text('Battery'), findsNothing);
         expect(

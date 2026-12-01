@@ -45,8 +45,10 @@ baseline or the matching source archive.
 
 ## Hardware access
 
-Choose **Allow** at startup to see CPU watts on hardware with a Linux powercap
-energy counter. Both the Nix package and the AppImage include the reader.
+Choose **Allow** at startup or turn on **CPU power readings** in Settings to
+see CPU watts on hardware with a Linux powercap energy counter. The app
+remembers the setting and requests administrator access each time it opens
+with readings enabled. Both the Nix package and the AppImage include the reader.
 When upgrading, remove the old Legion module import and the
 `services.legionTelemetry` and `services.legionControl` settings from your
 configuration. The app starts its bundled helper when you approve a request.

@@ -288,11 +288,12 @@ require `patchelf`. The Nix development build retains store dependencies and
 still needs a separate portable distribution build.
 
 Settings shows helper availability without an authorization selector. Opening
-Settings requires no administrator approval. Choosing **Allow** at startup
-starts a CPU power session. The first hardware change starts its own control
-session. A missing helper produces setup guidance. A denied
-startup can be retried explicitly after cleanup in the same app; uncertain
-cleanup requires reopening it.
+Settings requires no administrator approval. Once the user enables CPU power
+readings, the app requests authorization for a new CPU power session at launch.
+If that request fails, readings stay off until the user turns them on again in
+Settings. The first hardware change starts its own control session. A missing
+helper produces setup guidance. The user can retry a denied request after
+cleanup in the same app. Uncertain cleanup requires reopening it.
 
 Helper setup failures have typed recovery guidance. Distribution checks and
 desktop trials are recorded in the [AppImage](../appimage.md),

@@ -6,16 +6,31 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:legion_frontend/app/view/package_power_prompt.dart';
 import 'package:legion_frontend/core/providers/system_services_provider.dart';
+import 'package:legion_frontend/core/services/legion_control_client.dart';
 import 'package:legion_frontend/core/services/package_power_telemetry_service.dart';
 import 'package:legion_frontend/features/sensors/bloc/package_power_cubit.dart';
+import 'package:legion_frontend/features/sensors/repository/package_power_preferences.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:yaru/yaru.dart';
 
+class _PreferenceBox extends Mock implements Box<dynamic> {}
+
 class _PowerClient implements PackagePowerTelemetryClient {
+  _PowerClient({this.deny = false});
+
+  final bool deny;
   int requests = 0;
 
   @override
-  Future<void> enable() async => requests++;
+  Future<void> enable() async {
+    requests++;
+    if (deny) {
+      throw const LegionControlStartupDeniedException(
+        'Approval was cancelled.',
+      );
+    }
+  }
 
   @override
   Future<void> disable() async {}
@@ -36,7 +51,11 @@ void main() {
     preferences = await Hive.openBox<dynamic>('preferences');
   });
 
-  Future<void> launch(WidgetTester tester, _PowerClient client) async {
+  Future<void> launch(
+    WidgetTester tester,
+    _PowerClient client, {
+    Box<dynamic>? box,
+  }) async {
     for (final channel in ['yaru_window', 'yaru_window/events']) {
       final messenger = tester.binding.defaultBinaryMessenger;
       final methodChannel = MethodChannel(channel);
@@ -49,15 +68,15 @@ void main() {
       ProviderScope(
         overrides: [
           packagePowerTelemetryClientProvider.overrideWithValue(client),
+          packagePowerPreferencesProvider.overrideWithValue(
+            PackagePowerPreferences(box ?? preferences),
+          ),
         ],
         child: MaterialApp(
           home: Consumer(
             builder: (context, ref, _) => TextButton(
-              onPressed: () => promptClosed = requestPackagePowerAccess(
-                context,
-                ref,
-                preferences: preferences,
-              ),
+              onPressed: () =>
+                  promptClosed = requestPackagePowerAccess(context, ref),
               child: const Text('Dashboard'),
             ),
           ),
@@ -71,11 +90,50 @@ void main() {
   final prompt = find.text('Show CPU power usage?');
   final checkbox = find.byType(YaruCheckButton);
 
+  testWidgets('A saved off choice skips the prompt and helper request', (
+    tester,
+  ) async {
+    await tester.runAsync(
+      () => PackagePowerPreferences(preferences).saveEnabled(false),
+    );
+    final client = _PowerClient();
+    await launch(tester, client);
+    expect(prompt, findsNothing);
+    expect(client.requests, 0);
+  });
+
+  testWidgets('Denied startup access leaves readings off on the next launch', (
+    tester,
+  ) async {
+    final box = _PreferenceBox();
+    var enabled = true;
+    when(() => box.get('packagePowerEnabled')).thenAnswer((_) => enabled);
+    when(() => box.put('packagePowerEnabled', false)).thenAnswer((_) async {
+      enabled = false;
+    });
+
+    final client = _PowerClient(deny: true);
+    await launch(tester, client, box: box);
+    expect(client.requests, 1);
+    expect(prompt, findsNothing);
+    expect(find.textContaining('CPU power readings are off.'), findsOneWidget);
+    await tester.tap(find.text('Close').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('CPU power readings are off.'), findsNothing);
+    expect(enabled, isFalse);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    final nextClient = _PowerClient();
+    await launch(tester, nextClient, box: box);
+    expect(prompt, findsNothing);
+    expect(nextClient.requests, 0);
+  });
+
   for (final allow in [false, true]) {
     final choice = allow ? 'Allow' : 'Skip';
     for (final hide in [false, true]) {
       testWidgets(
-        '$choice ${hide ? 'hides' : 'keeps'} the prompt on the next launch',
+        '$choice with Don’t show again ${hide ? 'checked' : 'unchecked'}',
         (tester) async {
           final client = _PowerClient();
           await launch(tester, client);
@@ -109,8 +167,16 @@ void main() {
           await tester.pumpWidget(const SizedBox.shrink());
           final nextClient = _PowerClient();
           await launch(tester, nextClient);
-          expect(prompt, hide ? findsNothing : findsOneWidget);
-          expect(nextClient.requests, 0);
+          expect(prompt, allow || hide ? findsNothing : findsOneWidget);
+          expect(nextClient.requests, allow ? 1 : 0);
+          await tester.pumpAndSettle();
+          final nextContainer = ProviderScope.containerOf(
+            tester.element(find.text('Dashboard')),
+          );
+          expect(
+            nextContainer.read(packagePowerProvider),
+            allow ? PackagePowerState.on : PackagePowerState.off,
+          );
         },
       );
     }
