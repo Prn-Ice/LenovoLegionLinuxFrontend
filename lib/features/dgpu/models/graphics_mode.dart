@@ -165,6 +165,7 @@ class GraphicsModeStatus extends Equatable {
     required this.reconciliationAttempts,
     this.pendingMode,
     this.bootSupport,
+    this.supportsLiveSwitch = false,
   });
 
   final GraphicsMode selectedMode;
@@ -177,6 +178,15 @@ class GraphicsModeStatus extends Equatable {
   final int? reconciliationAttempts;
   final GraphicsMode? pendingMode;
   final GraphicsBootSupport? bootSupport;
+  final bool supportsLiveSwitch;
+
+  bool get canTryLiveSwitch =>
+      supportsLiveSwitch &&
+      bootSupport?.enabled == true &&
+      bootSupport?.setupUnavailable == null &&
+      selectedMode == GraphicsMode.hybrid &&
+      effectiveState == DgpuTopology.attached &&
+      availableModes.contains(GraphicsMode.hybridIgpuOnly);
 
   static GraphicsModeStatus _parseStartupStatus(
     Map<String, dynamic> decoded, {
@@ -212,6 +222,7 @@ class GraphicsModeStatus extends Equatable {
       availableModes: availableModes,
       reconciliationAttempts: null,
       pendingMode: pending == null ? null : GraphicsMode.parse(pending),
+      supportsLiveSwitch: decoded['live_igpu_switch'] == true,
       bootSupport: rawBootSupport == null && !requireBootSupport
           ? null
           : GraphicsBootSupport.parse(rawBootSupport),
@@ -301,5 +312,6 @@ class GraphicsModeStatus extends Equatable {
     reconciliationAttempts,
     pendingMode,
     bootSupport,
+    supportsLiveSwitch,
   ];
 }
