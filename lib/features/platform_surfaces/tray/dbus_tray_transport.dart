@@ -60,7 +60,9 @@ class DBusTrayTransport implements TrayTransport {
           (signal) {
             if (!_closed &&
                 (signal.name == 'StatusNotifierHostRegistered' ||
-                    signal.name == 'StatusNotifierHostUnregistered')) {
+                    signal.name == 'StatusNotifierHostUnregistered' ||
+                    signal.name == 'StatusNotifierItemRegistered' ||
+                    signal.name == 'StatusNotifierItemUnregistered')) {
               _hostChanges.add(null);
             }
           },
@@ -83,8 +85,18 @@ class DBusTrayTransport implements TrayTransport {
       signature: DBusSignature('b'),
     );
     // Plasma's watcher reports true even while the tray process is absent.
-    return registered.asBoolean() &&
-        (await _client.listNames()).any(_isHostName);
+    if (!registered.asBoolean() ||
+        !(await _client.listNames()).any(_isHostName)) {
+      return false;
+    }
+    final items = await _watcherObject.getProperty(
+      _watcher,
+      'RegisteredStatusNotifierItems',
+      signature: DBusSignature('as'),
+    );
+    return items.asStringArray().contains(
+      '${_client.uniqueName}/StatusNotifierItem',
+    );
   }
 
   bool _isHostName(String name) =>
@@ -97,16 +109,6 @@ class DBusTrayTransport implements TrayTransport {
     await _watcherObject.callMethod(_watcher, 'RegisterStatusNotifierItem', [
       DBusString('/StatusNotifierItem'),
     ], noAutoStart: true);
-    final items = await _watcherObject.getProperty(
-      _watcher,
-      'RegisteredStatusNotifierItems',
-      signature: DBusSignature('as'),
-    );
-    if (!items.asStringArray().contains(
-      '${_client.uniqueName}/StatusNotifierItem',
-    )) {
-      throw StateError('The desktop tray did not register the app icon.');
-    }
   }
 
   @override

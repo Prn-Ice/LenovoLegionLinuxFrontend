@@ -103,9 +103,7 @@ void main() {
   );
 
   test('tray keeps the window reachable through Open and host loss', () async {
-    final transport = FakeTransport()
-      ..present = true
-      ..hosted = true;
+    final transport = FakeTransport()..present = true;
     final tray = PlatformTray(transport);
     addTearDown(tray.dispose);
     final operations = <String>[];
@@ -122,6 +120,12 @@ void main() {
     final start = windowTray.start(startHidden: true);
     await Future<void>.delayed(Duration.zero);
     transport.registrations.single.complete();
+    await tray.changes.firstWhere(
+      (state) => state == TrayRegistration.registered,
+    );
+    expect(operations, isEmpty);
+    transport.hosted = true;
+    transport.hosts.add(null);
     await start;
     expect(operations, isEmpty);
 

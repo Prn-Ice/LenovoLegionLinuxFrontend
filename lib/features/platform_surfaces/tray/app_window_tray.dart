@@ -27,29 +27,26 @@ class AppWindowTray with WindowListener {
 
   Future<void> start({required bool startHidden}) async {
     _hidden = startHidden;
-    await _tray
-        .start(
-          menu: [
-            TrayMenuItem(
-              id: 1,
-              label: 'Open',
-              enabled: true,
-              onActivate: _open,
-            ),
-            TrayMenuItem(
-              id: 2,
-              label: 'Quit',
-              enabled: true,
-              onActivate: _quit,
-            ),
-          ],
-        )
-        .timeout(const Duration(seconds: 3), onTimeout: () {});
-    if (_quitting) return;
-
+    final firstHost = Completer<void>();
     _changes = _tray.changes.listen((state) {
-      if (state != TrayRegistration.hosted) unawaited(_restoreWindow());
+      if (state == TrayRegistration.hosted) {
+        if (!firstHost.isCompleted) firstHost.complete();
+      } else if (firstHost.isCompleted) {
+        unawaited(_restoreWindow());
+      }
     });
+    final started = _tray.start(
+      menu: [
+        TrayMenuItem(id: 1, label: 'Open', enabled: true, onActivate: _open),
+        TrayMenuItem(id: 2, label: 'Quit', enabled: true, onActivate: _quit),
+      ],
+    );
+    if (!startHidden) return started;
+    // Plasma may start its tray host after the desktop starts login apps.
+    await firstHost.future.timeout(
+      const Duration(seconds: 5),
+      onTimeout: () {},
+    );
     if (_tray.state != TrayRegistration.hosted) await _restoreWindow();
   }
 
