@@ -183,6 +183,7 @@ class GraphicsModeStatus extends Equatable {
   bool get canTryLiveSwitch =>
       supportsLiveSwitch &&
       bootSupport?.enabled == true &&
+      bootSupport?.setupUnavailable == null &&
       selectedMode == GraphicsMode.hybrid &&
       effectiveState == DgpuTopology.attached &&
       availableModes.contains(GraphicsMode.hybridIgpuOnly);

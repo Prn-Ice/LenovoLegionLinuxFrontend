@@ -16,7 +16,8 @@ control helper. Installing it enables no persistent Legion service.
 
 For a system install with iGPU-only boot support, add
 `inputs.legion.nixosModules.default` to your NixOS modules, where `inputs.legion`
-is this repository's flake. The module installs the app and its one-shot boot
+is this repository's flake. The module installs the app, `lsof` for checking
+which processes have NVIDIA open, and the one-shot boot
 unit. Use a pinned revision or release tag for your configuration. Remove any
 manually configured `legion-graphics` unit when adding the module.
 
