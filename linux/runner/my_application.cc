@@ -238,8 +238,13 @@ static void first_frame_cb(MyApplication *self, FlView *view) {
 // Implements GApplication::activate.
 static void my_application_activate(GApplication *application) {
   MyApplication *self = MY_APPLICATION(application);
-  GtkWindow *window =
-      GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  GtkApplication *app = GTK_APPLICATION(application);
+  GtkWindow *window = gtk_application_get_active_window(app);
+  if (window != nullptr) {
+    gtk_window_present(window);
+    return;
+  }
+  window = GTK_WINDOW(gtk_application_window_new(app));
 
   // Yaru draws the title bar and window buttons inside Flutter. An empty native
   // titlebar prevents GTK or the window manager from adding another header.
@@ -345,6 +350,5 @@ MyApplication *my_application_new() {
   g_set_prgname(APPLICATION_ID);
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
-                                     "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     "application-id", APPLICATION_ID, nullptr));
 }
