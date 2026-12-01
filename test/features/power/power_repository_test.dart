@@ -41,7 +41,7 @@ void main() {
   });
 
   test('retains supported zero and positive readings', () async {
-    when(() => sysfs.readPlatformProfile()).thenAnswer((_) async => 'balanced');
+    when(() => sysfs.readPlatformProfile(forDisplay: true)).thenAnswer((_) async => 'balanced');
     when(() => sysfs.readPlatformProfileChoices())
         .thenAnswer((_) async => ['balanced']);
     when(() => sysfs.readCpuOverclockMode()).thenAnswer((_) async => null);

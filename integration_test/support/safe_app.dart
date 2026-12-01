@@ -567,7 +567,7 @@ class _NoDaemon implements PowerProfilesDaemonClient {
 
 class _NoNvidia implements NvidiaSmiService {
   @override
-  Future<GpuReading?> readSnapshot() async => null;
+  Future<GpuReading?> readSnapshot({bool allowCached = true}) async => null;
 }
 
 class _NoPackagePower implements PackagePowerTelemetryClient {

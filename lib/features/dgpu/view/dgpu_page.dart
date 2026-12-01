@@ -559,7 +559,9 @@ class _GpuVendorMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final normalized = name.toLowerCase();
-    final vendor = normalized.contains('nvidia')
+    final vendor = normalized.contains('nvidia') ||
+            normalized.contains('geforce') ||
+            normalized.contains('quadro')
         ? 'nvidia'
         : normalized.contains('amd') || normalized.contains('radeon')
         ? 'amd'

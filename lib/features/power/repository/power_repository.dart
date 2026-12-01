@@ -163,7 +163,7 @@ class PowerRepository extends PrivilegedRepository {
   ];
 
   Future<PowerSnapshot> loadSnapshot() async {
-    final currentRaw = await _sysfsService.readPlatformProfile();
+    final currentRaw = await _sysfsService.readPlatformProfile(forDisplay: true);
     final choicesRaw = await _sysfsService.readPlatformProfileChoices();
     final cpuOverclock = await _sysfsService.readCpuOverclockMode();
     final gpuOverclock = await _sysfsService.readGpuOverclockMode();
