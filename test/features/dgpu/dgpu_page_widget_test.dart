@@ -52,7 +52,7 @@ void main() {
       pendingProcesses: pendingProcesses.future,
     );
     expect(find.byType(YaruCircularProgressIndicator), findsNothing);
-    expect(find.text('Selected mode'), findsOneWidget);
+    expect(find.byKey(const ValueKey('set-graphics-hybrid')), findsOneWidget);
     expect(find.text('NVIDIA GeForce RTX 4060'), findsOneWidget);
     expect(find.text('Checking for open NVIDIA devices…'), findsOneWidget);
     expect(find.text('GPU process list unavailable.'), findsNothing);
@@ -81,14 +81,15 @@ void main() {
     expect(find.text('NVIDIA GeForce RTX 4060'), findsOneWidget);
     expect(find.text('P2'), findsOneWidget);
     expect(find.text('Checking graphics mode…'), findsOneWidget);
-    expect(find.text('Selected mode'), findsNothing);
+    final hybrid = find.byKey(const ValueKey('set-graphics-hybrid'));
+    expect(hybrid, findsNothing);
 
     pendingMode.complete(_hybridStatus);
     await tester.pumpAndSettle();
 
     expect(find.text('P2'), findsOneWidget);
     expect(find.text('Checking graphics mode…'), findsNothing);
-    expect(find.text('Selected mode'), findsOneWidget);
+    expect(tester.semantics.find(hybrid), isSemantics(isSelected: true));
   });
 
   testWidgets('GPU shows graphics controls before live readings arrive', (
@@ -146,68 +147,80 @@ void main() {
     expect(find.text('AMD Integrated Graphics'), findsOneWidget);
   });
 
-  testWidgets('dGPU handoff is responsive and shows live P-state', (
-    tester,
-  ) async {
-    await _pumpPage(tester, width: 360, processes: const []);
-    final accent = Theme.of(tester.element(find.byType(DgpuPage)))
-        .colorScheme
-        .primary;
+  testWidgets(
+    'GPU page shows live readings and mode choices in a narrow window',
+    (tester) async {
+      await _pumpPage(tester, width: 360, processes: const []);
+      final accent = Theme.of(tester.element(find.byType(DgpuPage)))
+          .colorScheme
+          .primary;
 
-    expect(find.text('NVIDIA GeForce RTX 4060'), findsOneWidget);
-    expect(find.text('P2'), findsOneWidget);
-    expect(find.text('Usage %'), findsOneWidget);
-    expect(find.text('Graphics mode'), findsOneWidget);
-    expect(find.text('Selected mode'), findsOneWidget);
-    expect(find.text('NVIDIA GPU'), findsOneWidget);
-    expect(find.text('Detected'), findsOneWidget);
-    expect(find.text('Matches mode'), findsOneWidget);
-    expect(find.text('Reconciliation'), findsNothing);
-    expect(find.textContaining('privileged preflight'), findsNothing);
-    expect(find.text(GraphicsMode.hybridIgpuOnly.description), findsOneWidget);
-    expect(find.text(GraphicsMode.discrete.description), findsOneWidget);
-    expect(find.textContaining('Hybrid Auto'), findsNothing);
-    expect(find.textContaining('The app checks'), findsNothing);
-    expect(find.textContaining('cannot check every program'), findsNothing);
-    expect(
-      find.byKey(const ValueKey('set-graphics-hybrid-igpu-only')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const ValueKey('set-graphics-discrete')), findsOneWidget);
-    expect(find.text('GPU performance'), findsOneWidget);
-    expect(find.text('Processes with NVIDIA devices open'), findsOneWidget);
-    expect(
-      find.text('No visible processes have NVIDIA devices open.'),
-      findsOneWidget,
-    );
-    expect(find.text('Discrete GPU'), findsNothing);
-    expect(find.byKey(const ValueKey('gpu-vendor-nvidia')), findsOneWidget);
-    expect(
-      tester
-          .widget<TelemetryHistoryCard>(find.byType(TelemetryHistoryCard))
-          .accentColor,
-      accent,
-    );
-    expect(find.byType(YaruSwitch), findsOneWidget);
-    for (final toggle in tester.widgetList<YaruSwitch>(
-      find.byType(YaruSwitch),
-    )) {
-      expect(toggle.selectedColor, accent);
-    }
-    expect(find.text('Kill processes'), findsOneWidget);
-    final killButton = tester.widget<OutlinedButton>(
-      find.ancestor(
-        of: find.text('Kill processes'),
-        matching: find.byType(OutlinedButton),
-      ),
-    );
-    expect(killButton.onPressed, isNull);
-    expect(
-      find.byWidgetPredicate((widget) => widget is YaruPopupMenuButton),
-      findsNWidgets(2),
-    );
-    expect(tester.takeException(), isNull);
-  });
+      expect(find.text('NVIDIA GeForce RTX 4060'), findsOneWidget);
+      expect(find.text('P2'), findsOneWidget);
+      expect(find.text('Usage %'), findsOneWidget);
+      expect(find.text('Graphics mode'), findsOneWidget);
+      expect(find.text('Selected mode'), findsNothing);
+      expect(find.text('NVIDIA GPU'), findsNothing);
+      expect(find.text('Detected'), findsNothing);
+      expect(find.text('Matches mode'), findsNothing);
+      expect(find.text('Graphics details'), findsNothing);
+      expect(find.text('Reconciliation'), findsNothing);
+      expect(find.textContaining('privileged preflight'), findsNothing);
+      expect(
+        find.text(GraphicsMode.hybridIgpuOnly.description),
+        findsOneWidget,
+      );
+      expect(find.text(GraphicsMode.discrete.description), findsOneWidget);
+      expect(find.textContaining('Hybrid Auto'), findsNothing);
+      expect(find.textContaining('The app checks'), findsNothing);
+      expect(find.textContaining('cannot check every program'), findsNothing);
+      final hybrid = find.byKey(const ValueKey('set-graphics-hybrid'));
+      final integratedOnly = find.byKey(
+        const ValueKey('set-graphics-hybrid-igpu-only'),
+      );
+      expect(
+        tester.semantics.find(hybrid),
+        isSemantics(label: 'Hybrid', isSelected: true, isEnabled: false),
+      );
+      expect(
+        tester.semantics.find(integratedOnly),
+        isSemantics(
+          label: 'Integrated graphics only',
+          isSelected: false,
+          isEnabled: true,
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('set-graphics-discrete')),
+        findsOneWidget,
+      );
+      expect(find.text('GPU performance'), findsOneWidget);
+      expect(find.text('Processes with NVIDIA devices open'), findsOneWidget);
+      expect(
+        find.text('No visible processes have NVIDIA devices open.'),
+        findsOneWidget,
+      );
+      expect(find.text('Discrete GPU'), findsNothing);
+      expect(find.byKey(const ValueKey('gpu-vendor-nvidia')), findsOneWidget);
+      expect(
+        tester
+            .widget<TelemetryHistoryCard>(find.byType(TelemetryHistoryCard))
+            .accentColor,
+        accent,
+      );
+      expect(find.byType(YaruSwitch), findsOneWidget);
+      for (final toggle in tester.widgetList<YaruSwitch>(
+        find.byType(YaruSwitch),
+      )) {
+        expect(toggle.selectedColor, accent);
+      }
+      expect(
+        find.byWidgetPredicate((widget) => widget is YaruPopupMenuButton),
+        findsNWidgets(2),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'Hybrid Auto is reported with safety guidance and no Auto action',
@@ -272,13 +285,74 @@ void main() {
     );
 
     expect(find.text('Graphics mode'), findsOneWidget);
-    expect(find.text('Integrated graphics only'), findsNWidgets(2));
-    expect(find.text('Not detected'), findsOneWidget);
+    final integratedOnly = find.byKey(
+      const ValueKey('set-graphics-hybrid-igpu-only'),
+    );
+    expect(
+      tester.semantics.find(integratedOnly),
+      isSemantics(isSelected: true),
+    );
+    expect(find.text('Not detected'), findsNothing);
     expect(find.byKey(const ValueKey('nvidia-absent-card')), findsNothing);
     expect(find.textContaining('currently in use'), findsNothing);
     expect(find.text('GPU unavailable'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'startup switching shows the restart before and after scheduling',
+    (tester) async {
+      for (final pending in [null, GraphicsMode.hybridIgpuOnly]) {
+        await _pumpPage(
+          tester,
+          width: 420,
+          processes: const [],
+          graphicsModeStatus: GraphicsModeStatus(
+            selectedMode: GraphicsMode.hybrid,
+            effectiveState: DgpuTopology.attached,
+            expectedState: DgpuTopology.attached,
+            reconciliation: GraphicsReconciliation.settled,
+            clientInspectionComplete: false,
+            activeClients: const [],
+            availableModes: GraphicsMode.values,
+            reconciliationAttempts: null,
+            pendingMode: pending,
+            bootSupport: const GraphicsBootSupport(
+              enabled: true,
+              appImageEnabled: false,
+              setupUnavailable: null,
+            ),
+          ),
+        );
+
+        final hybrid = find.byKey(const ValueKey('set-graphics-hybrid'));
+        final integratedOnly = tester.widget<OutlinedButton>(
+          find.byKey(const ValueKey('set-graphics-hybrid-igpu-only')),
+        );
+        expect(tester.semantics.find(hybrid), isSemantics(isSelected: true));
+        expect(
+          find.text(
+            'Switching to this mode requires a restart. '
+            'It reduces power use and may disable displays connected through NVIDIA.',
+          ),
+          findsOneWidget,
+        );
+        if (pending == null) {
+          expect(integratedOnly.onPressed, isNotNull);
+          expect(find.text('Restart required'), findsNothing);
+        } else {
+          expect(integratedOnly.onPressed, isNull);
+          expect(find.text('Restart required'), findsOneWidget);
+          expect(
+            find.text(
+              'Integrated graphics only is scheduled for your next restart.',
+            ),
+            findsOneWidget,
+          );
+        }
+      }
+    },
+  );
 
   testWidgets(
     'iGPU-only mode shows integrated overview, history, and mode switching',
@@ -589,26 +663,68 @@ void main() {
     expect(find.byKey(const ValueKey('set-graphics-discrete')), findsNothing);
   });
 
-  testWidgets('graphics details are secondary and can be opened', (
+  testWidgets('current mode stays visible when mode choices are unavailable', (
     tester,
   ) async {
-    await _pumpPage(tester, width: 420, height: 500, processes: const []);
+    await _pumpPage(
+      tester,
+      width: 420,
+      processes: const [],
+      graphicsModeStatus: const GraphicsModeStatus(
+        selectedMode: GraphicsMode.hybrid,
+        effectiveState: DgpuTopology.attached,
+        expectedState: DgpuTopology.attached,
+        reconciliation: GraphicsReconciliation.settled,
+        clientInspectionComplete: false,
+        activeClients: [],
+        availableModes: [],
+        reconciliationAttempts: null,
+      ),
+    );
+
+    final hybrid = find.byKey(const ValueKey('set-graphics-hybrid'));
+    expect(
+      tester.semantics.find(hybrid),
+      isSemantics(isSelected: true, isEnabled: false),
+    );
+    expect(
+      find.byKey(const ValueKey('set-graphics-hybrid-igpu-only')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('set-graphics-discrete')), findsNothing);
+  });
+
+  testWidgets('graphics details explain a GPU detection mismatch', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      width: 420,
+      height: 500,
+      processes: const [],
+      graphicsModeStatus: const GraphicsModeStatus(
+        selectedMode: GraphicsMode.hybridIgpuOnly,
+        effectiveState: DgpuTopology.attached,
+        expectedState: DgpuTopology.detached,
+        reconciliation: GraphicsReconciliation.needed,
+        clientInspectionComplete: false,
+        activeClients: [],
+        availableModes: GraphicsMode.values,
+        reconciliationAttempts: null,
+      ),
+    );
     final details = find.text('Graphics details');
     await tester.ensureVisible(details);
     await tester.pumpAndSettle();
-    expect(
-      find.text('Expected NVIDIA GPU: Detected').hitTestable(),
-      findsNothing,
-    );
+    final current = find.text('Current NVIDIA GPU: Detected');
+    final expected = find.text('Expected NVIDIA GPU: Not detected');
+    expect(current.hitTestable(), findsNothing);
     await tester.tap(details);
     await tester.pumpAndSettle();
-    final expected = find.text('Expected NVIDIA GPU: Detected');
     await tester.ensureVisible(expected);
     await tester.pumpAndSettle();
+    expect(current.hitTestable(), findsOneWidget);
     expect(expected.hitTestable(), findsOneWidget);
-    expect(find.textContaining('cannot check every program'), findsNothing);
-    expect(find.textContaining('Hybrid Auto'), findsNothing);
-    expect(find.textContaining('Supported choices:'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -645,7 +761,7 @@ void main() {
         expect(find.textContaining(recovery), findsOneWidget);
         expect(find.textContaining('do not assume'), findsNothing);
         expect(find.textContaining('not confirmed'), findsNothing);
-        expect(find.text('Partly detected'), findsOneWidget);
+        expect(find.text('Graphics details'), findsOneWidget);
         expect(find.text('Matches mode'), findsNothing);
         expect(tester.takeException(), isNull);
       },
@@ -712,7 +828,7 @@ void main() {
     }
   });
 
-  testWidgets('privileged deactivation actions are visibly unavailable', (
+  testWidgets('GPU performance is visible without the disabled reset panel', (
     tester,
   ) async {
     await _pumpPage(
@@ -727,24 +843,10 @@ void main() {
       ],
     );
 
-    expect(
-      find.text('Privileged dGPU deactivation is not available in this build.'),
-      findsOneWidget,
-    );
-    final killButton = tester.widget<OutlinedButton>(
-      find.ancestor(
-        of: find.text('Kill processes'),
-        matching: find.byType(OutlinedButton),
-      ),
-    );
-    final restartButton = tester.widget<OutlinedButton>(
-      find.ancestor(
-        of: find.text('Restart PCI device'),
-        matching: find.byType(OutlinedButton),
-      ),
-    );
-    expect(killButton.onPressed, isNull);
-    expect(restartButton.onPressed, isNull);
+    expect(find.text('GPU overclock'), findsOneWidget);
+    expect(find.text('Reset discrete GPU'), findsNothing);
+    expect(find.text('Kill processes'), findsNothing);
+    expect(find.text('Restart PCI device'), findsNothing);
   });
 
   testWidgets('shows when NVIDIA process inspection is unavailable', (

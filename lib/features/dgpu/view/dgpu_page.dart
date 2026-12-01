@@ -124,8 +124,8 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
                   ? 'GPU process list unavailable.'
                   : 'No visible processes have NVIDIA devices open.',
               note:
-                  'The list includes processes this app can inspect. '
-                  'A process can keep a device open while the GPU sleeps.',
+                  'System permissions can hide some processes from this list. '
+                  'The GPU can sleep while a listed process has a device open.',
             ),
           ],
         ] else if (channel == _GpuChannel.integrated) ...[
@@ -170,29 +170,11 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
         graphicsModeCard,
         if (channel == _GpuChannel.discrete) ...[
           const SizedBox(height: 16),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final width = constraints.maxWidth >= 780
-                  ? (constraints.maxWidth - 14) / 2
-                  : constraints.maxWidth;
-              return Wrap(
-                spacing: 14,
-                runSpacing: 14,
-                children: [
-                  SizedBox(width: width, child: const _DeactivateCard()),
-                  SizedBox(
-                    width: width,
-                    child: _GpuPerformanceCard(
-                      accent: accent,
-                      isOverclockEnabled: powerState.gpuOverclockEnabled,
-                      isPowerApplying: powerState.isApplying,
-                      onOverclockChanged: (enabled) =>
-                          _setOverclock(context, enabled),
-                    ),
-                  ),
-                ],
-              );
-            },
+          _GpuPerformanceCard(
+            accent: accent,
+            isOverclockEnabled: powerState.gpuOverclockEnabled,
+            isPowerApplying: powerState.isApplying,
+            onOverclockChanged: (enabled) => _setOverclock(context, enabled),
           ),
         ],
       ],
@@ -559,7 +541,8 @@ class _GpuVendorMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final normalized = name.toLowerCase();
-    final vendor = normalized.contains('nvidia') ||
+    final vendor =
+        normalized.contains('nvidia') ||
             normalized.contains('geforce') ||
             normalized.contains('quadro')
         ? 'nvidia'
@@ -747,6 +730,23 @@ class _GraphicsModeCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final status = state.graphicsModeStatus;
     final bootSupport = status?.bootSupport;
+    final statusLabel = switch (status) {
+      GraphicsModeStatus(selectedMode: GraphicsMode.hybridAuto) =>
+        'Unsafe mode',
+      GraphicsModeStatus(pendingMode: GraphicsMode()) => 'Restart required',
+      _ => status?.reconciliation.label,
+    };
+    final selectedBackground = Color.alphaBlend(
+      scheme.primary.withValues(alpha: 0.18),
+      scheme.surface,
+    );
+    final selectedStyle = OutlinedButton.styleFrom(
+      backgroundColor: selectedBackground,
+      disabledBackgroundColor: selectedBackground,
+      foregroundColor: scheme.onSurface,
+      disabledForegroundColor: scheme.onSurface,
+      side: BorderSide(color: scheme.primary),
+    );
 
     return SurfaceCard(
       key: const ValueKey('graphics-mode-status'),
@@ -763,8 +763,10 @@ class _GraphicsModeCard extends StatelessWidget {
                       ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
-              if (state.hasLoadedGraphicsMode)
-                _ReconciliationBadge(status: status),
+              if (statusLabel != null) ...[
+                const SizedBox(width: 8),
+                _ReconciliationBadge(label: statusLabel),
+              ],
             ],
           ),
           const SizedBox(height: 4),
@@ -783,32 +785,7 @@ class _GraphicsModeCard extends StatelessWidget {
                   ?.copyWith(color: scheme.onSurfaceVariant),
             )
           else ...[
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final columns = 2;
-                final spacing = 16.0;
-                final width =
-                    (constraints.maxWidth - spacing * (columns - 1)) / columns;
-                return Wrap(
-                  spacing: spacing,
-                  runSpacing: 14,
-                  children: [
-                    _GraphicsFact(
-                      width: width,
-                      label: 'Selected mode',
-                      value: status.selectedMode.label,
-                    ),
-                    _GraphicsFact(
-                      width: width,
-                      label: 'NVIDIA GPU',
-                      value: status.effectiveState.label,
-                    ),
-                  ],
-                );
-              },
-            ),
             if (status.selectedMode == GraphicsMode.hybridAuto) ...[
-              const SizedBox(height: 12),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -825,13 +802,13 @@ class _GraphicsModeCard extends StatelessWidget {
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
             ],
             if (status.pendingMode case final pending?) ...[
-              const SizedBox(height: 12),
               Text('${pending.label} is scheduled for your next restart.'),
+              const SizedBox(height: 12),
             ] else if (status.reconciliation !=
                 GraphicsReconciliation.settled) ...[
-              const SizedBox(height: 12),
               Text(
                 switch (status.reconciliation) {
                   GraphicsReconciliation.needed => 'Save your work and restart the laptop before changing graphics modes again.',
@@ -843,15 +820,13 @@ class _GraphicsModeCard extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: scheme.warning),
               ),
+              const SizedBox(height: 12),
             ],
-            const SizedBox(height: 16),
-            const Divider(height: 1),
-            const SizedBox(height: 12),
             if (bootSupport != null &&
                 status.availableModes.contains(
                   GraphicsMode.hybridIgpuOnly,
                 )) ...[
-              if (!bootSupport.enabled)
+              if (!bootSupport.enabled) ...[
                 Text(switch (bootSupport.setupUnavailable) {
                   GraphicsBootSetupUnavailable.unsupportedModel =>
                     'iGPU-only startup switching is unavailable on this model.',
@@ -861,6 +836,8 @@ class _GraphicsModeCard extends StatelessWidget {
                     'Install lsof system-wide to set up iGPU-only at startup.',
                   null => 'Set up startup support to use iGPU-only.',
                 }),
+                const SizedBox(height: 8),
+              ],
               if (bootSupport.appImageEnabled ||
                   (isAppImage && bootSupport.setupUnavailable == null))
                 TextButton(
@@ -875,12 +852,6 @@ class _GraphicsModeCard extends StatelessWidget {
                   ),
                 ),
             ],
-            Text(
-              'Change graphics mode',
-              style: Theme.of(context).textTheme.labelSmall
-                  ?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 10),
             ResponsiveCardGrid(
               minCardWidth: 280,
               children: [
@@ -889,14 +860,22 @@ class _GraphicsModeCard extends StatelessWidget {
                   GraphicsMode.hybridIgpuOnly,
                   GraphicsMode.discrete,
                 ])
-                  if (status.availableModes.contains(mode))
+                  if (mode == status.selectedMode ||
+                      status.availableModes.contains(mode))
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         OutlinedButton.icon(
                           key: ValueKey('set-graphics-${mode.wireValue}'),
+                          style: mode == status.selectedMode
+                              ? selectedStyle
+                              : null,
+                          icon: mode == status.selectedMode
+                              ? const Icon(YaruIcons.ok, size: 17)
+                              : null,
                           onPressed:
                               state.isApplying ||
+                                  !status.availableModes.contains(mode) ||
                                   mode == status.pendingMode ||
                                   (mode == GraphicsMode.hybridIgpuOnly &&
                                       bootSupport?.enabled == false) ||
@@ -906,17 +885,19 @@ class _GraphicsModeCard extends StatelessWidget {
                                           GraphicsReconciliation.settled)
                               ? null
                               : () => onModeSelected(mode),
-                          icon: Icon(
-                            mode == status.selectedMode
-                                ? YaruIcons.ok
-                                : YaruIcons.chip,
-                            size: 17,
+                          label: Semantics(
+                            selected: mode == status.selectedMode,
+                            child: Text(mode.label),
                           ),
-                          label: Text(mode.label),
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          mode.description,
+                          mode == GraphicsMode.hybridIgpuOnly &&
+                                  bootSupport != null
+                              ? 'Switching to this mode requires a restart. '
+                                    'It reduces power use and may disable displays '
+                                    'connected through NVIDIA.'
+                              : mode.description,
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -937,26 +918,30 @@ class _GraphicsModeCard extends StatelessWidget {
                 ],
               ),
             ],
-            const SizedBox(height: 16),
-            YaruExpandable(
-              isExpanded: false,
-              expandIconSemanticLabel: 'Toggle graphics details',
-              expandButtonPosition: YaruExpandableButtonPosition.end,
-              header: const Text('Graphics details'),
-              child: Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Expected NVIDIA GPU: ${status.expectedState.label}'),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Supported choices: ${status.availableModes.where((mode) => mode != GraphicsMode.hybridAuto).map((mode) => mode.label).join(', ')}',
-                    ),
-                  ],
+            if (status.effectiveState != status.expectedState) ...[
+              const SizedBox(height: 16),
+              YaruExpandable(
+                isExpanded: false,
+                expandIconSemanticLabel: 'Toggle graphics details',
+                expandButtonPosition: YaruExpandableButtonPosition.end,
+                header: const Text('Graphics details'),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Current NVIDIA GPU: ${status.effectiveState.label}',
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Expected NVIDIA GPU: ${status.expectedState.label}',
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ],
       ),
@@ -964,62 +949,14 @@ class _GraphicsModeCard extends StatelessWidget {
   }
 }
 
-class _GraphicsFact extends StatelessWidget {
-  const _GraphicsFact({
-    required this.width,
-    required this.label,
-    required this.value,
-  });
-
-  final double width;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      width: width,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall
-                ?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 2),
-          Text(value, style: Theme.of(context).textTheme.titleSmall),
-        ],
-      ),
-    );
-  }
-}
-
 class _ReconciliationBadge extends StatelessWidget {
-  const _ReconciliationBadge({required this.status});
+  const _ReconciliationBadge({required this.label});
 
-  final GraphicsModeStatus? status;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final unsafeMode = status?.selectedMode == GraphicsMode.hybridAuto;
-    final restartPending = status?.pendingMode != null;
-    final settled =
-        !unsafeMode &&
-        !restartPending &&
-        status?.reconciliation == GraphicsReconciliation.settled;
-    final color = status == null
-        ? scheme.onSurfaceVariant
-        : settled
-        ? const Color(0xff3FBF6F)
-        : scheme.warning;
-    final label = unsafeMode
-        ? 'Unsafe mode'
-        : restartPending
-        ? 'Restart required'
-        : status?.reconciliation.label ?? 'Unavailable';
+    final color = Theme.of(context).colorScheme.warning;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
@@ -1133,74 +1070,6 @@ class _DgpuSwitchRow extends StatelessWidget {
       ],
     ),
   );
-}
-
-class _DeactivateCard extends StatelessWidget {
-  const _DeactivateCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return SurfaceCard(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Reset discrete GPU',
-            style: Theme.of(context).textTheme.titleSmall
-                ?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Close GPU workloads, then restart the PCI device to recover from '
-            'a stuck active state.',
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Icon(
-                Icons.admin_panel_settings_outlined,
-                size: 16,
-                color: scheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  'Privileged dGPU deactivation is not available in this build.',
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: scheme.error,
-                  side: BorderSide(color: scheme.error.withValues(alpha: 0.65)),
-                ),
-                onPressed: null,
-                icon: const Icon(Icons.close, size: 17),
-                label: const Text('Kill processes'),
-              ),
-              OutlinedButton.icon(
-                onPressed: null,
-                icon: const Icon(Icons.restart_alt, size: 17),
-                label: const Text('Restart PCI device'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 DateTime _dgpuSampleTime(SensorRecord record) =>

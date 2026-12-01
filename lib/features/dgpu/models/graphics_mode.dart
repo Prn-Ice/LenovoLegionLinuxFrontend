@@ -52,7 +52,7 @@ enum DgpuTopology {
 }
 
 enum GraphicsReconciliation {
-  settled('settled', 'Matches mode'),
+  settled('settled', null),
   blocked('blocked', 'Change blocked'),
   needed('needed', 'Switch incomplete'),
   unknown('unknown', 'Status unavailable');
@@ -60,7 +60,7 @@ enum GraphicsReconciliation {
   const GraphicsReconciliation(this.wireValue, this.label);
 
   final String wireValue;
-  final String label;
+  final String? label;
 
   static GraphicsReconciliation parse(Object? value) => switch (value) {
     'settled' => settled,
