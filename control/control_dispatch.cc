@@ -135,7 +135,8 @@ void complete_operation(ControlContext::ActiveOperation *operation,
 void start_operation(ControlContext *context, GDBusMethodInvocation *invocation,
                      const Command &command, const std::string &temp_path = {},
                      bool graphics = false,
-                     ManagedCommandStorage storage = ManagedCommandStorage::none) {
+                     ManagedCommandStorage storage = ManagedCommandStorage::none,
+                     unsigned runtime_seconds = 10) {
   if (context->active) {
     if (!temp_path.empty())
       unlink(temp_path.c_str());
@@ -159,9 +160,7 @@ void start_operation(ControlContext *context, GDBusMethodInvocation *invocation,
   ControlContext::ActiveOperation *operation_ptr = operation.get();
   context->active = std::move(operation);
 
-  // Graphics changes may wait for a display-manager transition, so they get a
-  // longer runtime than ordinary feature writes.
-  const unsigned runtime_seconds = graphics ? 35 : 10;
+  // Each caller allows time for its firmware and client checks.
   operation_ptr->command = context->runner->Start(
       context->cli_path, command.argv, runtime_seconds,
       [operation_ptr](ManagedCommandResult result) {
@@ -263,7 +262,14 @@ void dispatch(ControlContext *context, const gchar *method,
       return;
     }
     start_operation(context, invocation, GraphicsModeCommand(mode), {}, true,
-                    ManagedCommandStorage::graphicsState);
+                    ManagedCommandStorage::graphicsState, 35);
+    return;
+  }
+
+  if (g_strcmp0(method, "SwitchIntegratedLive") == 0) {
+    start_operation(context, invocation,
+                    {{"--donotexpecthwmon", "graphics-mode", "switch-integrated-live"}},
+                    {}, true, ManagedCommandStorage::graphicsState, 95);
     return;
   }
 

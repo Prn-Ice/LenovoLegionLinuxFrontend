@@ -177,10 +177,13 @@ void Invoke(const std::shared_ptr<Session> &session, FlMethodCall *call,
     type = G_VARIANT_TYPE("(uas)");
   if (reply == Reply::watts)
     type = G_VARIANT_TYPE("(bd)");
+  const int timeout_ms = g_str_equal(method, "SwitchIntegratedLive")
+                             ? 110000
+                             : (reply == Reply::empty ? 45000 : 5000);
   g_dbus_connection_call(
       session->peer, nullptr, legion_control::control_object_path,
       legion_control::control_bus_name, method, arguments, type,
-      G_DBUS_CALL_FLAGS_NONE, reply == Reply::empty ? 45000 : 5000,
+      G_DBUS_CALL_FLAGS_NONE, timeout_ms,
       session->cancel,
       [](GObject *source, GAsyncResult *result, gpointer data) {
         std::unique_ptr<Invocation> pending(static_cast<Invocation *>(data));

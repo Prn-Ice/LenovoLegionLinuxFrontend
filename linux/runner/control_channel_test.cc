@@ -36,13 +36,17 @@ void test_rejects_unlisted_methods_and_types() {
   for (const char *method : {"RunCommand", "Authorize", "GetCapabilities",
                              "GetGraphicsBootRequest", "SetToggle"})
     g_assert_null(Encode(method, empty));
-  auto *encoded = Encode("ApplyCurrentFanPreset", empty);
-  g_assert_nonnull(encoded);
-  g_variant_unref(encoded);
+  for (const char *method : {"ApplyCurrentFanPreset", "SwitchIntegratedLive"}) {
+    auto *encoded = Encode(method, empty);
+    g_assert_nonnull(encoded);
+    g_assert_true(g_variant_is_of_type(encoded, G_VARIANT_TYPE_UNIT));
+    g_variant_unref(encoded);
+  }
   g_autoptr(FlValue) values = fl_value_new_list();
   fl_value_append_take(values, fl_value_new_string("battery-conservation"));
   fl_value_append_take(values, fl_value_new_int(1));
   g_assert_null(Encode("SetToggle", values));
+  g_assert_null(Encode("SwitchIntegratedLive", values));
   g_autoptr(FlValue) negative = fl_value_new_list();
   fl_value_append_take(negative, fl_value_new_int(-1));
   fl_value_append_take(negative, fl_value_new_int(80));
