@@ -16,6 +16,7 @@ class TelemetrySeriesOption {
     this.maximumY,
     this.description,
     this.unavailableMessage,
+    this.timestampOf,
   });
 
   final String label;
@@ -25,6 +26,7 @@ class TelemetrySeriesOption {
   final double? maximumY;
   final String? description;
   final String? unavailableMessage;
+  final DateTime Function(SensorRecord record)? timestampOf;
 }
 
 class TelemetryHistoryCard extends StatefulWidget {
@@ -55,6 +57,11 @@ class _TelemetryHistoryCardState extends State<TelemetryHistoryCard> {
   @override
   Widget build(BuildContext context) {
     final option = widget.options[_selectedIndex];
+    DateTime sampleTime(int index) {
+      final record = widget.history[index];
+      return option.timestampOf?.call(record) ?? record.timestamp;
+    }
+
     final availableSpots = <FlSpot>[
       for (var index = 0; index < widget.history.length; index++)
         if (option.valueOf(widget.history[index]) case final double value)
@@ -134,10 +141,14 @@ class _TelemetryHistoryCardState extends State<TelemetryHistoryCard> {
             child: spots.length < 2
                 ? Center(
                     child: Text(
-                      widget.isCollecting
-                          ? option.unavailableMessage ??
-                                'History will appear after two samples.'
-                          : 'History collection is paused.',
+                      switch (spots) {
+                        [final spot] =>
+                          '${spot.y.toStringAsFixed(1)} ${option.unit} at '
+                              '${_timeLabel(sampleTime(spot.x.round()))}',
+                        _ when widget.isCollecting =>
+                          option.unavailableMessage ?? 'No readings in this period.',
+                        _ => 'History collection is paused.',
+                      },
                       style: TextStyle(color: scheme.onSurfaceVariant),
                     ),
                   )
@@ -183,7 +194,7 @@ class _TelemetryHistoryCardState extends State<TelemetryHistoryCard> {
                             for (final spot in touchedSpots)
                               LineTooltipItem(
                                 '${spot.y.toStringAsFixed(1)} ${option.unit}\n'
-                                '${_timeLabel(widget.history[spot.x.round()].timestamp)}',
+                                '${_timeLabel(sampleTime(spot.x.round()))}',
                                 TextStyle(
                                   color: scheme.onInverseSurface,
                                   fontWeight: FontWeight.w600,
@@ -209,7 +220,7 @@ class _TelemetryHistoryCardState extends State<TelemetryHistoryCard> {
                               meta: meta,
                               child: Text(
                                 _axisTimeLabel(
-                                  widget.history[value.round()].timestamp,
+                                  sampleTime(value.round()),
                                   widget.window,
                                 ),
                                 style: Theme.of(context).textTheme.labelSmall

@@ -9,6 +9,7 @@ void main() {
     final bytes = sensorRecordsCsv([
       SensorRecord(
         timestamp: DateTime.utc(2026, 8, 30, 12),
+        dgpuSampledAt: DateTime.utc(2026, 8, 30, 11, 59, 48),
         batteryPercent: 78,
         batteryPowerDrawW: 14.2,
         batteryTempC: 28.5,
@@ -25,9 +26,9 @@ void main() {
     expect(csv, contains('gpu_util_percent,gpu_power_w,gpu_temp_c'));
     expect(
       csv.split('\n').first,
-      endsWith(',fan1_rpm,fan2_rpm,dgpu_temp_c,fan3_rpm'),
+      endsWith(',fan1_rpm,fan2_rpm,dgpu_temp_c,fan3_rpm,dgpu_sampled_at'),
     );
-    expect(csv.split('\n').last, endsWith(',64.0,2300'));
+    expect(csv.split('\n').last, endsWith(',64.0,2300,2026-08-30T11:59:48.000Z'));
     expect(
       csv,
       contains('2026-08-30T12:00:00.000Z,78,14.2,28.5,42.0,37.8,64.0'),

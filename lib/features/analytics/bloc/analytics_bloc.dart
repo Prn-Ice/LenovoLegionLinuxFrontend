@@ -30,6 +30,7 @@ class AnalyticsBloc extends Bloc<AnalyticsEvent, AnalyticsState> {
   ) async {
     if (_started) return;
     _started = true;
+    _repository.startCollection();
     await _repository.pruneOldRecords();
     final since = DateTime.now().subtract(state.window.duration);
     emit(
@@ -56,6 +57,7 @@ class AnalyticsBloc extends Bloc<AnalyticsEvent, AnalyticsState> {
   ) async {
     if (event.enabled == state.isCollecting) return;
     if (event.enabled) {
+      _repository.startCollection();
       emit(state.copyWith(isCollecting: true, errorMessage: null));
       await _tick(emit);
       _startTimer();

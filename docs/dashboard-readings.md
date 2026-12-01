@@ -32,9 +32,12 @@ settings can keep the NVIDIA GPU awake on a hybrid laptop.
   display controller's PCI address. When usage reaches zero or the driver
   cannot report it, the dashboard keeps the last sample while the GPU is awake.
   The app waits at least 30 seconds before querying again so the GPU can
-  sleep. A longer kernel autosuspend delay extends the wait. History records
-  fresh samples only. While the GPU sleeps, the app checks its power state in
-  sysfs. Readings return when the app sees it wake. Systems with multiple
+  sleep. A longer kernel autosuspend delay extends the wait. Every 30 seconds,
+  history saves the last sample that showed GPU usage and the time it was taken.
+  If only idle or unknown usage was measured, history saves the last sample.
+  An interval without a measurement stays empty. While the GPU sleeps, the app
+  checks its power state in sysfs. Readings return when the app sees it wake.
+  Systems with multiple
   NVIDIA display controllers omit these readings.
 - **Intel iGPU and other discrete GPU drivers:** usage is not supported yet.
 

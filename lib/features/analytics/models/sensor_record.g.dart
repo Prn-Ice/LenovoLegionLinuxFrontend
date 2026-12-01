@@ -29,6 +29,7 @@ class SensorRecordAdapter extends TypeAdapter<SensorRecord> {
       gpuUtilPercent: (fields[8] as num?)?.toDouble(),
       gpuPowerDrawW: (fields[9] as num?)?.toDouble(),
       dgpuTempC: (fields[10] as num?)?.toDouble(),
+      dgpuSampledAt: fields[14] as DateTime?,
       igpuTempC: (fields[12] as num?)?.toDouble(),
       igpuUtilPercent: (fields[13] as num?)?.toDouble(),
     );
@@ -37,7 +38,7 @@ class SensorRecordAdapter extends TypeAdapter<SensorRecord> {
   @override
   void write(BinaryWriter writer, SensorRecord obj) {
     writer
-      ..writeByte(14)
+      ..writeByte(15)
       ..writeByte(0)
       ..write(obj.timestamp)
       ..writeByte(1)
@@ -65,7 +66,9 @@ class SensorRecordAdapter extends TypeAdapter<SensorRecord> {
       ..writeByte(12)
       ..write(obj.igpuTempC)
       ..writeByte(13)
-      ..write(obj.igpuUtilPercent);
+      ..write(obj.igpuUtilPercent)
+      ..writeByte(14)
+      ..write(obj.dgpuSampledAt);
   }
 
   @override

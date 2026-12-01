@@ -17,6 +17,7 @@ class SensorRecord extends HiveObject {
     this.gpuUtilPercent,
     this.gpuPowerDrawW,
     this.dgpuTempC,
+    this.dgpuSampledAt,
     this.igpuTempC,
     this.igpuUtilPercent,
   });
@@ -58,6 +59,9 @@ class SensorRecord extends HiveObject {
   // for discrete GPU temperature history.
   @HiveField(10)
   double? dgpuTempC;
+
+  @HiveField(14)
+  DateTime? dgpuSampledAt;
 
   @HiveField(12)
   double? igpuTempC;
