@@ -656,6 +656,8 @@ void main() {
 
   testWidgets('GPU identity uses the reported vendor mark', (tester) async {
     for (final vendor in const {
+      'GeForce RTX 4060 Laptop GPU': 'nvidia',
+      'Quadro T1000': 'nvidia',
       'AMD Radeon RX 7600S': 'amd',
       'Intel Arc A770M': 'intel',
     }.entries) {
