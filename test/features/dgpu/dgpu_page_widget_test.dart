@@ -383,6 +383,7 @@ void main() {
         GpuProcess(
           pid: 2182,
           name: 'kwin_wayland',
+          owner: 'Example desktop session',
           devices: ['/dev/dri/card0'],
         ),
         GpuProcess(
@@ -407,6 +408,7 @@ void main() {
     expect(find.byKey(const ValueKey('integrated-gpu-card')), findsNothing);
     expect(find.text('Processes with NVIDIA devices open'), findsOneWidget);
     expect(find.text('kwin_wayland'), findsOneWidget);
+    expect(find.text('Example desktop session'), findsOneWidget);
     expect(find.text('Display (card0)'), findsOneWidget);
     expect(find.text('blender'), findsOneWidget);
     expect(

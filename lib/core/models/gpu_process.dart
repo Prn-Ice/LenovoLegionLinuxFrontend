@@ -5,20 +5,20 @@ class GpuProcess extends Equatable {
   const GpuProcess({
     required this.pid,
     required this.name,
+    this.owner,
     this.usedMemoryMib,
     this.devices = const [],
   });
 
   final int pid;
   final String name;
+
+  /// Description of the session service or application group containing [pid].
+  final String? owner;
   final int? usedMemoryMib;
   final List<String> devices;
 
-  /// Parses output of:
-  /// nvidia-smi --query-compute-apps=pid,process_name,used_gpu_memory
-  ///            --format=csv,noheader,nounits
-  ///
-  /// Each line: `pid, process_name, used_memory_MiB`
+  /// Reads the PID, executable name, and memory use from NVIDIA compute rows.
   static List<GpuProcess> parseNvidiaSmiOutput(String output) {
     final processes = <GpuProcess>[];
     for (final line in output.trim().split('\n')) {
@@ -30,7 +30,7 @@ class GpuProcess extends Equatable {
       if (pid == null) continue;
       final rawName = parts[1].trim();
       final name = rawName.contains('/') ? rawName.split('/').last : rawName;
-      // Memory field may be "N/A" for some process types; default to 0 rather than skip.
+      // Keep the process when the driver omits its memory use.
       final mem = int.tryParse(parts[2].trim()) ?? 0;
       processes.add(GpuProcess(pid: pid, name: name, usedMemoryMib: mem));
     }
@@ -38,5 +38,5 @@ class GpuProcess extends Equatable {
   }
 
   @override
-  List<Object?> get props => [pid, name, usedMemoryMib, devices];
+  List<Object?> get props => [pid, name, owner, usedMemoryMib, devices];
 }

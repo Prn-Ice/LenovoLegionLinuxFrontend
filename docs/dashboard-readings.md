@@ -53,7 +53,10 @@ exports append `dgpu_temp_c`; earlier columns retain their meaning and order.
 
 ## Process lists
 
-The GPU page shows processes for the selected GPU card.
+The GPU page shows processes for the selected GPU card. When the user's systemd
+session supplies an application or service description, the row shows it above
+the process name. Helpers can share the same description. The PID identifies
+the individual process.
 
 - **Discrete GPU** lists processes with NVIDIA display, rendering, or
   GPU-specific driver devices open. The app matches the GPU's device paths
