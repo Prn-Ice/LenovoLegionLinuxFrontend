@@ -77,12 +77,20 @@ void main() {
         _state(tester).graphicsModeStatus?.expectedState,
         DgpuTopology.detached,
       );
-      expect(find.text('Not detected'), findsOneWidget);
+      final integratedOnly = find.byKey(
+        const ValueKey('set-graphics-hybrid-igpu-only'),
+      );
+      await tester.ensureVisible(integratedOnly);
+      await tester.pumpAndSettle();
+      expect(
+        tester.semantics.find(integratedOnly),
+        isSemantics(isSelected: true),
+      );
     },
   );
 
   testWidgets(
-    'renders effective topology separately from a pending selection',
+    'graphics details show the current GPU when a switch is incomplete',
     (tester) async {
       final fixture = SafeGraphicsFixture()
         ..expectedState = DgpuTopology.detached
@@ -96,7 +104,13 @@ void main() {
       await _openGraphics(tester);
 
       expect(find.text('Switch incomplete'), findsOneWidget);
-      expect(find.text('Detected'), findsOneWidget);
+      final details = find.text('Graphics details');
+      await tester.ensureVisible(details);
+      await tester.pumpAndSettle();
+      await tester.tap(details);
+      await tester.pumpAndSettle();
+      expect(find.text('Current NVIDIA GPU: Detected'), findsOneWidget);
+      expect(find.text('Expected NVIDIA GPU: Not detected'), findsOneWidget);
       expect(fixture.selectedMode, GraphicsMode.hybrid);
       expect(fixture.effectiveState, DgpuTopology.attached);
       expect(fixture.writes, isEmpty);

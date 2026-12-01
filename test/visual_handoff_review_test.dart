@@ -225,6 +225,11 @@ void main() {
                 activeClients: [],
                 availableModes: GraphicsMode.values,
                 reconciliationAttempts: null,
+                bootSupport: GraphicsBootSupport(
+                  enabled: true,
+                  appImageEnabled: false,
+                  setupUnavailable: null,
+                ),
               ),
             ),
           );
