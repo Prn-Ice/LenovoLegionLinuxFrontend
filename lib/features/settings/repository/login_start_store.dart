@@ -6,7 +6,7 @@ class LoginStartStore {
 
   final Map<String, String> _environment;
   static const _marker = 'X-Legion-StartAtLogin=true';
-  static final _unsupported = RegExp(r'[\x00-\x1f=%\\]');
+  static final _unsupported = RegExp(r'[\x00-\x1f=$`\\]');
 
   File? get _entry {
     var config = _environment['XDG_CONFIG_HOME'];
@@ -46,7 +46,7 @@ class LoginStartStore {
       return 'Set a home or configuration directory for this user.';
     }
     if (image != null && _unsupported.hasMatch(image)) {
-      return 'Move the AppImage to a path without %, =, backslashes, or control characters, then open it again.';
+      return 'Move the AppImage to a simpler path, such as ~/Applications/Legion.AppImage, then open it again.';
     }
     if (_command == null) {
       return 'Install legion_frontend on your PATH or open the executable AppImage.';
@@ -72,8 +72,11 @@ class LoginStartStore {
         lines.contains('X-GNOME-Autostart-enabled=false')) {
       return false;
     }
-    if (refreshPath && !lines.contains('TryExec=$command')) {
-      _write(entry, _desktopEntry(command));
+    if (refreshPath) {
+      final exec = _execLine(command);
+      if (!lines.contains(exec) || !lines.contains('TryExec=$command')) {
+        _write(entry, _desktopEntry(command));
+      }
     }
     return true;
   }
@@ -92,17 +95,19 @@ class LoginStartStore {
     return enabled;
   }
 
-  String _desktopEntry(String command) {
+  String _execLine(String command) {
+    if (!command.startsWith('/')) return 'Exec=$command --start-hidden';
+    // systemd accepts quotes in arguments to env when it builds the login unit.
     // The desktop unescapes string values before parsing Exec arguments.
-    final quoted = command.replaceAllMapped(
-      RegExp(r'["`$]'),
-      (match) => r'\\' + match[0]!,
-    );
-    return '[Desktop Entry]\n'
-        'Type=Application\nName=Lenovo Legion Linux\n'
-        'Exec="$quoted" --start-hidden\nTryExec=$command\n'
-        'X-GNOME-Autostart-enabled=true\n$_marker\n';
+    final quoted = command.replaceAll('"', r'\\"').replaceAll('%', '%%');
+    return 'Exec=env "$quoted" --start-hidden';
   }
+
+  String _desktopEntry(String command) =>
+      '[Desktop Entry]\n'
+      'Type=Application\nName=Lenovo Legion Linux\n'
+      '${_execLine(command)}\nTryExec=$command\n'
+      'X-GNOME-Autostart-enabled=true\n$_marker\n';
 
   void _write(File entry, String contents) {
     entry.parent.createSync(recursive: true);

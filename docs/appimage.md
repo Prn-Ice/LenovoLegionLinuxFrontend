@@ -20,8 +20,9 @@ To start Legion when you sign in, keep the executable AppImage in a permanent
 location and enable **Settings → Startup → Start at login**. After moving or
 renaming the file, open it once to update the login entry. Login requires the
 desktop to be able to execute the image directly. Extracted AppDirs lack a
-stable AppImage path. For login startup, choose a path without a percent sign,
-equals sign, backslash, or control character. Spaces and quotes work.
+stable AppImage path. Spaces, quotes and percent signs work. Login startup
+requires a path free of backslashes, dollar signs, backticks, equals signs
+and control characters.
 See the [desktop tray guide](platform-tray.md).
 
 With `binfmt` enabled, executable AppImages also launch directly. The runner

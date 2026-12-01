@@ -23,7 +23,7 @@ void main() {
     expect(LoginStartStore(env).load(), isFalse);
     LoginStartStore(env).setEnabled(true);
     final text = entry.readAsStringSync();
-    expect(text, contains('Exec="legion_frontend" --start-hidden\n'));
+    expect(text, contains('Exec=legion_frontend --start-hidden\n'));
     expect(text, contains('TryExec=legion_frontend\n'));
     expect(LoginStartStore(env).load(), isTrue);
     LoginStartStore(env).setEnabled(false);
@@ -31,18 +31,24 @@ void main() {
   });
 
   test('the AppImage path is escaped and follows a moved image', () {
-    final name = r'Legion "$50".AppImage';
+    final name = 'Legion "50"%.AppImage';
     final file = Link('${home.path}/$name')
       ..createSync(Platform.resolvedExecutable);
     env['APPIMAGE'] = file.path;
     LoginStartStore(env).setEnabled(true);
     final text = entry.readAsStringSync();
-    expect(text, contains(r'Legion \\"\\$50\\".AppImage" --start-hidden'));
+    expect(
+      text,
+      contains(
+        'Exec=env "${home.path}/'
+        r'Legion \\"50\\"%%.AppImage" --start-hidden',
+      ),
+    );
     expect(
       text,
       contains(
         'TryExec=${home.path}/'
-        r'Legion "$50".AppImage',
+        'Legion "50"%.AppImage',
       ),
     );
     env['APPIMAGE'] = file.renameSync('${home.path}/Moved.AppImage').path;
@@ -51,7 +57,12 @@ void main() {
   });
 
   test('explains filenames rejected by desktop login launchers', () {
-    for (final name in [r'Legion%.AppImage', r'Legion\test.AppImage']) {
+    for (final name in [
+      'Legion=test.AppImage',
+      r'Legion\test.AppImage',
+      r'Legion$5.AppImage',
+      'Legion`test.AppImage',
+    ]) {
       final image = Link('${home.path}/$name')
         ..createSync(Platform.resolvedExecutable);
       env['APPIMAGE'] = image.path;
