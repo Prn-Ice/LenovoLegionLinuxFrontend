@@ -101,11 +101,11 @@ methods and awaits the write plus readback. Agree that trade-off first; do not
 serialize every feature automatically. Never use cancellation as an assumed
 rollback for a hardware write or authorization request.
 
-`bloc_concurrency` is not currently a project dependency. These are options to
-research and agree when a demonstrated race needs them, not instructions to add
-the package or migrate handlers during unrelated work. Before introducing custom
-revision counters or scheduling, show the race, explain the native alternative
-and its cost, and obtain agreement for the added complexity.
+Use custom coordination only when it buys something substantial. Before adding a
+generation counter, a hand-written queue, or a custom transformer, show the event
+sequence that the standard handlers get wrong. Explain what the user would see,
+what the extra code guarantees, and what it costs to maintain. Agree on that
+trade-off first and cover the sequence with a focused test.
 
 ## Ownership and disposal
 
