@@ -8,7 +8,7 @@ import 'package:legion_frontend/features/battery/bloc/battery_bloc.dart';
 import 'package:legion_frontend/features/battery/bloc/battery_event.dart';
 import 'package:legion_frontend/features/battery/providers/battery_provider.dart';
 import 'package:legion_frontend/features/battery/view/battery_page.dart';
-import 'package:legion_frontend/features/power/view/power_page.dart';
+import 'package:legion_frontend/features/dashboard/view/dashboard_page.dart';
 import 'package:yaru/yaru.dart';
 
 import '../support/journey.dart';
@@ -38,7 +38,7 @@ void main() {
         find.textContaining('Rapid charging could not be confirmed.'),
         findsOneWidget,
       );
-      final state = _container(tester, PowerPage).read(batteryBlocProvider);
+      final state = _container(tester, DashboardPage).read(batteryBlocProvider);
       expect(state.isApplying, isFalse);
       expect(state.noticeMessage, isNull);
       expect(app.rapidChargingRequests, [true]);
@@ -50,7 +50,7 @@ void main() {
       } else {
         expect(state.rapidChargingEnabled, isNull);
         expect(state.rapidChargingSupported, isFalse);
-        expect(find.text('Rapid charging'), findsNothing);
+        expect(_switch(tester).onChanged, isNull);
         expect(app.rapidChargingWrites, [true]);
         expect(await app.rapidChargingFile.exists(), isFalse);
       }
@@ -61,7 +61,7 @@ void main() {
       app.rapidChargingResult = FixtureRapidChargingResult.applied;
       await tester.tap(find.byTooltip('Refresh'));
       await waitFor(tester, () {
-        final state = _container(tester, PowerPage).read(batteryBlocProvider);
+        final state = _container(tester, DashboardPage).read(batteryBlocProvider);
         return !state.isLoading &&
             state.rapidChargingSupported &&
             state.rapidChargingEnabled == false;
@@ -85,7 +85,7 @@ void main() {
   ) async {
     final app = await _launch(tester);
     final completion = app.writeCompletion = Completer<void>();
-    final container = _container(tester, PowerPage);
+    final container = _container(tester, DashboardPage);
     final battery = container.read(batteryBlocProvider.bloc);
     await _enableRapidCharging(tester);
     await waitFor(
@@ -111,8 +111,8 @@ void main() {
           container.read(batteryBlocProvider).rapidChargingEnabled == true,
       description: 'charging completion retained across page navigation',
     );
-    await _navigate(tester, 'Power', PowerPage);
-    await tester.ensureVisible(switchInCard('Rapid charging'));
+    await _navigate(tester, 'Dashboard', DashboardPage);
+    await tester.ensureVisible(switchInCard('Rapid charge'));
     await tester.pumpAndSettle();
     expect(_switch(tester).value, isTrue);
     expect(_switch(tester).onChanged, isNotNull);
@@ -142,23 +142,23 @@ Future<SafeApp> _launch(WidgetTester tester) async {
       ),
     ],
   );
-  await _navigate(tester, 'Power', PowerPage);
+  await _navigate(tester, 'Dashboard', DashboardPage);
   await waitFor(
     tester,
-    () => switchInCard('Rapid charging').evaluate().length == 1,
+    () => switchInCard('Rapid charge').evaluate().length == 1,
     description: 'supported rapid-charging control',
   );
   return app;
 }
 
 Future<void> _enableRapidCharging(WidgetTester tester) async {
-  final control = switchInCard('Rapid charging');
+  final control = switchInCard('Rapid charge');
   await tester.ensureVisible(control);
   await tester.pumpAndSettle();
   expect(_switch(tester).value, isFalse);
   await tester.tap(control);
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Enable'));
+  await tester.tap(find.text('Apply'));
   await tester.pump();
 }
 
@@ -181,4 +181,4 @@ ProviderContainer _container(WidgetTester tester, Type page) =>
     ProviderScope.containerOf(tester.element(find.byType(page)));
 
 YaruSwitch _switch(WidgetTester tester) =>
-    tester.widget<YaruSwitch>(switchInCard('Rapid charging'));
+    tester.widget<YaruSwitch>(switchInCard('Rapid charge'));

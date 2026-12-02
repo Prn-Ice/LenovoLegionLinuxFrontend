@@ -153,7 +153,6 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
       AppSection.power => () {
         ref.read(cpuActivityProvider.bloc).refresh();
         ref.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
-        ref.read(batteryBlocProvider.bloc).add(const BatteryRefreshRequested());
       },
       AppSection.battery =>
         () => ref

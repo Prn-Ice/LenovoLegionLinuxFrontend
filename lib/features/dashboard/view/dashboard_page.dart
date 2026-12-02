@@ -123,7 +123,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         QuickControl(
           icon: YaruIcons.thunderbolt,
           title: 'Rapid charge',
-          subtitle: 'Charge to full as fast as possible',
+          subtitle: 'Charge faster when plugged in',
           value: batteryState.rapidChargingEnabled ?? false,
           onChanged: guard(
             canApply: () {

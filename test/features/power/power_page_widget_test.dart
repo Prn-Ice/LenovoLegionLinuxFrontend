@@ -4,9 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/core/models/cpu_policy_snapshot.dart';
 import 'package:legion_frontend/core/services/cpu_activity_service.dart';
 import 'package:legion_frontend/features/power/bloc/cpu_activity_cubit.dart';
-import 'package:legion_frontend/features/battery/models/battery_snapshot.dart';
-import 'package:legion_frontend/features/battery/repository/battery_repository.dart';
-import 'package:legion_frontend/features/battery/providers/battery_provider.dart';
 import 'package:legion_frontend/features/power/bloc/power_bloc.dart';
 import 'package:legion_frontend/features/power/bloc/power_event.dart';
 import 'package:legion_frontend/core/models/power_profiles_daemon_snapshot.dart';
@@ -30,85 +27,7 @@ class _MockPowerRepository extends Mock implements PowerRepository {}
 
 class _MockLiveSensorRepository extends Mock implements LiveSensorRepository {}
 
-class _ChargingRepository implements BatteryRepository {
-  bool enabled = false;
-  bool supported = true;
-  int writes = 0;
-  @override
-  Future<BatterySnapshot> loadSnapshot() async => BatterySnapshot(
-    batteryConservationEnabled: false,
-    batteryConservationSupported: true,
-    rapidChargingEnabled: supported ? enabled : null,
-    rapidChargingSupported: supported,
-    batteryPercent: 50,
-    batteryCharging: false,
-    batteryPowerDrawW: null,
-    cycleCounts: null,
-    fullCapacityWh: null,
-    designCapacityWh: null,
-    currentCapacityWh: null,
-    batteryTempC: null,
-  );
-  @override
-  Future<void> setRapidCharging(bool value) async {
-    writes++;
-    enabled = value;
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 void main() {
-  testWidgets(
-    'rapid charging on battery is a preference with confirmation and readback',
-    (tester) async {
-      final charging = _ChargingRepository();
-      await _pumpPage(
-        tester,
-        width: 420,
-        snapshot: _snapshot(onPowerSupply: false),
-        charging: charging,
-      );
-      await tester.pumpAndSettle();
-      final control = find.text('Rapid charging');
-      await tester.ensureVisible(control);
-      await tester.pumpAndSettle();
-      await tester.tap(control);
-      await tester.pumpAndSettle();
-      expect(charging.writes, 0);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(charging.writes, 0);
-      await tester.tap(control);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Enable'));
-      await tester.pumpAndSettle();
-      expect(charging.writes, 1);
-      expect(charging.enabled, isTrue);
-      expect(
-        tester
-            .widget<YaruSwitchListTile>(find.byType(YaruSwitchListTile))
-            .value,
-        isTrue,
-      );
-      expect(
-        find.textContaining('charging starts only with external power'),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets('unsupported rapid charging is hidden', (tester) async {
-    await _pumpPage(
-      tester,
-      width: 900,
-      charging: _ChargingRepository()..supported = false,
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Rapid charging'), findsNothing);
-  });
   setUpAll(() {
     registerFallbackValue(const PowerMode('test'));
     registerFallbackValue(PowerRepository.allPowerLimits.first);
@@ -122,11 +41,24 @@ void main() {
 
     expect(find.text('Power'), findsNothing);
     expect(find.text('CPU activity'), findsOneWidget);
-    expect(find.text('Total CPU use 75%'), findsOneWidget);
+    expect(find.text('Rapid charging'), findsNothing);
+    expect(find.text('75%'), findsOneWidget);
+    expect(find.text('yakuake used 70.0% of total CPU · cc1'), findsOneWidget);
+    expect(find.text('PID 123'), findsNothing);
+    await tester.ensureVisible(find.text('CPU activity'));
+    await tester.tap(find.text('CPU activity'));
+    await tester.pumpAndSettle();
+    expect(find.text('yakuake'), findsOneWidget);
+    expect(find.text('make → gcc → cc1'), findsOneWidget);
+    expect(find.text('70.0%'), findsOneWidget);
+    expect(find.textContaining('5.0% of total CPU was outside'), findsOneWidget);
     expect(find.text('renderer'), findsOneWidget);
     expect(find.text('PID 123'), findsOneWidget);
     expect(find.text('42.5%'), findsOneWidget);
-    expect(find.text('xhci_hcd · IRQ 7 · 18 events'), findsOneWidget);
+    await tester.tap(find.text('CPU activity'));
+    await tester.pumpAndSettle();
+    expect(find.text('PID 123'), findsNothing);
+    expect(find.textContaining('IRQ 7'), findsNothing);
     expect(find.text('Quiet'), findsOneWidget);
     expect(find.text('Balanced'), findsWidgets);
     expect(find.text('Performance'), findsOneWidget);
@@ -165,6 +97,21 @@ void main() {
     expect(find.text('CPU temperature limit'), findsOneWidget);
     expect(find.text('GPU AC power-target offset'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a small interrupt share cannot explain a saturated CPU', (tester) async {
+    await _pumpPage(tester, width: 820, activity: const CpuActivity(
+      busyPercent: 100,
+      processes: [(pid: 60324, name: 'Legion', percent: 0.8)],
+      interruptPercent: 1.1,
+      busiestInterrupt: (irq: 118, handlers: 'mt7921e', count: 334),
+    ));
+    expect(find.text('Most CPU time is outside the visible readings'), findsOneWidget);
+    await tester.ensureVisible(find.text('CPU activity'));
+    await tester.tap(find.text('CPU activity'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('99.2% of total CPU was outside'), findsOneWidget);
+    expect(find.text('Handling interrupts used 1.1% of total CPU.'), findsOneWidget);
   });
 
   testWidgets('Power page has no overflow at wide dark layout', (tester) async {
@@ -627,7 +574,16 @@ Future<_PowerHarness> _pumpPage(
   bool dark = false,
   PowerSnapshot? snapshot,
   LiveSensorSnapshot? sensorSnapshot,
-  _ChargingRepository? charging,
+  CpuActivity activity = const CpuActivity(
+    busyPercent: 75,
+    processes: [(pid: 123, name: 'renderer', percent: 42.5)],
+    workloads: [(
+      group: '/app-org.kde.yakuake-2643.scope',
+      commands: ['make', 'gcc', 'cc1'],
+      percent: 70,
+    )],
+    busiestInterrupt: (irq: 7, handlers: 'xhci_hcd', count: 18),
+  ),
 }) async {
   tester.view.physicalSize = Size(width, 1200);
   tester.view.devicePixelRatio = 1;
@@ -635,13 +591,7 @@ Future<_PowerHarness> _pumpPage(
   addTearDown(tester.view.resetDevicePixelRatio);
 
   final cpu = _MockCpuActivityService();
-  when(cpu.sample).thenAnswer(
-    (_) async => const CpuActivity(
-      busyPercent: 75,
-      processes: [(pid: 123, name: 'renderer', percent: 42.5)],
-      busiestInterrupt: (irq: 7, handlers: 'xhci_hcd', count: 18),
-    ),
-  );
+  when(cpu.sample).thenAnswer((_) async => activity);
   final repository = _MockPowerRepository();
   final resolvedSnapshot = snapshot ?? _snapshot();
   when(() => repository.loadSnapshot())
@@ -677,9 +627,6 @@ Future<_PowerHarness> _pumpPage(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        batteryRepositoryProvider.overrideWithValue(
-          charging ?? _ChargingRepository(),
-        ),
         powerBlocProvider.overrideWith((ref) => bloc),
         cpuActivityProvider.overrideWith(
           (ref) => CpuActivityCubit(cpu)..refresh(),

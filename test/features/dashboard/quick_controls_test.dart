@@ -20,7 +20,7 @@ void main() {
           QuickControl(
             icon: Icons.bolt,
             title: 'Rapid charge',
-            subtitle: 'Charge to full as fast as possible',
+            subtitle: 'Charge faster when plugged in',
             value: true,
             onChanged: (_) {},
           ),
@@ -36,7 +36,7 @@ void main() {
     );
 
     expect(find.text('Rapid charge'), findsOneWidget);
-    expect(find.text('Charge to full as fast as possible'), findsOneWidget);
+    expect(find.text('Charge faster when plugged in'), findsOneWidget);
     expect(find.text('Fn lock'), findsOneWidget);
     expect(find.text('F-keys act as F1–F12 directly'), findsOneWidget);
   });
