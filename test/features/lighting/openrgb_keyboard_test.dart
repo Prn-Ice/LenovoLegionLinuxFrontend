@@ -2,7 +2,6 @@ import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/features/lighting/models/rgb_lighting_device.dart';
-import 'package:legion_frontend/features/lighting/repository/rgb_lighting_repository.dart';
 import 'package:legion_frontend/features/lighting/services/openrgb_cli_service.dart';
 
 /// Records the args passed to [apply] and returns canned [listDevices].
@@ -53,25 +52,23 @@ void main() {
     });
   });
 
-  group('RgbLightingRepository', () {
+  group('OpenRgbCliService', () {
     test('loadKeyboard returns null when there are no devices', () async {
-      final repo = RgbLightingRepository(service: _FakeService([]));
+      final repo = _FakeService([]);
       expect(await repo.loadKeyboard(), isNull);
     });
 
     test('loadKeyboard picks the Keyboard-type device', () async {
-      final repo = RgbLightingRepository(
-        service: _FakeService([
-          const RgbLightingDevice(index: 0, name: 'RAM', type: 'DRAM'),
-          _kbd,
-        ]),
-      );
+      final repo = _FakeService([
+        const RgbLightingDevice(index: 0, name: 'RAM', type: 'DRAM'),
+        _kbd,
+      ]);
       expect((await repo.loadKeyboard())?.name, 'Legion KB');
     });
 
     test('applyMode sends device, mode, color and brightness', () async {
       final service = _FakeService([_kbd]);
-      await RgbLightingRepository(service: service).applyMode(
+      await service.applyMode(
         _kbd,
         'Static',
         color: const Color(0xFFFF0000),
@@ -89,16 +86,17 @@ void main() {
 
     test('applyDirect paints each LED via Direct mode', () async {
       final service = _FakeService([_kbd]);
-      await RgbLightingRepository(
-        service: service,
-      ).applyDirect(_kbd, const [Color(0xFFFF0000), Color(0xFF00FF00)]);
+      await service.applyDirect(_kbd, const [
+        Color(0xFFFF0000),
+        Color(0xFF00FF00),
+      ]);
       expect(service.lastApply!['mode'], 'Direct');
       expect(service.lastApply!['colorsHex'], ['FF0000', '00FF00']);
     });
 
     test('setBrightness sends only brightness, no mode', () async {
       final service = _FakeService([_kbd]);
-      await RgbLightingRepository(service: service).setBrightness(_kbd, 50);
+      await service.setBrightness(_kbd, 50);
       expect(service.lastApply!['brightness'], 50);
       expect(service.lastApply!['mode'], isNull);
     });

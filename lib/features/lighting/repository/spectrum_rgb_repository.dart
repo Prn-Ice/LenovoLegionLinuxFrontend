@@ -53,8 +53,7 @@ class SpectrumRgbRepository {
 
   final SpectrumHidService _service;
   int _brightness = 100;
-  List<String>? _lastLedNames;
-  List<Color>? _lastColors;
+  ({List<String> ledNames, List<Color> colors})? _lastFrame;
 
   SpectrumKeyboardProfile? get keyboardProfile => _service.keyboardProfile;
 
@@ -65,18 +64,14 @@ class SpectrumRgbRepository {
   /// Paints the keyboard from per-LED [colors] aligned to [ledNames]. Returns
   /// false if nothing mapped or the write failed.
   bool paint(List<String> ledNames, List<Color> colors) {
-    if (keyboardProfile == null) return false;
-    _lastLedNames = List.of(ledNames);
-    _lastColors = List.of(colors);
-    return _sendLastFrame();
+    if (!_sendFrame(ledNames, colors)) return false;
+    _lastFrame = (ledNames: List.of(ledNames), colors: List.of(colors));
+    return true;
   }
 
-  bool _sendLastFrame() {
+  bool _sendFrame(List<String> ledNames, List<Color> colors) {
     final profile = keyboardProfile;
     if (profile == null) return false;
-    final ledNames = _lastLedNames;
-    final colors = _lastColors;
-    if (ledNames == null || colors == null) return true;
     final leds = spectrumLedsFor(
       ledNames,
       colors,
@@ -87,18 +82,26 @@ class SpectrumRgbRepository {
     return _service.sendDirectFrame(leds);
   }
 
+  int? readBrightnessLevel() => _service.readBrightnessLevel();
+
+  bool setBrightnessLevel(int level) => _service.setBrightness(level);
+
+  /// Changes the hardware level while preserving the last painting and mode.
+  bool setHardwareBrightness(int percent) {
+    final profile = keyboardProfile;
+    return profile != null &&
+        _service.setBrightness(profile.calibration.brightnessLevel(percent));
+  }
+
   /// Sets brightness as a 0–100 percentage.
   bool setBrightness(int percent) {
-    final profile = keyboardProfile;
-    if (profile == null) return false;
     final brightness = percent.clamp(0, 100);
-    if (!_service.setBrightness(
-      profile.calibration.brightnessLevel(brightness),
-    )) {
+    if (!setHardwareBrightness(brightness)) {
       return false;
     }
     _brightness = brightness;
-    return _sendLastFrame();
+    final frame = _lastFrame;
+    return frame == null || _sendFrame(frame.ledNames, frame.colors);
   }
 
   void dispose() => _service.close();

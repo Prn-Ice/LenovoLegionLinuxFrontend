@@ -7,6 +7,9 @@
   patchelf,
   autoPatchelfHook,
   gtk3,
+  wayland,
+  wayland-scanner,
+  wayland-protocols,
   glib,
   libthai,
   fribidi,
@@ -46,12 +49,15 @@ in
   nativeBuildInputs = [
     cmake
     ninja
+    wayland-scanner
+    wayland-protocols
     patchelf
     autoPatchelfHook
     jq
   ];
   buildInputs = [
     gtk3
+    wayland
     glib
     libthai
     fribidi

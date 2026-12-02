@@ -15,6 +15,8 @@ import 'package:hive_ce/hive.dart';
 import '../repository/rgb_lighting_store.dart';
 import '../repository/spectrum_rgb_repository.dart';
 import '../services/openrgb_cli_service.dart';
+import '../services/desktop_idle_monitor.dart';
+import '../repository/keyboard_idle_store.dart';
 import '../services/spectrum_effect_engine.dart';
 import '../services/spectrum_hid_service.dart';
 
@@ -37,11 +39,6 @@ final lightingBlocProvider =
 /// The OpenRGB CLI wrapper used for per-key RGB.
 final openRgbServiceProvider = Provider<OpenRgbCliService>(
   (ref) => const OpenRgbCliService(),
-);
-
-/// High-level keyboard RGB control (over [openRgbServiceProvider]).
-final rgbLightingRepositoryProvider = Provider<RgbLightingRepository>(
-  (ref) => RgbLightingRepository(service: ref.watch(openRgbServiceProvider)),
 );
 
 /// Native real-time per-key RGB (direct hidraw, no OpenRGB).
@@ -69,16 +66,24 @@ final rgbLightingStoreProvider = Provider<RgbLightingStore>(
   (ref) => RgbLightingStore(Hive.box<dynamic>('rgb_lighting')),
 );
 
+final keyboardIdleStoreProvider = Provider<KeyboardIdleStore?>((ref) => null);
+final desktopIdleMonitorProvider = Provider<DesktopIdleMonitor>(
+  (ref) => DesktopIdleMonitor(),
+);
+
 /// Per-key RGB bloc; auto-loads the keyboard on creation.
 final rgbLightingBlocProvider = BlocProvider<RgbLightingBloc, RgbLightingState>(
   (ref) {
-    final repository = ref.watch(rgbLightingRepositoryProvider);
-    final native = ref.watch(spectrumRgbRepositoryProvider);
+    final repository = RgbLightingRepository(
+      openRgb: ref.watch(openRgbServiceProvider),
+      spectrum: ref.watch(spectrumRgbRepositoryProvider),
+    );
     final store = ref.watch(rgbLightingStoreProvider);
     return RgbLightingBloc(
       repository: repository,
-      nativeRepository: native,
       store: store,
+      idleMonitor: ref.watch(desktopIdleMonitorProvider),
+      idleStore: ref.watch(keyboardIdleStoreProvider),
       effectEngine: ref.watch(spectrumEffectEngineProvider),
     )..add(const RgbLightingStarted());
   },

@@ -12,7 +12,8 @@ import '../bloc/rgb_lighting_event.dart';
 import '../models/keyboard_layout.dart';
 import '../models/rgb_lighting_device.dart';
 import '../providers/lighting_provider.dart';
-import '../repository/rgb_lighting_repository.dart';
+import '../services/openrgb_cli_service.dart';
+import '../repository/keyboard_idle_store.dart';
 import '../services/spectrum_effects.dart';
 import 'keyboard_preview.dart';
 
@@ -210,6 +211,48 @@ class _LightingPageState extends ConsumerState<LightingPage> {
               nativeAvailabilityError: rgb.nativeAvailabilityError,
             ),
           const SizedBox(height: 16),
+          _ControlCard(
+            title: 'Idle lighting',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Turn off when idle'),
+                  subtitle: Text(
+                    rgb.idleUnavailableReason ??
+                        'Typing or moving the pointer restores your lighting.',
+                  ),
+                  value: rgb.idleEnabled,
+                  onChanged:
+                      rgb.idleUnavailableReason == null || rgb.idleEnabled
+                      ? (enabled) => rgbBloc.add(
+                          RgbIdleSettingChanged(enabled, rgb.idleTimeout),
+                        )
+                      : null,
+                ),
+                if (rgb.idleEnabled)
+                  DropdownButton<KeyboardIdleTimeout>(
+                    value: rgb.idleTimeout,
+                    items: [
+                      for (final timeout in KeyboardIdleTimeout.values)
+                        DropdownMenuItem(
+                          value: timeout,
+                          child: Text(timeout.label),
+                        ),
+                    ],
+                    onChanged: rgb.idleUnavailableReason != null
+                        ? null
+                        : (timeout) {
+                            if (timeout != null) {
+                              rgbBloc.add(RgbIdleSettingChanged(true, timeout));
+                            }
+                          },
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
           BacklightSection(state: lighting, bloc: lightingBloc),
         ],
       ),
@@ -283,9 +326,8 @@ class _SoftwareEffectCard extends StatelessWidget {
         title: 'Effect',
         child: Text(
           'Pick a region or the whole keyboard to animate a section.',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: scheme.onSurface.withValues(alpha: 0.6),
-          ),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: scheme.onSurface.withValues(alpha: 0.6)),
         ),
       );
     }
@@ -702,9 +744,8 @@ class _SvPainter extends CustomPainter {
     canvas.drawRect(
       rect,
       Paint()
-        ..shader = LinearGradient(
-          colors: [const Color(0xFFFFFFFF), hueColor],
-        ).createShader(rect),
+        ..shader = LinearGradient(colors: [const Color(0xFFFFFFFF), hueColor])
+            .createShader(rect),
     );
     canvas.drawRect(
       rect,

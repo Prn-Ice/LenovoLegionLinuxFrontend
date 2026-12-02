@@ -162,6 +162,8 @@ flutter build linux --release
 
 Use `flutter pub upgrade --major-versions` to try major upgrades. Review changes
 to equality, storage formats, and provider cleanup before accepting an upgrade.
+RGB Lighting uses `sequential()` from `bloc_concurrency` so manual edits, profile changes, and idle restoration share one hardware write queue.
+
 The full test suite includes `test/core/riverbloc_contract_test.dart`, which
 exercises production provider initialization, repository replacement, state
 delivery, and disposal.

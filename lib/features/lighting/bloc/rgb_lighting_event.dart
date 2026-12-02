@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:ui' show Color;
 
 import 'package:equatable/equatable.dart';
 
 import '../../../core/models/app_failure.dart';
 import '../services/spectrum_effects.dart';
+import '../repository/keyboard_idle_store.dart';
 
 sealed class RgbLightingEvent extends Equatable {
   const RgbLightingEvent();
@@ -28,6 +30,23 @@ final class RgbAnimationFailed extends RgbLightingEvent {
   List<Object?> get props => [error];
 }
 
+final class RgbIdleSettingChanged extends RgbLightingEvent {
+  const RgbIdleSettingChanged(this.enabled, this.timeout);
+  final bool enabled;
+  final KeyboardIdleTimeout timeout;
+  @override
+  List<Object?> get props => [enabled, timeout];
+}
+
+final class RgbDesktopIdleChanged extends RgbLightingEvent {
+  const RgbDesktopIdleChanged();
+}
+
+final class RgbLightingQuitting extends RgbLightingEvent {
+  const RgbLightingQuitting(this.done);
+  final Completer<void> done;
+}
+
 /// Load the keyboard device and initialize the buffer.
 final class RgbLightingStarted extends RgbLightingEvent {
   const RgbLightingStarted();
@@ -48,7 +67,7 @@ final class RgbModeSelected extends RgbLightingEvent {
   List<Object?> get props => [mode];
 }
 
-/// Change the paint/effect color (does not apply on its own).
+/// Select the brush color or recolor the keyboard in Static mode.
 final class RgbColorSelected extends RgbLightingEvent {
   const RgbColorSelected(this.color);
 

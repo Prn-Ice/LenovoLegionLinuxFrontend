@@ -13,6 +13,7 @@ class _FakeService extends SpectrumHidService {
   List<SpectrumLed>? lastFrame;
   int? lastBrightness;
   int frameCount = 0;
+  bool acceptFrame = true;
 
   @override
   String? findHidrawPath() => path;
@@ -20,6 +21,7 @@ class _FakeService extends SpectrumHidService {
   @override
   bool sendDirectFrame(List<SpectrumLed> leds) {
     frameCount++;
+    if (!acceptFrame) return false;
     lastFrame = leds;
     return true;
   }
@@ -173,9 +175,8 @@ void main() {
 
     test('paint converts colors and sends a frame', () {
       final fake = _FakeService();
-      final ok = SpectrumRgbRepository(
-        service: fake,
-      ).paint(const ['Key: Escape'], const [Color(0xFF00FF00)]);
+      final ok = SpectrumRgbRepository(service: fake)
+          .paint(const ['Key: Escape'], const [Color(0xFF00FF00)]);
       expect(ok, isTrue);
       expect(fake.lastFrame!.single.number, 0x01);
       expect(
@@ -188,6 +189,19 @@ void main() {
       final fake = _FakeService();
       SpectrumRgbRepository(service: fake).setBrightness(100);
       expect(fake.lastBrightness, 9);
+    });
+
+    test('changing brightness reuses the last accepted painting after a failed edit', () {
+      final fake = _FakeService();
+      final repo = SpectrumRgbRepository(service: fake);
+      const keys = ['Key: Escape'];
+      expect(repo.paint(keys, const [Color(0xffff0000)]), isTrue);
+      fake.acceptFrame = false;
+      expect(repo.paint(keys, const [Color(0xff0000ff)]), isFalse);
+      fake.acceptFrame = true;
+      expect(repo.setBrightness(33), isTrue);
+      expect(fake.lastFrame!.single.r, greaterThan(0));
+      expect(fake.lastFrame!.single.b, 0);
     });
 
     test(

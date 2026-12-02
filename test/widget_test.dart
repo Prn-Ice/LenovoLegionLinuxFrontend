@@ -33,7 +33,7 @@ import 'package:legion_frontend/features/display/providers/display_provider.dart
 import 'package:legion_frontend/features/display/repository/display_repository.dart';
 import 'package:legion_frontend/features/automation/models/automation_config.dart';
 import 'package:legion_frontend/features/lighting/providers/lighting_provider.dart';
-import 'package:legion_frontend/features/lighting/repository/rgb_lighting_repository.dart';
+import 'package:legion_frontend/features/lighting/services/openrgb_cli_service.dart';
 import 'package:legion_frontend/features/lighting/repository/rgb_lighting_store.dart';
 import 'package:legion_frontend/features/lighting/repository/spectrum_rgb_repository.dart';
 import 'package:legion_frontend/features/lighting/models/rgb_lighting_device.dart';
@@ -204,7 +204,7 @@ class _FakeAutomationRepository implements AutomationRepository {
   Future<AutomationConfig> loadConfig() async => AutomationConfig.defaults();
 }
 
-class _NoRgb extends RgbLightingRepository {
+class _NoRgb extends OpenRgbCliService {
   @override
   Future<RgbLightingDevice?> loadKeyboard() async => null;
 }
@@ -223,7 +223,7 @@ final _automationRepository = _FakeAutomationRepository();
 
 Widget _testApp() => ProviderScope(
   overrides: [
-    rgbLightingRepositoryProvider.overrideWithValue(_NoRgb()),
+    openRgbServiceProvider.overrideWithValue(_NoRgb()),
     spectrumRgbRepositoryProvider.overrideWithValue(_NoNative()),
     rgbLightingStoreProvider.overrideWithValue(RgbLightingStore(null)),
     legionCliServiceProvider.overrideWith(

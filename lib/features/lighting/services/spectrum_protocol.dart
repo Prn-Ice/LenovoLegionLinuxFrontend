@@ -58,6 +58,7 @@ const int _reportId = 0x07;
 const int _directMode = 0xA1; // push a direct frame
 const int _setDirectMode = 0xD0; // enable/disable direct mode
 const int _setProfile = 0xCB;
+const int _getBrightness = 0xCD;
 const int _setBrightness = 0xCE;
 const int _getActiveProfile = 0xCA;
 
@@ -134,6 +135,9 @@ Uint8List spectrumDirectProfilePacket({
 /// Sets keyboard brightness (0–255; the device exposes 0–9 in practice).
 Uint8List spectrumBrightnessPacket(int brightness) =>
     _packet([_reportId, _setBrightness, 0xC0, 0x03, brightness & 0xFF]);
+
+Uint8List spectrumGetBrightnessPacket() =>
+    _packet([_reportId, _getBrightness, 0xC0, 0x03]);
 
 /// Reads the active profile id — send via HIDIOCGFEATURE; profile is byte 4 of
 /// the response.

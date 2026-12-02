@@ -9,7 +9,7 @@ RUN --mount=type=cache,id=legion-jammy-archives,target=/var/cache/apt,sharing=lo
     && mkdir -p /var/cache/apt/lists/partial \
     && apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl git xz-utils unzip zip clang cmake ninja-build \
-    pkg-config libgtk-3-dev libstdc++-12-dev libglib2.0-dev \
+    pkg-config libgtk-3-dev wayland-protocols libwayland-dev libstdc++-12-dev libglib2.0-dev \
     openjdk-17-jdk-headless squashfs-tools \
     desktop-file-utils appstream jq binutils dpkg-dev g++-12 \
     autoconf automake libtool gettext autopoint bison flex gtk-doc-tools \

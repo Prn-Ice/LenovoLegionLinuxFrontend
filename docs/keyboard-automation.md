@@ -18,6 +18,22 @@ successful applications. Use **Apply current profile** to retry after fixing a
 problem in Lighting. A manual lighting edit remains in place until the next
 assigned mode change or explicit profile application.
 
+## Idle lighting
+
+In **Lighting**, turn on **Turn off when idle** and choose a timeout from 30 seconds
+to 10 minutes. The setting starts off. Keep Legion running or close it to the
+tray. Typing or moving the pointer restores the lighting. Turning off the
+setting or choosing **Quit** also restores it. For OpenRGB, apply a color or profile in Legion first so it has a painting to restore.
+
+Legion uses Wayland desktop idle notifications on KDE Plasma and other
+compositors that expose `ext_idle_notifier_v1`. On version 1, applications
+that keep the desktop awake can delay the timeout. Lighting shows when the
+desktop or keyboard lacks support. Native Spectrum lowers the hardware
+brightness. OpenRGB keyboards need Direct mode so Legion can send a black
+frame. Your saved lighting and named profiles keep their colors. If a power
+mode selects a new profile while the keyboard is dark, that profile appears
+when activity resumes.
+
 ## Previous automation settings
 
 We removed the old fan-preset, conservation, rapid-charging, and shell-command

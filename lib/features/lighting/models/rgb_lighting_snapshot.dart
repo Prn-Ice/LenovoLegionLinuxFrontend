@@ -18,6 +18,7 @@ class RgbLightingSnapshot {
   const RgbLightingSnapshot({
     required this.keyColors,
     required this.selectedColor,
+    this.modeColor,
     required this.brightness,
     required this.activeMode,
     required this.effects,
@@ -25,6 +26,7 @@ class RgbLightingSnapshot {
 
   final List<Color> keyColors;
   final Color selectedColor;
+  final Color? modeColor;
   final int brightness;
   final String? activeMode;
   final List<SpectrumRegionEffect> effects;
@@ -32,6 +34,7 @@ class RgbLightingSnapshot {
   Map<String, dynamic> toMap() => {
     'keyColors': [for (final c in keyColors) _encodeColor(c)],
     'selectedColor': _encodeColor(selectedColor),
+    if (modeColor case final color?) 'modeColor': _encodeColor(color),
     'brightness': brightness,
     'activeMode': activeMode,
     'effects': [
@@ -53,6 +56,10 @@ class RgbLightingSnapshot {
     return RgbLightingSnapshot(
       keyColors: [for (final v in rawColors) _decodeColor(v as int)],
       selectedColor: _decodeColor((map['selectedColor'] as int?) ?? 0xFFD6409F),
+      modeColor: switch (map['modeColor']) {
+        final int color => _decodeColor(color),
+        _ => null,
+      },
       brightness: (map['brightness'] as int?) ?? 100,
       activeMode: map['activeMode'] as String?,
       effects: [
