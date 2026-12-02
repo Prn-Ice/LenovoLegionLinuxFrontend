@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/core/models/cpu_policy_snapshot.dart';
 import 'package:legion_frontend/core/services/cpu_activity_service.dart';
+import 'package:legion_frontend/core/widgets/metric_gauge.dart';
 import 'package:legion_frontend/features/power/bloc/cpu_activity_cubit.dart';
 import 'package:legion_frontend/features/power/bloc/power_bloc.dart';
 import 'package:legion_frontend/features/power/bloc/power_event.dart';
@@ -41,6 +42,11 @@ void main() {
 
     expect(find.text('Power'), findsNothing);
     expect(find.text('CPU activity'), findsOneWidget);
+    final gauge = find.byType(MetricGauge);
+    expect(
+      tester.getSize(gauge),
+      Size.square(tester.widget<MetricGauge>(gauge).size),
+    );
     expect(find.text('Rapid charging'), findsNothing);
     expect(find.text('75%'), findsOneWidget);
     expect(find.text('yakuake used 70.0% of total CPU · cc1'), findsOneWidget);
