@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:yaru/yaru.dart';
 
 import '../../../core/services/cpu_activity_service.dart';
+import '../../../core/widgets/metric_gauge.dart';
 import '../../../core/widgets/metric_text.dart';
 import '../../../core/widgets/surface_card.dart';
 
@@ -17,7 +17,6 @@ class CpuActivityCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final sample = activity.value;
     final busy = sample?.busyPercent;
-    final accent = busy != null && busy >= 90 ? scheme.error : scheme.primary;
     final border = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(13),
     );
@@ -30,38 +29,16 @@ class CpuActivityCard extends StatelessWidget {
         tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-        leading: ExcludeSemantics(
-          child: SizedBox.square(
-            dimension: 38,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                SizedBox.expand(
-                  child: CircularProgressIndicator(
-                    value: (busy ?? 0) / 100,
-                    color: accent,
-                    backgroundColor: scheme.outlineVariant,
-                    strokeWidth: 3,
-                    strokeCap: StrokeCap.round,
-                  ),
-                ),
-                Icon(YaruIcons.chip, size: 19, color: scheme.onSurface),
-              ],
-            ),
-          ),
+        leading: MetricGauge(
+          value: busy,
+          min: 0,
+          max: 100,
+          unit: busy == null ? '' : '%',
+          accent: scheme.primary,
+          criticalThreshold: 90,
+          size: 54,
         ),
-        title: Wrap(
-          spacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text('CPU activity', style: theme.textTheme.titleMedium),
-            if (busy != null)
-              Text(
-                '${busy.round()}%',
-                style: monoStatValueStyle.copyWith(fontSize: 19, color: accent),
-              ),
-          ],
-        ),
+        title: Text('CPU activity', style: theme.textTheme.titleMedium),
         subtitle: Text(
           sample == null
               ? activity.hasError
