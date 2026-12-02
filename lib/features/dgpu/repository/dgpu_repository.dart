@@ -152,7 +152,7 @@ class DgpuRepository extends PrivilegedRepository {
           throw DgpuRepositoryException(
             tryLive
                 ? 'Close apps using NVIDIA graphics and disconnect displays driven by NVIDIA. '
-                      'Choose Try again now, or restart to finish switching.'
+                      'Then choose Try again now.'
                 : '${mode.label} was not applied. Close applications using NVIDIA '
                       'graphics and disconnect external displays, then try again. '
                       'If the desktop is using NVIDIA graphics, log out and switch '
@@ -162,10 +162,12 @@ class DgpuRepository extends PrivilegedRepository {
           );
         case LegionBridgeErrorCode.graphicsPending:
           throw DgpuRepositoryException(
-            'The setting for ${mode.label} was saved, but the switch did not '
-            'finish. Save your work and restart the laptop before trying another '
-            'mode. If the problem continues, restore Hybrid/Switchable graphics '
-            'in BIOS.',
+            tryLive
+                ? 'The live switch did not finish. Refresh to check the graphics mode and NVIDIA status.'
+                : 'The setting for ${mode.label} was saved, but the switch did not '
+                      'finish. Save your work and restart the laptop before trying another '
+                      'mode. If the problem continues, restore Hybrid/Switchable graphics '
+                      'in BIOS.',
             kind: AppFailureKind.graphicsPending,
             details: error.details,
           );

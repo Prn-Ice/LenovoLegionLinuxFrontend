@@ -65,11 +65,11 @@ action requests approval; closing the app ends the helper session.
 
 ### Integrated graphics only
 
-On supported laptops, open **GPU** and choose **Set up iGPU-only at
-startup**. Approve the admin prompt, then choose **Integrated graphics only**.
-With a live-switch capable driver, Legion asks the desktop to release NVIDIA.
-If the GPU stays in use, close the listed apps and try again, or restart to
-finish. Older drivers schedule the switch for restart. Setup requires a host
+Choose **Integrated graphics only** on the **GPU** page. With a compatible
+laptop, system-wide `lsof`, and a driver that supports live switching without
+startup setup, Legion asks the desktop to release NVIDIA. If it stays in use,
+close the listed apps and try again. To finish blocked switches at restart,
+choose **Set up iGPU-only at startup** and approve the admin prompt. Setup requires a host
 `legion_cli` with `graphics-mode boot-support`,
 system-wide `lsof`, and working NVIDIA runtime power management. The startup
 command uses the installed CLI, so moving or replacing the AppImage keeps boot

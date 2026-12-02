@@ -62,11 +62,11 @@ privileged backend.
 
 The app uses the bundled helper from its first launch. The first privileged
 action requests approval to start a temporary systemd unit; exiting the app ends
-that unit. With a compatible driver and boot support enabled, choose
-**Integrated graphics only** on the **GPU** page. A driver with live-switch
-support asks the desktop to release NVIDIA. If the GPU stays in use, close the
-listed apps and try again, or restart to finish. Older drivers schedule the
-switch for restart.
+that unit. With a driver that supports live switching without startup setup,
+choose **Integrated graphics only** on the **GPU** page. The Nix package
+supplies `lsof` to the helper, including when you launch with `nix run .`.
+If NVIDIA stays in use, close the listed apps and choose **Try again now**.
+With startup support enabled, you can also restart to finish a scheduled switch.
 
 For a desktop trial, launch from a regular desktop terminal. Change one
 reversible setting, such as Conservation mode, and approve the desktop password

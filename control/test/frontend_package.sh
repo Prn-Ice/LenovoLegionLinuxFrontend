@@ -30,6 +30,8 @@ session_new app approved "$bundle/libexec/legion-control-helper" false
 session_prepare app success
 session_send app connect
 session_send app authorize
+reject test -x /run/current-system/sw/bin/lsof
+session_send app switch-integrated-live
 session_send app enable
 printf 'enabled\n' | diff - <(session_value app battery-conservation)
 session_send app disable
