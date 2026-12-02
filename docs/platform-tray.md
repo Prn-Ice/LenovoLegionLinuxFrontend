@@ -5,7 +5,7 @@ in. The setting starts off. On a desktop with a tray, login starts the app with
 its window hidden. A manual launch opens the window, including when Legion is
 already running.
 
-The tray uses the desktop's computer icon and has two menu items. **Open**
+The tray shows the Legion icon and has two menu items. **Open**
 shows the window. **Quit** exits the app and ends its privileged control
 session. The desktop may put the icon in its overflow menu.
 

@@ -272,6 +272,19 @@ void main() {
       )).asObjectPath(),
       DBusObjectPath('/MenuBar'),
     );
+    final icon = (await item.getProperty(
+      'org.kde.StatusNotifierItem',
+      'IconName',
+    )).asString();
+    expect(
+      icon,
+      endsWith('/data/flutter_assets/assets/branding/legion_app.png'),
+    );
+    final tooltip = (await item.getProperty(
+      'org.kde.StatusNotifierItem',
+      'ToolTip',
+    )).asStruct();
+    expect(tooltip.first.asString(), icon);
     final menu = DBusRemoteObject(
       peer,
       name: client.uniqueName,
