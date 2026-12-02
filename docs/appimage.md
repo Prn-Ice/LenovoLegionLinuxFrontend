@@ -97,7 +97,7 @@ Neither VM reported Pango font errors. The user also confirmed the font fix on
 KDE Wayland with hybrid graphics. These checks do not establish real hardware
 control or desktop password-prompt behavior.
 
-Current official Flutter 3.50.0 packages pass automated acceptance for all three
+Flutter 3.50.0 packages passed automated acceptance for all three
 formats; see [the release record](releases.md#deployment-status-17-november-2026)
 for the exact commit, CI run, and artifact identities. The user also confirmed
 that the corrected AppImage works on their desktop, and previously confirmed
@@ -117,9 +117,9 @@ ordinary user in an Ubuntu container. It mounts no host devices or system bus.
 Source packaging requires a clean committed checkout.
 
 ```bash
-curl -fL https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.0-stable.tar.xz -o /tmp/flutter-3.50.0.tar.xz
+curl -fL https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.1-stable.tar.xz -o /tmp/flutter-3.50.1.tar.xz
 bash tool/packaging/fetch_appimage_runtime.sh build/appimage-inputs
-bash tool/packaging/build_appimage.sh /tmp/flutter-3.50.0.tar.xz build/appimage-inputs build/appimage-release
+bash tool/packaging/build_appimage.sh /tmp/flutter-3.50.1.tar.xz build/appimage-inputs build/appimage-release
 ```
 
 If a cached builder's exact source package returns HTTP 404, refresh the Ubuntu
