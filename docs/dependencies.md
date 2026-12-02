@@ -4,7 +4,7 @@ Use compatible stable packages and commit `pubspec.lock`.
 
 ## Flutter and build tools
 
-- Flutter stable **3.50.0** or newer; CI pins 3.50.0 with Dart 3.14.0
+- Flutter stable **3.50.1** or newer. CI uses 3.50.1 with Dart 3.14.0
 - A Linux desktop compiler, CMake 3.16 or newer, Ninja, and pkg-config
 - GTK development headers and Flutter's native development libraries
 - GLib/GIO development files for native services
@@ -22,6 +22,10 @@ the guest. The administrator-installed LenovoLegionLinux CLI is an external
 backend and may also use Python. Keep its environment-isolation checks intact.
 Historical audits name upstream Python classes and files as evidence, not as
 project runtime requirements. The language rule in `AGENTS.md` governs new code.
+
+Flutter 3.50.1 fixes a Linux rendering bug that shifted the dashboard into the
+lower-left corner of the window on NVIDIA. See the
+[upstream fix](https://github.com/flutter/flutter/pull/196083).
 
 Flutter 3.50 uses the standalone `material_ui` package. Yaru 12 supplies matching
 themes, so the app and tests use those imports together. Dart's supported
@@ -168,7 +172,7 @@ automated tests. Note which checks you did not run.
 ## Primary sources
 
 - [Flutter stable release manifest](https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json)
-- [Flutter SDK test pins](https://github.com/flutter/flutter/blob/3.50.0/packages/flutter_test/pubspec.yaml)
+- [Flutter SDK test pins](https://github.com/flutter/flutter/blob/3.50.1/packages/flutter_test/pubspec.yaml)
 - [Flutter SDK tool changes](https://github.com/flutter/flutter/compare/3.47.9...3.50.0)
 - [Equatable breaking changes](https://pub.dev/packages/equatable/changelog)
 - [Hive generator metadata](https://pub.dev/api/packages/hive_ce_generator)

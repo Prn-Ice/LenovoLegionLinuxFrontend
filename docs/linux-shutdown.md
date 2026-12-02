@@ -1,6 +1,6 @@
 # Linux shutdown qualification
 
-The deployment target remains official Flutter 3.50.0 with the small engine
+The November qualification used official Flutter 3.50.0 with the small engine
 retention fix from `a3c9262`. On 16 November 2026, the user rejected custom-engine
 adoption and chose to continue with the official SDK. The isolated patches and
 packages described below are not deployment inputs.
@@ -285,7 +285,7 @@ evidence and the proposed change before testing it. If a bounded check does not
 establish the fix, retain its result and defer again; do not expand into another
 custom-engine or speculative cleanup experiment.
 
-Keep official Flutter 3.50.0 and the approved engine retention for current
+The November decision kept official Flutter 3.50.0 and engine retention for
 deployment. The isolated engine remains rejected. Test a future supported fix
 with the standard launch commands and existing X11/Wayland close matrix,
 requiring exit status zero and no GLib/GObject critical errors. Authorization,

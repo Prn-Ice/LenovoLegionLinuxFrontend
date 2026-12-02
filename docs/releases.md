@@ -67,7 +67,7 @@ CI merge `e1c1d5392db90a78a46da43b9c45d9caf2672311`, whose second parent is
 PR #9 head `77a189e`. Documentation updates do not change that artifact identity.
 
 The [official Linux SDK release metadata](https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json)
-identifies Flutter 3.50.0 as stable, with archive SHA256
+identified Flutter 3.50.0 as stable for this candidate, with archive SHA256
 `6ea2d806fd57269ae783e6788e2a81fc26eaad782f1e0d0ff38623bb765ff9f5`.
 Both source companions record framework
 `ab2912035e160d9cad6306df307576da6128ebdb` and engine
