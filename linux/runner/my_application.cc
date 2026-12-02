@@ -1,10 +1,11 @@
 // GTK application shell for the Flutter UI.
 //
-// It creates the main window, registers the Flutter plugins and the two native
+// It creates the main window, registers the Flutter plugins and native
 // method channels, and owns the optional on-screen display (OSD) popup used for
 // short hardware notifications.
 #include "my_application.h"
 #include "control_channel.h"
+#include "idle_monitor.h"
 
 #include <flutter_linux/flutter_linux.h>
 #ifdef GDK_WINDOWING_WAYLAND
@@ -279,6 +280,7 @@ static void my_application_activate(GApplication *application) {
   gtk_window_set_title(window, "legion_frontend");
   osd_register(window, view);
   RegisterControlChannel(view);
+  RegisterIdleMonitor(view);
 #ifdef GDK_WINDOWING_WAYLAND
   if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(window)))) {
     // GTK creates a new Wayland surface when the hidden window opens. Map the

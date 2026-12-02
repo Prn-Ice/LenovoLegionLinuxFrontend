@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show Color;
 
 import 'package:riverbloc/riverbloc.dart';
@@ -10,6 +11,8 @@ import '../repository/rgb_lighting_repository.dart';
 import '../repository/rgb_lighting_store.dart';
 import '../repository/spectrum_rgb_repository.dart';
 import '../services/spectrum_effects.dart';
+import '../services/desktop_idle_monitor.dart';
+import '../repository/keyboard_idle_store.dart';
 import '../services/spectrum_effect_engine.dart';
 import 'rgb_lighting_event.dart';
 import 'rgb_lighting_state.dart';
@@ -21,13 +24,54 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
     SpectrumRgbRepository? nativeRepository,
     this._store,
     this._effectEngine,
+    this._idleMonitor,
+    this._idleStore,
   }) : _native = nativeRepository,
-       super(const RgbLightingState()) {
+       super(
+         RgbLightingState(
+           idleEnabled: _idleStore?.enabled ?? false,
+           idleTimeout: _idleStore?.timeout ?? KeyboardIdleTimeout.oneMinute,
+         ),
+       ) {
     // Startup, manual edits and mode-triggered profiles share one write queue.
     on<RgbLightingEvent>((event, emit) async {
-      if (_closing) return;
+      if (event is RgbLightingQuitting) {
+        try {
+          await _stopIdleWatch();
+          await _restoreFromIdle(emit);
+          _quitting = true;
+          event.done.complete();
+        } catch (error, trace) {
+          emit(state.copyWith(errorMessage: error));
+          event.done.completeError(error, trace);
+        }
+        return;
+      }
+      if (_closing || _quitting) return;
       try {
         switch (event) {
+          case RgbLightingQuitting():
+            return;
+          case RgbIdleSettingChanged():
+            await _stopIdleWatch();
+            await _restoreFromIdle(emit);
+            await _idleStore?.save(event.enabled, event.timeout);
+            emit(
+              state.copyWith(
+                idleEnabled: event.enabled,
+                idleTimeout: event.timeout,
+              ),
+            );
+            await _startIdleWatch();
+            return;
+          case RgbDesktopIdleChanged():
+            if (event.generation != _watchGeneration) return;
+            if (event.idle) {
+              await _turnOffForIdle(emit);
+            } else {
+              await _restoreFromIdle(emit);
+            }
+            return;
           case RgbErrorDismissed():
             if (identical(state.errorMessage, event.error)) {
               emit(state.copyWith(errorDismissed: true));
@@ -43,7 +87,16 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
               ),
             );
           case RgbLightingStarted() || RgbLightingRefreshRequested():
+            await _stopIdleWatch();
+            await _restoreFromIdle(emit);
             await _onStarted(event, emit);
+            if (_idleMonitor != null && !_closing) {
+              emit(
+                state.copyWith(
+                  idleMonitorAvailable: await _idleMonitor.available,
+                ),
+              );
+            }
           case RgbModeSelected():
             await _onModeSelected(event, emit);
           case RgbColorSelected():
@@ -77,7 +130,13 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
             state.available &&
             !state.isLoading &&
             state.errorMessage == null) {
-          await _store?.save(_snapshotOf(state));
+          final discovering =
+              event is RgbLightingStarted ||
+              event is RgbLightingRefreshRequested;
+          if (!discovering || state.lightingApplied) {
+            await _store?.save(_snapshotOf(state));
+          }
+          await _startIdleWatch();
         }
       } catch (error) {
         if (_closing) return;
@@ -90,7 +149,109 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
   final SpectrumRgbRepository? _native;
   final RgbLightingStore? _store;
   final SpectrumEffectEngine? _effectEngine;
+  final DesktopIdleMonitor? _idleMonitor;
+  final KeyboardIdleStore? _idleStore;
   bool _closing = false;
+  bool _quitting = false;
+  bool _watching = false;
+  int _watchGeneration = 0;
+  int? _previousHardwareLevel;
+  RgbLightingState? _beforeIdle;
+
+  Future<void> _startIdleWatch() async {
+    if (_watching ||
+        !state.idleEnabled ||
+        state.idleUnavailableReason != null ||
+        _closing) {
+      return;
+    }
+    final generation = ++_watchGeneration;
+    _watching = true;
+    try {
+      await _idleMonitor!.watch(Duration(seconds: state.idleTimeout.seconds), (
+        idle,
+      ) {
+        if (!_closing && !_quitting && generation == _watchGeneration) {
+          add(RgbDesktopIdleChanged(idle, generation));
+        }
+      });
+    } catch (_) {
+      await _stopIdleWatch();
+      rethrow;
+    }
+  }
+
+  Future<void> _stopIdleWatch() async {
+    if (!_watching) return;
+    ++_watchGeneration;
+    _watching = false;
+    await _idleMonitor!.stop();
+  }
+
+  Future<void> _turnOffForIdle(Emitter<RgbLightingState> emit) async {
+    if (state.idleOff || state.idleUnavailableReason != null) return;
+    if (state.nativeAvailable) {
+      _previousHardwareLevel = _native!.readBrightnessLevel();
+      if (_previousHardwareLevel == null) {
+        throw StateError(
+          'Could not read keyboard brightness. Check the keyboard connection in Lighting.',
+        );
+      }
+    }
+    _beforeIdle = state;
+    // Pause animated frames before sending the temporary hardware write.
+    emit(state.copyWith(idleOff: true));
+    final device = state.device!;
+    try {
+      if (state.nativeAvailable) {
+        if (!_native!.setBrightnessLevel(0)) {
+          throw StateError('The keyboard rejected the idle brightness.');
+        }
+      } else {
+        await _repository.applyDirect(
+          device,
+          List.filled(device.ledCount, _off),
+        );
+      }
+    } catch (_) {
+      await _restoreFromIdle(emit);
+      rethrow;
+    }
+  }
+
+  Future<void> _restoreFromIdle(Emitter<RgbLightingState> emit) async {
+    if (!state.idleOff) return;
+    final before = _beforeIdle!;
+    if (state.nativeAvailable &&
+        identical(before.keyColors, state.keyColors) &&
+        identical(before.effects, state.effects) &&
+        before.activeMode == state.activeMode) {
+      final restored = before.brightness == state.brightness
+          ? _native!.setBrightnessLevel(_previousHardwareLevel!)
+          : _native!.setBrightness(state.brightness);
+      if (!restored) {
+        throw StateError(
+          'Could not restore keyboard brightness. Check the keyboard connection and retry.',
+        );
+      }
+    } else {
+      await _writeSnapshot(
+        state.device!,
+        _snapshotOf(state),
+        nativeAvailable: state.nativeAvailable,
+        restore: true,
+      );
+    }
+    _previousHardwareLevel = null;
+    _beforeIdle = null;
+    emit(state.copyWith(idleOff: false, errorMessage: null));
+  }
+
+  Future<void> prepareToQuit() {
+    final done = Completer<void>();
+    add(RgbLightingQuitting(done));
+    return done.future;
+  }
 
   static const Color _off = Color(0xFF000000);
 
@@ -103,6 +264,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
       leds: next.device?.leds ?? const [],
       effects:
           !_closing &&
+              !next.idleOff &&
               next.available &&
               next.nativeAvailable &&
               !next.isLoading &&
@@ -158,6 +320,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
         emit(
           state.copyWith(
             available: false,
+            lightingApplied: false,
             device: null,
             isLoading: false,
             nativeAvailable: false,
@@ -189,6 +352,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
         state.copyWith(
           available: true,
           device: device,
+          lightingApplied: snapshot != null,
           activeMode: snapshot?.activeMode ?? device.activeMode,
           keyColors: keyColors,
           selectedColor: snapshot?.selectedColor,
@@ -269,7 +433,11 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
         color: state.selectedColor,
         brightness: state.brightness,
       ),
-      appliedState: state.copyWith(activeMode: mode, directColors: savedDirect),
+      appliedState: state.copyWith(
+        lightingApplied: true,
+        activeMode: mode,
+        directColors: savedDirect,
+      ),
     );
   }
 
@@ -294,6 +462,10 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
   ) async {
     final device = state.device;
     if (device == null) return;
+    if (state.idleOff) {
+      emit(state.copyWith(brightness: event.brightness));
+      return;
+    }
     if (state.nativeAvailable && _native != null) {
       _native.setBrightness(event.brightness);
       emit(state.copyWith(brightness: event.brightness));
@@ -443,6 +615,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
           isApplying: false,
           keyColors: snapshot.keyColors,
           directColors: snapshot.keyColors,
+          lightingApplied: true,
           selectedColor: snapshot.selectedColor,
           brightness: snapshot.brightness,
           activeMode: snapshot.activeMode ?? 'Direct',
@@ -468,6 +641,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
     RgbLightingDevice device,
     RgbLightingSnapshot snapshot, {
     required bool nativeAvailable,
+    bool restore = false,
   }) async {
     if (snapshot.keyColors.length != device.ledCount) {
       throw StateError(
@@ -487,6 +661,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
         'This profile needs the native Spectrum animation backend.',
       );
     }
+    if (state.idleOff && !restore) return;
     if (nativeAvailable &&
         _native != null &&
         (mode == 'Direct' || mode == 'Static')) {
@@ -503,6 +678,11 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
         brightness: snapshot.brightness,
       );
     } else {
+      if (restore &&
+          nativeAvailable &&
+          !_native!.setHardwareBrightness(snapshot.brightness)) {
+        throw StateError('The keyboard rejected its saved brightness.');
+      }
       await _repository.applyMode(
         device,
         mode,
@@ -547,9 +727,12 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
     String activeMode = 'Direct',
   }) async {
     if (state.nativeAvailable && _native != null) {
-      _native.paint(device.leds, colors);
+      if (!state.idleOff && !_native.paint(device.leds, colors)) {
+        throw StateError('The keyboard did not accept its colors.');
+      }
       emit(
         state.copyWith(
+          lightingApplied: true,
           keyColors: colors,
           activeMode: activeMode,
           selectedColor: selectedColor,
@@ -562,6 +745,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
       () =>
           _repository.applyDirect(device, colors, brightness: state.brightness),
       appliedState: state.copyWith(
+        lightingApplied: true,
         keyColors: colors,
         activeMode: activeMode,
         selectedColor: selectedColor,
@@ -577,8 +761,16 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
     List<Color> filled,
   ) async {
     if (state.nativeAvailable && _native != null) {
-      _native.paint(device.leds, filled);
-      emit(state.copyWith(keyColors: filled, activeMode: 'Static'));
+      if (!state.idleOff && !_native.paint(device.leds, filled)) {
+        throw StateError('The keyboard did not accept its colors.');
+      }
+      emit(
+        state.copyWith(
+          lightingApplied: true,
+          keyColors: filled,
+          activeMode: 'Static',
+        ),
+      );
       return;
     }
     await _applyOpenRgb(
@@ -589,7 +781,11 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
         color: state.selectedColor,
         brightness: state.brightness,
       ),
-      appliedState: state.copyWith(keyColors: filled, activeMode: 'Static'),
+      appliedState: state.copyWith(
+        lightingApplied: true,
+        keyColors: filled,
+        activeMode: 'Static',
+      ),
     );
   }
 
@@ -601,7 +797,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
   }) async {
     emit(state.copyWith(isApplying: true, errorMessage: null));
     try {
-      await action();
+      if (!state.idleOff) await action();
       if (_closing) return;
       emit(appliedState.copyWith(isApplying: false, errorMessage: null));
     } catch (error) {
@@ -611,7 +807,8 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
   }
 
   @override
-  Future<void> close() {
+  Future<void> close() async {
+    if (!_quitting && (_watching || state.idleOff)) await prepareToQuit();
     _closing = true;
     _effectEngine?.configure(base: const [], leds: const [], effects: const []);
     return super.close();

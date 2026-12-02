@@ -87,14 +87,21 @@ class SpectrumRgbRepository {
     return _service.sendDirectFrame(leds);
   }
 
+  int? readBrightnessLevel() => _service.readBrightnessLevel();
+
+  bool setBrightnessLevel(int level) => _service.setBrightness(level);
+
+  /// Changes the hardware level while preserving the last painting and mode.
+  bool setHardwareBrightness(int percent) {
+    final profile = keyboardProfile;
+    return profile != null &&
+        _service.setBrightness(profile.calibration.brightnessLevel(percent));
+  }
+
   /// Sets brightness as a 0–100 percentage.
   bool setBrightness(int percent) {
-    final profile = keyboardProfile;
-    if (profile == null) return false;
     final brightness = percent.clamp(0, 100);
-    if (!_service.setBrightness(
-      profile.calibration.brightnessLevel(brightness),
-    )) {
+    if (!setHardwareBrightness(brightness)) {
       return false;
     }
     _brightness = brightness;

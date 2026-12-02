@@ -232,6 +232,20 @@ class SpectrumHidService {
     return _setFeature(spectrumDirectFramePacket(leds));
   }
 
+  int? readBrightnessLevel() {
+    if (!open()) return null;
+    final request = spectrumGetBrightnessPacket();
+    if (!_setFeature(request)) return null;
+    final response = _getFeature(request);
+    if (response == null ||
+        response[0] != request[0] ||
+        response[1] != request[1] ||
+        response[4] > keyboardProfile!.calibration.maxBrightnessLevel) {
+      return null;
+    }
+    return response[4];
+  }
+
   /// Sets keyboard brightness (device range 0–9).
   bool setBrightness(int brightness) {
     if (!open()) return false;

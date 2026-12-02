@@ -15,6 +15,8 @@ import 'package:hive_ce/hive.dart';
 import '../repository/rgb_lighting_store.dart';
 import '../repository/spectrum_rgb_repository.dart';
 import '../services/openrgb_cli_service.dart';
+import '../services/desktop_idle_monitor.dart';
+import '../repository/keyboard_idle_store.dart';
 import '../services/spectrum_effect_engine.dart';
 import '../services/spectrum_hid_service.dart';
 
@@ -69,6 +71,11 @@ final rgbLightingStoreProvider = Provider<RgbLightingStore>(
   (ref) => RgbLightingStore(Hive.box<dynamic>('rgb_lighting')),
 );
 
+final keyboardIdleStoreProvider = Provider<KeyboardIdleStore?>((ref) => null);
+final desktopIdleMonitorProvider = Provider<DesktopIdleMonitor>(
+  (ref) => DesktopIdleMonitor(),
+);
+
 /// Per-key RGB bloc; auto-loads the keyboard on creation.
 final rgbLightingBlocProvider = BlocProvider<RgbLightingBloc, RgbLightingState>(
   (ref) {
@@ -79,6 +86,8 @@ final rgbLightingBlocProvider = BlocProvider<RgbLightingBloc, RgbLightingState>(
       repository: repository,
       nativeRepository: native,
       store: store,
+      idleMonitor: ref.watch(desktopIdleMonitorProvider),
+      idleStore: ref.watch(keyboardIdleStoreProvider),
       effectEngine: ref.watch(spectrumEffectEngineProvider),
     )..add(const RgbLightingStarted());
   },

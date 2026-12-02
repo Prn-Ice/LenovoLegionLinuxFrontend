@@ -167,6 +167,9 @@
           openssh
           nix.out
           gtk3
+          wayland
+          wayland-scanner
+          wayland-protocols
           glib
           libthai
           fribidi

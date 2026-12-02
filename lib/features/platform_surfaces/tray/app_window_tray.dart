@@ -14,8 +14,10 @@ class AppWindowTray with WindowListener {
     required this._presentWindow,
     required this._hideWindow,
     required this._closeWindow,
+    this._beforeQuit,
   });
 
+  final Future<void> Function()? _beforeQuit;
   final PlatformTray _tray;
   final Future<void> Function() _showWindow;
   final Future<void> Function() _presentWindow;
@@ -98,10 +100,12 @@ class AppWindowTray with WindowListener {
     if (_quitting) return;
     _quitting = true;
     try {
+      await _beforeQuit?.call();
       await _dispose();
       await _closeWindow();
     } catch (error) {
       _quitting = false;
+      await _restoreWindow(force: true);
       debugPrint('Could not close the app window: $error');
     }
   }

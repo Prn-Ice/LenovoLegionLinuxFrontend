@@ -9,6 +9,8 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app/app.dart';
 import 'app/view/package_power_prompt.dart';
+import 'features/lighting/providers/lighting_provider.dart';
+import 'features/lighting/repository/keyboard_idle_store.dart';
 import 'features/navigation/view/navigation_shell.dart';
 import 'features/analytics/models/sensor_record.dart';
 import 'features/dashboard/providers/dashboard_readings_provider.dart';
@@ -31,31 +33,42 @@ Future<void> main(List<String> args) async {
   await Hive.openBox<SensorRecord>('sensor_records');
   await Hive.openBox<dynamic>('rgb_lighting');
   final preferences = await Hive.openBox<dynamic>('preferences');
+  final container = ProviderContainer(
+    overrides: [
+      keyboardIdleStoreProvider.overrideWithValue(
+        KeyboardIdleStore(preferences),
+      ),
+      loginStartStoreProvider.overrideWithValue(
+        LoginStartStore(Platform.environment),
+      ),
+      appearanceStoreProvider.overrideWithValue(AppearanceStore(preferences)),
+      dashboardReadingsStoreProvider.overrideWithValue(
+        DashboardReadingsStore(preferences),
+      ),
+      packagePowerPreferencesProvider.overrideWithValue(
+        PackagePowerPreferences(preferences),
+      ),
+    ],
+  );
   final trayTransport = DBusTrayTransport();
   final tray = AppWindowTray(
     tray: PlatformTray(trayTransport),
     showWindow: window.show,
     presentWindow: windowManager.focus,
     hideWindow: window.hide,
+    beforeQuit: () async {
+      if (container.read(rgbLightingBlocProvider.exists)) {
+        await container.read(rgbLightingBlocProvider.bloc).prepareToQuit();
+      }
+    },
     closeWindow: windowManager.destroy,
   );
   await windowManager.ensureInitialized();
   windowManager.addListener(tray);
   await windowManager.setPreventClose(true);
   runApp(
-    ProviderScope(
-      overrides: [
-        loginStartStoreProvider.overrideWithValue(
-          LoginStartStore(Platform.environment),
-        ),
-        appearanceStoreProvider.overrideWithValue(AppearanceStore(preferences)),
-        dashboardReadingsStoreProvider.overrideWithValue(
-          DashboardReadingsStore(preferences),
-        ),
-        packagePowerPreferencesProvider.overrideWithValue(
-          PackagePowerPreferences(preferences),
-        ),
-      ],
+    UncontrolledProviderScope(
+      container: container,
       child: LegionFrontendApp(
         home: NavigationShell(
           onReady: (context, ref) async {

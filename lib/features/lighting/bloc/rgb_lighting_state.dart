@@ -3,6 +3,7 @@ import 'dart:ui' show Color;
 import 'package:equatable/equatable.dart';
 
 import '../../../core/models/app_failure.dart';
+import '../repository/keyboard_idle_store.dart';
 import '../models/keyboard_layout.dart';
 import '../models/rgb_lighting_device.dart';
 import '../services/spectrum_effects.dart';
@@ -12,6 +13,11 @@ import '../services/spectrum_effects.dart';
 class RgbLightingState extends Equatable {
   const RgbLightingState({
     this.available = false,
+    this.idleMonitorAvailable = false,
+    this.idleEnabled = false,
+    this.idleTimeout = KeyboardIdleTimeout.oneMinute,
+    this.lightingApplied = false,
+    this.idleOff = false,
     this.device,
     this.activeMode,
     this.brightness = 100,
@@ -33,6 +39,27 @@ class RgbLightingState extends Equatable {
 
   /// Whether either backend exposes a controllable RGB device.
   final bool available;
+  final bool idleMonitorAvailable;
+  final bool idleEnabled;
+  final KeyboardIdleTimeout idleTimeout;
+  final bool lightingApplied;
+  final bool idleOff;
+
+  String? get idleUnavailableReason {
+    if (!idleMonitorAvailable) {
+      return 'This desktop does not report idle activity to Legion.';
+    }
+    if (!available || device?.type.toLowerCase() != 'keyboard') {
+      return 'Connect a supported RGB keyboard to use idle lighting.';
+    }
+    if (!nativeAvailable && !(device?.modes.contains('Direct') ?? false)) {
+      return 'This OpenRGB keyboard needs Direct mode to turn off when idle.';
+    }
+    if (!nativeAvailable && !lightingApplied) {
+      return 'Apply a color or profile so Legion can restore it after activity.';
+    }
+    return null;
+  }
 
   /// The keyboard device, or null when unavailable.
   final RgbLightingDevice? device;
@@ -82,6 +109,11 @@ class RgbLightingState extends Equatable {
 
   RgbLightingState copyWith({
     bool? available,
+    bool? idleMonitorAvailable,
+    bool? idleEnabled,
+    KeyboardIdleTimeout? idleTimeout,
+    bool? lightingApplied,
+    bool? idleOff,
     Object? device = _unset,
     Object? activeMode = _unset,
     int? brightness,
@@ -100,6 +132,11 @@ class RgbLightingState extends Equatable {
   }) {
     return RgbLightingState(
       available: available ?? this.available,
+      idleMonitorAvailable: idleMonitorAvailable ?? this.idleMonitorAvailable,
+      idleEnabled: idleEnabled ?? this.idleEnabled,
+      idleTimeout: idleTimeout ?? this.idleTimeout,
+      lightingApplied: lightingApplied ?? this.lightingApplied,
+      idleOff: idleOff ?? this.idleOff,
       device: device == _unset ? this.device : device as RgbLightingDevice?,
       activeMode: activeMode == _unset
           ? this.activeMode
@@ -129,6 +166,11 @@ class RgbLightingState extends Equatable {
   @override
   List<Object?> get props => [
     available,
+    idleMonitorAvailable,
+    idleEnabled,
+    idleTimeout,
+    lightingApplied,
+    idleOff,
     device,
     activeMode,
     brightness,

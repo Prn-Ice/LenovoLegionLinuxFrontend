@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:ui' show Color;
 
 import 'package:equatable/equatable.dart';
 
 import '../../../core/models/app_failure.dart';
 import '../services/spectrum_effects.dart';
+import '../repository/keyboard_idle_store.dart';
 
 sealed class RgbLightingEvent extends Equatable {
   const RgbLightingEvent();
@@ -26,6 +28,27 @@ final class RgbAnimationFailed extends RgbLightingEvent {
   final Object error;
   @override
   List<Object?> get props => [error];
+}
+
+final class RgbIdleSettingChanged extends RgbLightingEvent {
+  const RgbIdleSettingChanged(this.enabled, this.timeout);
+  final bool enabled;
+  final KeyboardIdleTimeout timeout;
+  @override
+  List<Object?> get props => [enabled, timeout];
+}
+
+final class RgbDesktopIdleChanged extends RgbLightingEvent {
+  const RgbDesktopIdleChanged(this.idle, this.generation);
+  final bool idle;
+  final int generation;
+  @override
+  List<Object?> get props => [idle, generation];
+}
+
+final class RgbLightingQuitting extends RgbLightingEvent {
+  const RgbLightingQuitting(this.done);
+  final Completer<void> done;
 }
 
 /// Load the keyboard device and initialize the buffer.

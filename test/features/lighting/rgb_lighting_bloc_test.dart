@@ -20,6 +20,10 @@ import 'package:legion_frontend/features/lighting/services/spectrum_protocol.dar
 import 'package:legion_frontend/features/lighting/services/spectrum_effect_engine.dart';
 import 'package:legion_frontend/features/lighting/services/openrgb_cli_service.dart';
 
+import 'package:legion_frontend/features/lighting/repository/keyboard_idle_store.dart';
+
+import '../../support/fake_desktop_idle_monitor.dart';
+
 enum _OpenRgbEdit { direct, static, effect, brightness, profile }
 
 const _kbd = RgbLightingDevice(
@@ -39,6 +43,7 @@ class _FakeRepo extends RgbLightingRepository {
   String? lastMode;
   Color? lastModeColor;
   List<Color>? lastDirect;
+  bool rejectNextFrame = false;
   int? lastBrightness;
 
   @override
@@ -65,6 +70,10 @@ class _FakeRepo extends RgbLightingRepository {
     List<Color> colors, {
     int? brightness,
   }) async {
+    if (rejectNextFrame) {
+      rejectNextFrame = false;
+      throw StateError('Keyboard rejected the frame.');
+    }
     lastDirect = colors;
     lastBrightness = brightness;
   }
@@ -107,6 +116,9 @@ class _RecordingHid extends SpectrumHidService {
 
   List<SpectrumLed>? lastFrame;
   int paints = 0;
+  int level = 4;
+  @override
+  int? readBrightnessLevel() => level;
 
   @override
   String? findHidrawPath() => '/dev/hidraw0';
@@ -119,7 +131,10 @@ class _RecordingHid extends SpectrumHidService {
   }
 
   @override
-  bool setBrightness(int brightness) => true;
+  bool setBrightness(int brightness) {
+    level = brightness;
+    return true;
+  }
 }
 
 class _FailingHid extends SpectrumHidService {
@@ -179,6 +194,163 @@ Future<void> _startThen(RgbLightingBloc bloc, void Function() more) async {
 }
 
 void main() {
+  group('idle lighting', () {
+    const painting = RgbLightingSnapshot(
+      keyColors: [Color(0xff010203), Color(0xff040506), Color(0xff070809)],
+      selectedColor: Color(0xff010203),
+      brightness: 42,
+      activeMode: 'Direct',
+      effects: [],
+    );
+    const black = Color(0xff000000);
+    late _FakeRepo repo;
+    late _FakeStore store;
+    late FakeDesktopIdleMonitor idle;
+    late RgbLightingBloc bloc;
+
+    Future<void> start({bool supported = true}) async {
+      repo = _FakeRepo();
+      store = _FakeStore(painting);
+      idle = FakeDesktopIdleMonitor(supported: supported);
+      bloc = RgbLightingBloc(repository: repo, store: store, idleMonitor: idle);
+      addTearDown(bloc.close);
+      final ready = bloc.stream.firstWhere(
+        (s) => s.lightingApplied && s.idleMonitorAvailable == supported,
+      );
+      bloc.add(const RgbLightingStarted());
+      await ready;
+    }
+
+    Future<void> enable() async {
+      bloc.add(
+        const RgbIdleSettingChanged(true, KeyboardIdleTimeout.thirtySeconds),
+      );
+      expect(await idle.started.future, const Duration(seconds: 30));
+    }
+
+    Future<void> goIdle() async {
+      final dark = bloc.stream.firstWhere((s) => s.idleOff);
+      idle.notify!(true);
+      await dark;
+    }
+
+    test(
+      'Spectrum restores the measured level without repainting firmware colors',
+      () async {
+        final hid = _RecordingHid();
+        final idle = FakeDesktopIdleMonitor();
+        final bloc = RgbLightingBloc(
+          repository: _FakeRepo(device: null),
+          nativeRepository: SpectrumRgbRepository(service: hid),
+          idleMonitor: idle,
+        );
+        addTearDown(bloc.close);
+        bloc.add(const RgbLightingStarted());
+        bloc.add(
+          const RgbIdleSettingChanged(true, KeyboardIdleTimeout.oneMinute),
+        );
+        await idle.started.future;
+        final dark = bloc.stream.firstWhere((s) => s.idleOff);
+        idle.notify!(true);
+        await dark;
+        expect(hid.level, 0);
+        await bloc.prepareToQuit();
+        expect(hid.level, 4);
+        expect(hid.paints, 0);
+      },
+    );
+
+    test(
+      'default and unsupported desktops leave the painting in place',
+      () async {
+        await start(supported: false);
+        expect(bloc.state.idleEnabled, isFalse);
+        expect(bloc.state.idleUnavailableReason, contains('desktop'));
+        expect(idle.notify, isNull);
+        expect(repo.lastDirect, painting.keyColors);
+      },
+    );
+
+    test(
+      'input restores the current profile and preserves the saved painting',
+      () async {
+        await start();
+        expect(idle.notify, isNull);
+        await enable();
+        await goIdle();
+        expect(repo.lastDirect, [black, black, black]);
+        expect(store.saved!.toMap(), painting.toMap());
+        const second = RgbLightingSnapshot(
+          keyColors: [black, black, Color(0xffaabbcc)],
+          selectedColor: Color(0xffaabbcc),
+          brightness: 25,
+          activeMode: 'Direct',
+          effects: [],
+        );
+        store.profiles['Evening'] = second;
+        final selected = bloc.stream.firstWhere((s) => s.brightness == 25);
+        bloc.add(const RgbProfileLoaded('Evening'));
+        await selected;
+        expect(repo.lastDirect, [black, black, black]);
+        final restored = bloc.stream.firstWhere((s) => !s.idleOff);
+        idle.notify!(false);
+        await restored;
+        expect(repo.lastDirect, second.keyColors);
+        expect(repo.lastBrightness, 25);
+        expect(store.saved!.toMap(), second.toMap());
+        expect(store.profiles['Evening'], same(second));
+      },
+    );
+
+    test(
+      'disabling restores the keyboard and ignores late notifications',
+      () async {
+        await start();
+        await enable();
+        final oldWatch = idle.notify!;
+        await goIdle();
+        final disabled = bloc.stream.firstWhere((s) => !s.idleEnabled);
+        bloc.add(
+          const RgbIdleSettingChanged(false, KeyboardIdleTimeout.thirtySeconds),
+        );
+        await disabled;
+        oldWatch(true);
+        await bloc.prepareToQuit();
+        expect(idle.notify, isNull);
+        expect(repo.lastDirect, painting.keyColors);
+      },
+    );
+
+    test(
+      'quitting waits for restoration and lets the user retry a failed write',
+      () async {
+        await start();
+        await enable();
+        await goIdle();
+        repo.rejectNextFrame = true;
+        await expectLater(bloc.prepareToQuit(), throwsStateError);
+        expect(bloc.state.idleOff, isTrue);
+        await bloc.prepareToQuit();
+        expect(repo.lastDirect, painting.keyColors);
+        expect(bloc.state.idleOff, isFalse);
+      },
+    );
+
+    test(
+      'a failed idle write restores the painting and reports the error',
+      () async {
+        await start();
+        await enable();
+        repo.rejectNextFrame = true;
+        final failed = bloc.stream.firstWhere((s) => s.errorMessage != null);
+        idle.notify!(true);
+        expect((await failed).idleOff, isFalse);
+        expect(repo.lastDirect, painting.keyColors);
+        expect(store.saved!.toMap(), painting.toMap());
+      },
+    );
+  });
+
   test('dismissing an old RGB error preserves a newer failure', () async {
     final bloc = RgbLightingBloc(repository: _FakeRepo());
     addTearDown(bloc.close);
