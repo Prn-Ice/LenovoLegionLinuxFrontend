@@ -28,7 +28,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: '3.50.0'
+          flutter-version: '3.50.1'
           cache: true
           pub-cache: false
       - name: Match the tag to pubspec.yaml and the checked-out commit
@@ -58,7 +58,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: '3.50.0'
+          flutter-version: '3.50.1'
           cache: true
           pub-cache: false
       - name: Download the checked AppImage and acceptance evidence
