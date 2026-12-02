@@ -7,6 +7,9 @@
 #include "control_channel.h"
 
 #include <flutter_linux/flutter_linux.h>
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
 #endif
@@ -276,6 +279,16 @@ static void my_application_activate(GApplication *application) {
   gtk_window_set_title(window, "legion_frontend");
   osd_register(window, view);
   RegisterControlChannel(view);
+#ifdef GDK_WINDOWING_WAYLAND
+  if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(window)))) {
+    // GTK creates a new Wayland surface when the hidden window opens. Map the
+    // Flutter view after its parent so it draws on the new surface.
+    g_signal_connect_object(window, "unmap", G_CALLBACK(gtk_widget_hide), view,
+                            G_CONNECT_SWAPPED);
+    g_signal_connect_object(window, "map", G_CALLBACK(gtk_widget_show), view,
+                            GConnectFlags(G_CONNECT_AFTER | G_CONNECT_SWAPPED));
+  }
+#endif
   gtk_widget_show(GTK_WIDGET(view));
 
   // At login, Dart shows the window if the desktop tray is unavailable.

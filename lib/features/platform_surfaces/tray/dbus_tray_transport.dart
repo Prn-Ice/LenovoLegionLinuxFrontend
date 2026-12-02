@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dbus/dbus.dart';
 
@@ -129,13 +130,18 @@ class DBusTrayTransport implements TrayTransport {
 class _StatusItem extends DBusObject {
   _StatusItem() : super(DBusObjectPath('/StatusNotifierItem'));
 
+  // A standalone launch can use the bundled icon before the app is installed.
+  final String _iconPath = File(Platform.resolvedExecutable).parent.uri
+      .resolve('data/flutter_assets/assets/branding/legion_app.png')
+      .toFilePath();
+
   Map<String, DBusValue> get properties => {
     'Category': DBusString('Hardware'),
     'Id': DBusString('legion-frontend'),
     'Title': DBusString('Legion'),
     'Status': DBusString('Active'),
     'WindowId': DBusUint32(0),
-    'IconName': DBusString('computer'),
+    'IconName': DBusString(_iconPath),
     'IconPixmap': DBusArray(DBusSignature('(iiay)')),
     'OverlayIconName': DBusString(''),
     'OverlayIconPixmap': DBusArray(DBusSignature('(iiay)')),
@@ -143,7 +149,7 @@ class _StatusItem extends DBusObject {
     'AttentionIconPixmap': DBusArray(DBusSignature('(iiay)')),
     'AttentionMovieName': DBusString(''),
     'ToolTip': DBusStruct([
-      DBusString('computer'),
+      DBusString(_iconPath),
       DBusArray(DBusSignature('(iiay)')),
       DBusString('Legion'),
       DBusString(''),
