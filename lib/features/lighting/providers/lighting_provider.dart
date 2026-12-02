@@ -41,11 +41,6 @@ final openRgbServiceProvider = Provider<OpenRgbCliService>(
   (ref) => const OpenRgbCliService(),
 );
 
-/// High-level keyboard RGB control (over [openRgbServiceProvider]).
-final rgbLightingRepositoryProvider = Provider<RgbLightingRepository>(
-  (ref) => RgbLightingRepository(service: ref.watch(openRgbServiceProvider)),
-);
-
 /// Native real-time per-key RGB (direct hidraw, no OpenRGB).
 final spectrumRgbRepositoryProvider = Provider<SpectrumRgbRepository>(
   (ref) =>
@@ -79,12 +74,13 @@ final desktopIdleMonitorProvider = Provider<DesktopIdleMonitor>(
 /// Per-key RGB bloc; auto-loads the keyboard on creation.
 final rgbLightingBlocProvider = BlocProvider<RgbLightingBloc, RgbLightingState>(
   (ref) {
-    final repository = ref.watch(rgbLightingRepositoryProvider);
-    final native = ref.watch(spectrumRgbRepositoryProvider);
+    final repository = RgbLightingRepository(
+      openRgb: ref.watch(openRgbServiceProvider),
+      spectrum: ref.watch(spectrumRgbRepositoryProvider),
+    );
     final store = ref.watch(rgbLightingStoreProvider);
     return RgbLightingBloc(
       repository: repository,
-      nativeRepository: native,
       store: store,
       idleMonitor: ref.watch(desktopIdleMonitorProvider),
       idleStore: ref.watch(keyboardIdleStoreProvider),

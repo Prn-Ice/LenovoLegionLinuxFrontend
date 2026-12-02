@@ -22,7 +22,7 @@ void main() {
         overrides: [
           automationRepositoryProvider.overrideWithValue(assignments),
           dashboardRepositoryProvider.overrideWithValue(ObservedPowerMode()),
-          rgbLightingRepositoryProvider.overrideWithValue(RecordingKeyboard()),
+          openRgbServiceProvider.overrideWithValue(RecordingKeyboard()),
           spectrumRgbRepositoryProvider.overrideWithValue(NoNativeKeyboard()),
           rgbLightingStoreProvider.overrideWithValue(profiles),
         ],

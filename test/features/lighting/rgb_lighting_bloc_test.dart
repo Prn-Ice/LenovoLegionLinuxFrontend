@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' show Color;
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/core/models/app_failure.dart';
 import 'package:legion_frontend/features/lighting/bloc/rgb_lighting_bloc.dart';
@@ -34,8 +35,8 @@ const _kbd = RgbLightingDevice(
   leds: ['a', 'b', 'c'],
 );
 
-class _FakeRepo extends RgbLightingRepository {
-  _FakeRepo({this.device = _kbd, this.loadError}) : super();
+class _FakeOpenRgb extends OpenRgbCliService {
+  _FakeOpenRgb({this.device = _kbd, this.loadError}) : super();
 
   final RgbLightingDevice? device;
   final Object? loadError;
@@ -85,14 +86,13 @@ class _FakeRepo extends RgbLightingRepository {
 }
 
 class _FakeStore extends RgbLightingStore {
-  _FakeStore([this.snapshot]) : super(null);
+  _FakeStore([this.saved]) : super(null);
 
-  final RgbLightingSnapshot? snapshot;
   RgbLightingSnapshot? saved;
   final Map<String, RgbLightingSnapshot> profiles = {};
 
   @override
-  RgbLightingSnapshot? load() => snapshot;
+  RgbLightingSnapshot? load() => saved;
 
   @override
   Future<void> save(RgbLightingSnapshot snapshot) async => saved = snapshot;
@@ -142,7 +142,7 @@ class _FailingHid extends SpectrumHidService {
   String? findHidrawPath() => throw StateError('hidraw probe failed');
 }
 
-class _ControlledRepo extends _FakeRepo {
+class _ControlledOpenRgb extends _FakeOpenRgb {
   final firstWrite = Completer<void>();
   final started = Completer<void>();
   final writes = <List<Color>>[];
@@ -163,7 +163,7 @@ class _ControlledRepo extends _FakeRepo {
   }
 }
 
-class _PendingKeyboard extends _FakeRepo {
+class _PendingKeyboard extends _FakeOpenRgb {
   final loaded = Completer<RgbLightingDevice?>();
   @override
   Future<RgbLightingDevice?> loadKeyboard() => loaded.future;
@@ -193,7 +193,140 @@ Future<void> _startThen(RgbLightingBloc bloc, void Function() more) async {
   more();
 }
 
+RgbLightingBloc _buildBloc({
+  required OpenRgbCliService openRgb,
+  SpectrumRgbRepository? nativeRepository,
+  RgbLightingStore? store,
+  SpectrumEffectEngine? effectEngine,
+  FakeDesktopIdleMonitor? idleMonitor,
+}) => RgbLightingBloc(
+  repository: RgbLightingRepository(
+    openRgb: openRgb,
+    spectrum: nativeRepository,
+  ),
+  store: store,
+  effectEngine: effectEngine,
+  idleMonitor: idleMonitor,
+);
+
 void main() {
+  group('lighting preferences across restarts', () {
+    late Directory directory;
+    late RgbLightingStore store;
+    late _FakeOpenRgb openRgb;
+
+    setUp(() async {
+      directory = await Directory.systemTemp.createTemp('rgb-lighting-test-');
+      final box = await Hive.openBox<dynamic>(
+        'rgb_lighting',
+        path: directory.path,
+      );
+      store = RgbLightingStore(box);
+      openRgb = _FakeOpenRgb();
+    });
+    tearDown(() async {
+      await Hive.close();
+      await directory.delete(recursive: true);
+    });
+
+    test(
+      'choosing a brush restores the brush and leaves firmware colors alone',
+      () async {
+        const brush = Color(0xffc81234);
+        final first = _buildBloc(openRgb: openRgb, store: store);
+        first.add(const RgbLightingStarted());
+        first.add(const RgbColorSelected(brush));
+        await first.prepareToQuit();
+        await first.close();
+        expect(store.hasSavedLighting, isFalse);
+        expect(store.load(), isNull);
+
+        final restarted = _buildBloc(openRgb: openRgb, store: store);
+        restarted.add(const RgbLightingStarted());
+        await restarted.prepareToQuit();
+        expect(restarted.state.selectedColor, brush);
+        expect(openRgb.lastDirect, isNull);
+        expect(openRgb.lastMode, isNull);
+        await restarted.close();
+      },
+    );
+
+    test(
+      'picking a new brush preserves the firmware tint on wake and restart',
+      () async {
+        const red = Color(0xffff0000);
+        const blue = Color(0xff0000ff);
+        openRgb = _FakeOpenRgb(
+          device: const RgbLightingDevice(
+            index: 0,
+            name: 'Keyboard',
+            type: 'Keyboard',
+            modes: ['Direct', 'Wave'],
+            leds: ['a', 'b', 'c'],
+          ),
+        );
+        final idle = FakeDesktopIdleMonitor();
+        final first = _buildBloc(
+          openRgb: openRgb,
+          store: store,
+          idleMonitor: idle,
+        );
+        first.add(const RgbLightingStarted());
+        first.add(const RgbColorSelected(red));
+        first.add(const RgbModeSelected('Wave'));
+        first.add(const RgbColorSelected(blue));
+        first.add(
+          const RgbIdleSettingChanged(true, KeyboardIdleTimeout.oneMinute),
+        );
+        await idle.started.future;
+        idle.notify!(true);
+        await first.stream.firstWhere((s) => s.idleOff);
+        idle.notify!(false);
+        await first.prepareToQuit();
+        expect(openRgb.lastModeColor, red);
+        await first.close();
+        final restarted = _buildBloc(openRgb: openRgb, store: store);
+        restarted.add(const RgbLightingStarted());
+        await restarted.prepareToQuit();
+        expect(openRgb.lastModeColor, red);
+        expect(restarted.state.selectedColor, blue);
+        await restarted.close();
+      },
+    );
+
+    test(
+      'brightness alone restores only brightness, even after a rejected edit',
+      () async {
+        final native = _NativeKeyboard();
+        final first = _buildBloc(
+          openRgb: openRgb,
+          nativeRepository: native,
+          store: store,
+        );
+        first.add(const RgbLightingStarted());
+        first.add(const RgbBrightnessChanged(35));
+        await first.stream.firstWhere((s) => s.brightness == 35);
+        native.fail = true;
+        first.add(const RgbBrightnessChanged(75));
+        await first.prepareToQuit();
+        expect(first.state.brightness, 35);
+        expect(first.state.errorMessage?.message, contains('brightness'));
+        expect(store.brightness, 35);
+        expect(store.hasSavedLighting, isTrue);
+        expect(store.load(), isNull);
+        await first.close();
+
+        final restarted = _buildBloc(openRgb: openRgb, store: store);
+        restarted.add(const RgbLightingStarted());
+        await restarted.prepareToQuit();
+        expect(openRgb.lastBrightness, 35);
+        expect(openRgb.lastDirect, isNull);
+        expect(openRgb.lastMode, isNull);
+        await restarted.close();
+      },
+    );
+  });
+
   group('idle lighting', () {
     const painting = RgbLightingSnapshot(
       keyColors: [Color(0xff010203), Color(0xff040506), Color(0xff070809)],
@@ -203,19 +336,19 @@ void main() {
       effects: [],
     );
     const black = Color(0xff000000);
-    late _FakeRepo repo;
+    late _FakeOpenRgb repo;
     late _FakeStore store;
     late FakeDesktopIdleMonitor idle;
     late RgbLightingBloc bloc;
 
     Future<void> start({bool supported = true}) async {
-      repo = _FakeRepo();
+      repo = _FakeOpenRgb();
       store = _FakeStore(painting);
       idle = FakeDesktopIdleMonitor(supported: supported);
-      bloc = RgbLightingBloc(repository: repo, store: store, idleMonitor: idle);
+      bloc = _buildBloc(openRgb: repo, store: store, idleMonitor: idle);
       addTearDown(bloc.close);
       final ready = bloc.stream.firstWhere(
-        (s) => s.lightingApplied && s.idleMonitorAvailable == supported,
+        (s) => s.hasPainting && s.idleMonitorAvailable == supported,
       );
       bloc.add(const RgbLightingStarted());
       await ready;
@@ -239,8 +372,8 @@ void main() {
       () async {
         final hid = _RecordingHid();
         final idle = FakeDesktopIdleMonitor();
-        final bloc = RgbLightingBloc(
-          repository: _FakeRepo(device: null),
+        final bloc = _buildBloc(
+          openRgb: _FakeOpenRgb(device: null),
           nativeRepository: SpectrumRgbRepository(service: hid),
           idleMonitor: idle,
         );
@@ -303,6 +436,31 @@ void main() {
     );
 
     test(
+      'an idle notification queued behind a timeout change uses the new watch',
+      () async {
+        final keyboard = _ControlledOpenRgb();
+        final idle = FakeDesktopIdleMonitor();
+        final bloc = _buildBloc(openRgb: keyboard, idleMonitor: idle);
+        addTearDown(bloc.close);
+        bloc.add(const RgbLightingStarted());
+        bloc.add(
+          const RgbIdleSettingChanged(true, KeyboardIdleTimeout.thirtySeconds),
+        );
+        bloc.add(const RgbModeSelected('Static'));
+        await idle.started.future;
+        bloc.add(const RgbAllKeysFilled(Color(0xff123456)));
+        await keyboard.started.future;
+        bloc.add(
+          const RgbIdleSettingChanged(true, KeyboardIdleTimeout.fiveMinutes),
+        );
+        idle.notify!(true);
+        keyboard.firstWrite.complete();
+        await bloc.prepareToQuit();
+        expect(keyboard.writes, [List.filled(3, const Color(0xff123456))]);
+      },
+    );
+
+    test(
       'disabling restores the keyboard and ignores late notifications',
       () async {
         await start();
@@ -352,7 +510,7 @@ void main() {
   });
 
   test('dismissing an old RGB error preserves a newer failure', () async {
-    final bloc = RgbLightingBloc(repository: _FakeRepo());
+    final bloc = _buildBloc(openRgb: _FakeOpenRgb());
     addTearDown(bloc.close);
     final firstFailed = bloc.stream.firstWhere((s) => s.errorMessage != null);
     bloc.add(const RgbProfileLoaded('First'));
@@ -413,10 +571,7 @@ LEDs: a b c
             return ProcessResult(1, 0, '', '');
           },
         );
-        final bloc = RgbLightingBloc(
-          repository: RgbLightingRepository(service: service),
-          store: store,
-        );
+        final bloc = _buildBloc(openRgb: service, store: store);
         addTearDown(() async {
           final operation = pending;
           if (operation != null && !operation.isCompleted) {
@@ -429,7 +584,6 @@ LEDs: a b c
         );
         bloc.add(const RgbLightingStarted());
         await initialized;
-        // Let the event finish saving the initial successful snapshot.
         final event = switch (edit) {
           _OpenRgbEdit.direct => const RgbAllKeysFilled(Color(0xFF0000FF)),
           _OpenRgbEdit.static => const RgbModeSelected('Static'),
@@ -491,7 +645,7 @@ LEDs: a b c
       activeMode: 'Direct',
       effects: [],
     );
-    final bloc = RgbLightingBloc(repository: repo, store: store);
+    final bloc = _buildBloc(openRgb: repo, store: store);
     final loading = bloc.stream.firstWhere((s) => s.isLoading);
     bloc.add(const RgbLightingStarted());
     await loading;
@@ -503,7 +657,7 @@ LEDs: a b c
   });
 
   test('profiles for another keyboard fail without writing colors', () async {
-    final repo = _FakeRepo();
+    final repo = _FakeOpenRgb();
     final store = _FakeStore();
     store.profiles['Other keyboard'] = const RgbLightingSnapshot(
       keyColors: [Color(0xFF0000FF)],
@@ -512,7 +666,7 @@ LEDs: a b c
       activeMode: 'Direct',
       effects: [],
     );
-    final bloc = RgbLightingBloc(repository: repo, store: store);
+    final bloc = _buildBloc(openRgb: repo, store: store);
     final failed = bloc.stream.firstWhere((s) => s.errorMessage != null);
     bloc.add(const RgbLightingStarted());
     bloc.add(const RgbProfileLoaded('Other keyboard'));
@@ -527,7 +681,7 @@ LEDs: a b c
   test(
     'profile writes are ordered and a failed profile can be retried',
     () async {
-      final repo = _ControlledRepo();
+      final repo = _ControlledOpenRgb();
       final store = _FakeStore();
       store.profiles['Night'] = const RgbLightingSnapshot(
         keyColors: [Color(0xFF0000FF), Color(0xFF0000FF), Color(0xFF0000FF)],
@@ -543,7 +697,7 @@ LEDs: a b c
         activeMode: 'Direct',
         effects: [],
       );
-      final bloc = RgbLightingBloc(repository: repo, store: store);
+      final bloc = _buildBloc(openRgb: repo, store: store);
       addTearDown(bloc.close);
       bloc.add(const RgbLightingStarted());
       bloc.add(const RgbProfileLoaded('Night'));
@@ -591,8 +745,8 @@ LEDs: a b c
           ),
         ],
       );
-      final bloc = RgbLightingBloc(
-        repository: _FakeRepo(),
+      final bloc = _buildBloc(
+        openRgb: _FakeOpenRgb(),
         nativeRepository: native,
         store: store,
         effectEngine: engine,
@@ -649,7 +803,7 @@ LEDs: a b c
   test(
     'profile load queued at startup applies its saved firmware mode',
     () async {
-      final repo = _FakeRepo(
+      final repo = _FakeOpenRgb(
         device: const RgbLightingDevice(
           index: 0,
           name: 'Keyboard',
@@ -666,7 +820,7 @@ LEDs: a b c
         activeMode: 'Rainbow Wave',
         effects: [],
       );
-      final bloc = RgbLightingBloc(repository: repo, store: store);
+      final bloc = _buildBloc(openRgb: repo, store: store);
       final applied = bloc.stream.firstWhere(
         (s) => s.activeMode == 'Rainbow Wave' && !s.isApplying,
       );
@@ -683,10 +837,7 @@ LEDs: a b c
   test(
     'deleted profile reports failure instead of silently succeeding',
     () async {
-      final bloc = RgbLightingBloc(
-        repository: _FakeRepo(),
-        store: _FakeStore(),
-      );
+      final bloc = _buildBloc(openRgb: _FakeOpenRgb(), store: _FakeStore());
       bloc.add(const RgbLightingStarted());
       await bloc.stream.firstWhere((s) => s.available);
       final failed = bloc.stream.firstWhere((s) => s.errorMessage != null);
@@ -697,12 +848,12 @@ LEDs: a b c
   );
 
   group('RgbLightingBloc', () {
-    late _FakeRepo repo;
-    setUp(() => repo = _FakeRepo());
+    late _FakeOpenRgb repo;
+    setUp(() => repo = _FakeOpenRgb());
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'Started loads the keyboard and sizes the key buffer',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => b.add(const RgbLightingStarted()),
       verify: (b) {
         expect(b.state.available, isTrue);
@@ -713,15 +864,15 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'Started with no device marks unavailable',
-      build: () => RgbLightingBloc(repository: _FakeRepo(device: null)),
+      build: () => _buildBloc(openRgb: _FakeOpenRgb(device: null)),
       act: (b) => b.add(const RgbLightingStarted()),
       verify: (b) => expect(b.state.available, isFalse),
     );
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'unknown native identity cannot synthesize a c987 keyboard',
-      build: () => RgbLightingBloc(
-        repository: _FakeRepo(device: null),
+      build: () => _buildBloc(
+        openRgb: _FakeOpenRgb(device: null),
         nativeRepository: SpectrumRgbRepository(
           service: _RecordingHid(productId: 0xC988),
         ),
@@ -736,8 +887,8 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'Started keeps the native keyboard when OpenRGB is absent',
-      build: () => RgbLightingBloc(
-        repository: _FakeRepo(device: null),
+      build: () => _buildBloc(
+        openRgb: _FakeOpenRgb(device: null),
         nativeRepository: SpectrumRgbRepository(service: _RecordingHid()),
       ),
       act: (b) => b.add(const RgbLightingStarted()),
@@ -755,8 +906,8 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'Started keeps the native keyboard when the OpenRGB probe fails',
-      build: () => RgbLightingBloc(
-        repository: _FakeRepo(loadError: StateError('OpenRGB probe failed')),
+      build: () => _buildBloc(
+        openRgb: _FakeOpenRgb(loadError: StateError('OpenRGB probe failed')),
         nativeRepository: SpectrumRgbRepository(service: _RecordingHid()),
       ),
       act: (b) => b.add(const RgbLightingStarted()),
@@ -769,8 +920,8 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'Started surfaces OpenRGB errors when native Spectrum is unavailable',
-      build: () => RgbLightingBloc(
-        repository: _FakeRepo(loadError: StateError('OpenRGB probe failed')),
+      build: () => _buildBloc(
+        openRgb: _FakeOpenRgb(loadError: StateError('OpenRGB probe failed')),
       ),
       act: (b) => b.add(const RgbLightingStarted()),
       verify: (b) {
@@ -781,8 +932,8 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'Started records native probe failures instead of blaming OpenRGB',
-      build: () => RgbLightingBloc(
-        repository: _FakeRepo(device: null),
+      build: () => _buildBloc(
+        openRgb: _FakeOpenRgb(device: null),
         nativeRepository: SpectrumRgbRepository(service: _FailingHid()),
       ),
       act: (b) => b.add(const RgbLightingStarted()),
@@ -797,7 +948,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'ModeSelected applies the mode with the selected color',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => _startThen(b, () => b.add(const RgbModeSelected('Static'))),
       verify: (b) {
         expect(repo.lastMode, 'Static');
@@ -808,7 +959,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'ColorSelected updates the paint color without touching the device',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) =>
           _startThen(b, () => b.add(const RgbColorSelected(Color(0xFF00FF00)))),
       verify: (b) {
@@ -820,7 +971,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'BrightnessChanged applies brightness',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => _startThen(b, () => b.add(const RgbBrightnessChanged(40))),
       verify: (b) {
         expect(repo.lastBrightness, 40);
@@ -830,7 +981,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'KeyPainted paints one LED via Direct and records it in the buffer',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => _startThen(b, () {
         b.add(const RgbColorSelected(Color(0xFFFF0000)));
         b.add(const RgbKeyPainted(1));
@@ -845,7 +996,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'AllKeysFilled fills every LED via Direct',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) =>
           _startThen(b, () => b.add(const RgbAllKeysFilled(Color(0xFF0000FF)))),
       verify: (b) {
@@ -856,7 +1007,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'KeyErased turns a painted LED off',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => _startThen(b, () {
         b.add(const RgbColorSelected(Color(0xFFFF0000)));
         b.add(const RgbKeyPainted(1));
@@ -870,7 +1021,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'KeyPicked copies an LED color into the selected color',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => _startThen(b, () {
         b.add(const RgbColorSelected(Color(0xFF00FF00)));
         b.add(const RgbKeyPainted(2));
@@ -882,7 +1033,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'RegionFilled paints only the given LEDs',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => _startThen(b, () {
         b.add(const RgbColorSelected(Color(0xFF0000FF)));
         b.add(const RgbRegionFilled([0, 2]));
@@ -896,7 +1047,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'Static fills the keyboard, saving the Direct buffer; Direct restores it',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => _startThen(b, () {
         b.add(const RgbColorSelected(Color(0xFFFF0000)));
         b.add(const RgbKeyPainted(0));
@@ -913,7 +1064,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'Static applies color changes immediately as a uniform fill',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => _startThen(b, () {
         b.add(const RgbModeSelected('Static'));
         b.add(const RgbColorSelected(Color(0xFF123456)));
@@ -926,7 +1077,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'EffectAssigned adds a region effect tinted by the selected color',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => _startThen(b, () {
         b.add(const RgbColorSelected(Color(0xFFFF0000)));
         b.add(const RgbEffectAssigned('Numpad', [1, 2], SpectrumEffect.pulse));
@@ -941,7 +1092,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'EffectAssigned replaces the effect already on that scope',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => _startThen(b, () {
         b.add(const RgbEffectAssigned('Numpad', [1], SpectrumEffect.pulse));
         b.add(const RgbEffectAssigned('Numpad', [1], SpectrumEffect.wave));
@@ -954,7 +1105,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'EffectsCleared removes every effect',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => _startThen(b, () {
         b.add(
           const RgbEffectAssigned('All', [0, 1, 2], SpectrumEffect.rainbow),
@@ -966,7 +1117,7 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'ScopeEffectCleared removes only that scope effect',
-      build: () => RgbLightingBloc(repository: repo),
+      build: () => _buildBloc(openRgb: repo),
       act: (b) => _startThen(b, () {
         b.add(const RgbEffectAssigned('Numpad', [1], SpectrumEffect.pulse));
         b.add(const RgbEffectAssigned('Function', [0], SpectrumEffect.wave));
@@ -980,8 +1131,8 @@ LEDs: a b c
 
     blocTest<RgbLightingBloc, RgbLightingState>(
       'Started restores and re-applies a saved snapshot that fits the device',
-      build: () => RgbLightingBloc(
-        repository: repo,
+      build: () => _buildBloc(
+        openRgb: repo,
         store: _FakeStore(
           const RgbLightingSnapshot(
             keyColors: [
@@ -1011,7 +1162,7 @@ LEDs: a b c
 
     test('persists the painting whenever it changes', () async {
       final store = _FakeStore();
-      final bloc = RgbLightingBloc(repository: repo, store: store);
+      final bloc = _buildBloc(openRgb: repo, store: store);
       await _startThen(bloc, () {
         bloc.add(const RgbColorSelected(Color(0xFFAABBCC)));
         bloc.add(const RgbKeyPainted(0));
@@ -1024,7 +1175,7 @@ LEDs: a b c
 
     test('ProfileSaved stores the current setup and lists the name', () async {
       final store = _FakeStore();
-      final bloc = RgbLightingBloc(repository: repo, store: store);
+      final bloc = _buildBloc(openRgb: repo, store: store);
       await _startThen(bloc, () {
         bloc.add(const RgbColorSelected(Color(0xFF112233)));
         bloc.add(const RgbKeyPainted(0));
@@ -1045,7 +1196,7 @@ LEDs: a b c
         activeMode: 'Direct',
         effects: [],
       );
-      final bloc = RgbLightingBloc(repository: repo, store: store);
+      final bloc = _buildBloc(openRgb: repo, store: store);
       await _startThen(bloc, () => bloc.add(const RgbProfileLoaded('Work')));
       await Future<void>.delayed(Duration.zero);
       expect(bloc.state.keyColors[0], const Color(0xFFAA0000));
@@ -1063,7 +1214,7 @@ LEDs: a b c
         activeMode: 'Direct',
         effects: [],
       );
-      final bloc = RgbLightingBloc(repository: repo, store: store);
+      final bloc = _buildBloc(openRgb: repo, store: store);
       await _startThen(bloc, () => bloc.add(const RgbProfileDeleted('Old')));
       await Future<void>.delayed(Duration.zero);
       expect(store.profiles.containsKey('Old'), isFalse);
@@ -1082,8 +1233,8 @@ LEDs: a b c
           modes: ['Direct'],
           leds: ['Key: Escape', 'Key: F1', 'Key: F2'],
         );
-        final bloc = RgbLightingBloc(
-          repository: _FakeRepo(device: realKbd),
+        final bloc = _buildBloc(
+          openRgb: _FakeOpenRgb(device: realKbd),
           nativeRepository: SpectrumRgbRepository(service: hid),
         );
         await _startThen(bloc, () {});

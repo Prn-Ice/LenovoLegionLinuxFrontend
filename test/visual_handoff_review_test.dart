@@ -356,9 +356,7 @@ void main() {
               overrides: [
                 powerBlocProvider.overrideWith((ref) => power),
                 liveSensorBlocProvider.overrideWith((ref) => sensors),
-                rgbLightingRepositoryProvider.overrideWithValue(
-                  RecordingKeyboard(),
-                ),
+                openRgbServiceProvider.overrideWithValue(RecordingKeyboard()),
                 spectrumRgbRepositoryProvider.overrideWithValue(
                   NoNativeKeyboard(),
                 ),

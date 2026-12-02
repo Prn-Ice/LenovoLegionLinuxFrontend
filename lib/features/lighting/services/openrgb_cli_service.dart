@@ -1,11 +1,25 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Color;
 
 import '../../../core/models/app_failure.dart';
 import '../models/rgb_lighting_device.dart';
 
-typedef OpenRgbProcessRunner =
-    Future<ProcessResult> Function(String executable, List<String> arguments);
+/// Formats a [Color] as OpenRGB's `RRGGBB` (uppercase, no leading `#`).
+String colorToOpenRgbHex(Color color) {
+  String channel(double v) => (v * 255.0)
+      .round()
+      .clamp(0, 255)
+      .toRadixString(16)
+      .padLeft(2, '0')
+      .toUpperCase();
+  return '${channel(color.r)}${channel(color.g)}${channel(color.b)}';
+}
+
+typedef OpenRgbProcessRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments,
+);
 
 enum _OpenRgbWrite { apply, loadProfile, saveProfile }
 
@@ -41,6 +55,52 @@ class OpenRgbCliService {
 
   final String executable;
   final OpenRgbProcessRunner _processRunner;
+
+  /// The keyboard device (first `Keyboard`-type, else the first device), or
+  /// null when OpenRGB exposes no devices / isn't running.
+  Future<RgbLightingDevice?> loadKeyboard() async {
+    final devices = await listDevices();
+    if (devices.isEmpty) return null;
+    for (final device in devices) {
+      if (device.type.toLowerCase() == 'keyboard') return device;
+    }
+    return devices.first;
+  }
+
+  /// Applies a named [mode] (effect), optionally with a single [color] and
+  /// [brightness] (0–100).
+  Future<void> applyMode(
+    RgbLightingDevice device,
+    String mode, {
+    Color? color,
+    int? brightness,
+  }) {
+    return apply(
+      device: device.index,
+      mode: mode,
+      colorsHex: color == null ? null : [colorToOpenRgbHex(color)],
+      brightness: brightness,
+    );
+  }
+
+  /// Paints each LED in order via Direct mode (per-key colors).
+  Future<void> applyDirect(
+    RgbLightingDevice device,
+    List<Color> colors, {
+    int? brightness,
+  }) {
+    return apply(
+      device: device.index,
+      mode: 'Direct',
+      colorsHex: colors.map(colorToOpenRgbHex).toList(),
+      brightness: brightness,
+    );
+  }
+
+  /// Sets brightness (0–100) without changing the mode.
+  Future<void> setBrightness(RgbLightingDevice device, int percent) {
+    return apply(device: device.index, brightness: percent);
+  }
 
   /// Whether OpenRGB can list devices successfully.
   Future<bool> isAvailable() async {
@@ -115,12 +175,9 @@ class OpenRgbCliService {
     if (result.exitCode == 0) return;
 
     final message = switch (operation) {
-      _OpenRgbWrite.apply =>
-        'OpenRGB could not apply keyboard lighting. The keyboard may be partly updated. Check the OpenRGB connection and selected device, then retry.',
-      _OpenRgbWrite.loadProfile =>
-        'OpenRGB could not load the profile. The keyboard may be partly updated. Check the profile in OpenRGB, then retry.',
-      _OpenRgbWrite.saveProfile =>
-        'OpenRGB could not save the profile. The profile file may be incomplete. Check the destination in OpenRGB, then save again.',
+      _OpenRgbWrite.apply => 'OpenRGB could not apply keyboard lighting. The keyboard may be partly updated. Check the OpenRGB connection and selected device, then retry.',
+      _OpenRgbWrite.loadProfile => 'OpenRGB could not load the profile. The keyboard may be partly updated. Check the profile in OpenRGB, then retry.',
+      _OpenRgbWrite.saveProfile => 'OpenRGB could not save the profile. The profile file may be incomplete. Check the destination in OpenRGB, then save again.',
     };
     throw AppFailure(
       message,

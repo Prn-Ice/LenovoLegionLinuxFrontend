@@ -7,7 +7,7 @@ import 'package:legion_frontend/features/dashboard/models/system_status.dart';
 import 'package:legion_frontend/features/dashboard/repository/dashboard_repository.dart';
 import 'package:legion_frontend/features/lighting/models/rgb_lighting_device.dart';
 import 'package:legion_frontend/features/lighting/models/rgb_lighting_snapshot.dart';
-import 'package:legion_frontend/features/lighting/repository/rgb_lighting_repository.dart';
+import 'package:legion_frontend/features/lighting/services/openrgb_cli_service.dart';
 import 'package:legion_frontend/features/lighting/repository/rgb_lighting_store.dart';
 import 'package:legion_frontend/features/lighting/repository/spectrum_rgb_repository.dart';
 
@@ -30,7 +30,7 @@ class ObservedPowerMode implements DashboardRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class RecordingKeyboard extends RgbLightingRepository {
+class RecordingKeyboard extends OpenRgbCliService {
   final writes = <List<Color>>[];
   static const device = RgbLightingDevice(
     index: 0,

@@ -1,71 +1,136 @@
 import 'dart:ui' show Color;
 
 import '../models/rgb_lighting_device.dart';
+import '../models/rgb_lighting_snapshot.dart';
+import '../models/spectrum_keyboard_profile.dart';
 import '../services/openrgb_cli_service.dart';
+import 'spectrum_rgb_repository.dart';
 
-/// Formats a [Color] as OpenRGB's `RRGGBB` (uppercase, no leading `#`).
-String colorToOpenRgbHex(Color color) {
-  String channel(double v) => (v * 255.0)
-      .round()
-      .clamp(0, 255)
-      .toRadixString(16)
-      .padLeft(2, '0')
-      .toUpperCase();
-  return '${channel(color.r)}${channel(color.g)}${channel(color.b)}';
-}
-
-/// High-level keyboard RGB control over the OpenRGB CLI ([OpenRgbCliService]).
-/// Maps app [Color]s to the CLI's hex/flag vocabulary.
+/// Selects a keyboard backend and reports a failed hardware write to the caller.
 class RgbLightingRepository {
-  const RgbLightingRepository({
-    this._service = const OpenRgbCliService(),
-  });
+  RgbLightingRepository({required this._openRgb, this._spectrum});
 
-  final OpenRgbCliService _service;
+  final OpenRgbCliService _openRgb;
+  final SpectrumRgbRepository? _spectrum;
+  SpectrumRgbRepository? _activeSpectrum;
 
-  /// The keyboard device (first `Keyboard`-type, else the first device), or
-  /// null when OpenRGB exposes no devices / isn't running.
-  Future<RgbLightingDevice?> loadKeyboard() async {
-    final devices = await _service.listDevices();
-    if (devices.isEmpty) return null;
-    for (final device in devices) {
-      if (device.type.toLowerCase() == 'keyboard') return device;
+  SpectrumKeyboardProfile? get spectrumProfile =>
+      _activeSpectrum?.keyboardProfile;
+
+  Future<({RgbLightingDevice? device, String? spectrumError})>
+  discover() async {
+    String? spectrumError;
+    SpectrumRgbRepository? spectrum;
+    try {
+      if (_spectrum?.isAvailable == true) spectrum = _spectrum;
+    } catch (error) {
+      spectrumError = '$error';
     }
-    return devices.first;
+    RgbLightingDevice? device;
+    try {
+      device = await _openRgb.loadKeyboard();
+    } catch (_) {
+      if (spectrum == null) rethrow;
+    }
+    _activeSpectrum = spectrum;
+    final profile = spectrum?.keyboardProfile;
+    if (profile != null && device == null) {
+      device = RgbLightingDevice(
+        index: 0,
+        name: 'Legion Keyboard',
+        type: 'Keyboard',
+        modes: const ['Direct', 'Static'],
+        activeMode: 'Direct',
+        leds: profile.ledValues.keys.toList(),
+      );
+    }
+    return (device: device, spectrumError: spectrumError);
   }
 
-  /// Applies a named [mode] (effect), optionally with a single [color] and
-  /// [brightness] (0–100).
-  Future<void> applyMode(
+  Future<void> applyLighting(
     RgbLightingDevice device,
-    String mode, {
-    Color? color,
-    int? brightness,
-  }) {
-    return _service.apply(
-      device: device.index,
-      mode: mode,
-      colorsHex: color == null ? null : [colorToOpenRgbHex(color)],
-      brightness: brightness,
-    );
+    RgbLightingSnapshot lighting, {
+    bool restoreBrightness = false,
+  }) async {
+    final mode = lighting.activeMode ?? 'Direct';
+    final spectrum = _activeSpectrum;
+    if (spectrum != null && (mode == 'Direct' || mode == 'Static')) {
+      if (!spectrum.paint(device.leds, lighting.keyColors)) {
+        throw StateError('The keyboard did not accept its colors.');
+      }
+      if (restoreBrightness) {
+        await setBrightness(device, lighting.brightness, mode: mode);
+      }
+    } else if (mode == 'Direct') {
+      await _openRgb.applyDirect(
+        device,
+        lighting.keyColors,
+        brightness: lighting.brightness,
+      );
+    } else {
+      if (restoreBrightness &&
+          spectrum != null &&
+          !spectrum.setHardwareBrightness(lighting.brightness)) {
+        throw StateError('The keyboard did not accept its brightness.');
+      }
+      await _openRgb.applyMode(
+        device,
+        mode,
+        color: lighting.modeColor ?? lighting.selectedColor,
+        brightness: lighting.brightness,
+      );
+    }
   }
 
-  /// Paints each LED in order via Direct mode (per-key colors).
-  Future<void> applyDirect(
+  Future<void> setBrightness(
     RgbLightingDevice device,
-    List<Color> colors, {
-    int? brightness,
-  }) {
-    return _service.apply(
-      device: device.index,
-      mode: 'Direct',
-      colorsHex: colors.map(colorToOpenRgbHex).toList(),
-      brightness: brightness,
-    );
+    int percent, {
+    required String? mode,
+  }) async {
+    final spectrum = _activeSpectrum;
+    if (spectrum == null) {
+      await _openRgb.setBrightness(device, percent);
+      return;
+    }
+    // Spectrum repaints Direct colors for brightness calibration. Firmware
+    // effects keep running when we change only the hardware level.
+    final accepted = mode == null || mode == 'Direct' || mode == 'Static'
+        ? spectrum.setBrightness(percent)
+        : spectrum.setHardwareBrightness(percent);
+    if (!accepted) {
+      throw StateError('The keyboard did not accept its brightness.');
+    }
   }
 
-  /// Sets brightness (0–100) without changing the mode.
-  Future<void> setBrightness(RgbLightingDevice device, int percent) {
-    return _service.apply(device: device.index, brightness: percent);
+  /// Spectrum can dim and restore the exact hardware level without repainting.
+  int? readBrightnessBeforeIdle() {
+    final spectrum = _activeSpectrum;
+    if (spectrum == null) return null;
+    final level = spectrum.readBrightnessLevel();
+    if (level == null) {
+      throw StateError(
+        'Could not read keyboard brightness. Check the keyboard connection in Lighting.',
+      );
+    }
+    return level;
+  }
+
+  Future<void> turnOff(RgbLightingDevice device) async {
+    if (_activeSpectrum != null) {
+      setBrightnessLevel(0);
+    } else {
+      await _openRgb.applyDirect(
+        device,
+        List.filled(device.ledCount, const Color(0xff000000)),
+      );
+    }
+  }
+
+  void setBrightnessLevel(int level) {
+    if (_activeSpectrum?.setBrightnessLevel(level) != true) {
+      throw StateError(
+        'The keyboard did not accept its brightness. Check the keyboard connection and retry.',
+      );
+    }
   }
 }

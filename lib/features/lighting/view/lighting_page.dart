@@ -12,7 +12,7 @@ import '../bloc/rgb_lighting_event.dart';
 import '../models/keyboard_layout.dart';
 import '../models/rgb_lighting_device.dart';
 import '../providers/lighting_provider.dart';
-import '../repository/rgb_lighting_repository.dart';
+import '../services/openrgb_cli_service.dart';
 import '../repository/keyboard_idle_store.dart';
 import '../services/spectrum_effects.dart';
 import 'keyboard_preview.dart';

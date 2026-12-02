@@ -39,11 +39,7 @@ final class RgbIdleSettingChanged extends RgbLightingEvent {
 }
 
 final class RgbDesktopIdleChanged extends RgbLightingEvent {
-  const RgbDesktopIdleChanged(this.idle, this.generation);
-  final bool idle;
-  final int generation;
-  @override
-  List<Object?> get props => [idle, generation];
+  const RgbDesktopIdleChanged();
 }
 
 final class RgbLightingQuitting extends RgbLightingEvent {
@@ -71,7 +67,7 @@ final class RgbModeSelected extends RgbLightingEvent {
   List<Object?> get props => [mode];
 }
 
-/// Change the paint/effect color (does not apply on its own).
+/// Select the brush color or recolor the keyboard in Static mode.
 final class RgbColorSelected extends RgbLightingEvent {
   const RgbColorSelected(this.color);
 

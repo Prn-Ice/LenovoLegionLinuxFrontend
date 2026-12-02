@@ -16,11 +16,12 @@ class RgbLightingState extends Equatable {
     this.idleMonitorAvailable = false,
     this.idleEnabled = false,
     this.idleTimeout = KeyboardIdleTimeout.oneMinute,
-    this.lightingApplied = false,
+    this.hasPainting = false,
     this.idleOff = false,
     this.device,
     this.activeMode,
     this.brightness = 100,
+    this.modeColor,
     this.selectedColor = const Color(0xFFD6409F),
     this.keyColors = const [],
     this.isLoading = false,
@@ -42,7 +43,7 @@ class RgbLightingState extends Equatable {
   final bool idleMonitorAvailable;
   final bool idleEnabled;
   final KeyboardIdleTimeout idleTimeout;
-  final bool lightingApplied;
+  final bool hasPainting;
   final bool idleOff;
 
   String? get idleUnavailableReason {
@@ -55,7 +56,7 @@ class RgbLightingState extends Equatable {
     if (!nativeAvailable && !(device?.modes.contains('Direct') ?? false)) {
       return 'This OpenRGB keyboard needs Direct mode to turn off when idle.';
     }
-    if (!nativeAvailable && !lightingApplied) {
+    if (!nativeAvailable && !hasPainting) {
       return 'Apply a color or profile so Legion can restore it after activity.';
     }
     return null;
@@ -72,6 +73,9 @@ class RgbLightingState extends Equatable {
 
   /// The color used to paint keys / tint color-modes.
   final Color selectedColor;
+
+  /// Tint last applied to the active firmware mode.
+  final Color? modeColor;
 
   /// Per-LED colors, indexed like [RgbLightingDevice.leds] (the Direct buffer).
   final List<Color> keyColors;
@@ -112,12 +116,13 @@ class RgbLightingState extends Equatable {
     bool? idleMonitorAvailable,
     bool? idleEnabled,
     KeyboardIdleTimeout? idleTimeout,
-    bool? lightingApplied,
+    bool? hasPainting,
     bool? idleOff,
     Object? device = _unset,
     Object? activeMode = _unset,
     int? brightness,
     Color? selectedColor,
+    Color? modeColor,
     List<Color>? keyColors,
     bool? isLoading,
     bool? isApplying,
@@ -135,7 +140,7 @@ class RgbLightingState extends Equatable {
       idleMonitorAvailable: idleMonitorAvailable ?? this.idleMonitorAvailable,
       idleEnabled: idleEnabled ?? this.idleEnabled,
       idleTimeout: idleTimeout ?? this.idleTimeout,
-      lightingApplied: lightingApplied ?? this.lightingApplied,
+      hasPainting: hasPainting ?? this.hasPainting,
       idleOff: idleOff ?? this.idleOff,
       device: device == _unset ? this.device : device as RgbLightingDevice?,
       activeMode: activeMode == _unset
@@ -143,6 +148,7 @@ class RgbLightingState extends Equatable {
           : activeMode as String?,
       brightness: brightness ?? this.brightness,
       selectedColor: selectedColor ?? this.selectedColor,
+      modeColor: modeColor ?? this.modeColor,
       keyColors: keyColors ?? this.keyColors,
       isLoading: isLoading ?? this.isLoading,
       isApplying: isApplying ?? this.isApplying,
@@ -169,12 +175,13 @@ class RgbLightingState extends Equatable {
     idleMonitorAvailable,
     idleEnabled,
     idleTimeout,
-    lightingApplied,
+    hasPainting,
     idleOff,
     device,
     activeMode,
     brightness,
     selectedColor,
+    modeColor,
     keyColors,
     isLoading,
     isApplying,
