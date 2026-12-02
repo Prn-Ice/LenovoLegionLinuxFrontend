@@ -10,6 +10,7 @@ import 'package:legion_frontend/app/app.dart';
 import 'package:legion_frontend/core/models/control_selectors.dart';
 import 'package:legion_frontend/core/models/power_profiles_daemon_snapshot.dart';
 import 'package:legion_frontend/core/providers/system_services_provider.dart';
+import 'package:legion_frontend/core/services/cpu_activity_service.dart';
 import 'package:legion_frontend/core/services/legion_cli_service.dart';
 import 'package:legion_frontend/core/models/control_capabilities.dart';
 import 'package:legion_frontend/core/services/legion_control_client.dart';
@@ -22,6 +23,7 @@ import 'package:legion_frontend/features/analytics/models/sensor_record.dart';
 import 'package:legion_frontend/features/automation/providers/automation_provider.dart';
 import 'package:legion_frontend/features/automation/repository/automation_repository.dart';
 import 'package:legion_frontend/features/lighting/providers/lighting_provider.dart';
+import 'package:legion_frontend/features/power/bloc/cpu_activity_cubit.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
@@ -238,6 +240,13 @@ class SafeApp {
       ProviderScope(
         overrides: _mergeOverrides([
           legionSysfsServiceProvider.overrideWithValue(sysfs),
+          cpuActivityProvider.overrideWith(
+            (ref) => CpuActivityCubit(CpuActivityService(
+              procRoot: '${directory.path}/proc',
+              irqRoot: '${directory.path}/sys/kernel/irq',
+              cgroupRoot: '${directory.path}/sys/fs/cgroup',
+            ))..refresh(),
+          ),
           legionControlClientProvider.overrideWith((ref) {
             final client = LegionControlClient(
               transport: _FixtureControl(this),

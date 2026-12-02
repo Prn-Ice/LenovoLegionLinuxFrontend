@@ -12,6 +12,8 @@ void main() {
     service = CpuActivityService(
       procRoot: root.path,
       irqRoot: '${root.path}/irq',
+      cgroupRoot: '${root.path}/groups',
+      ticksPerSecond: 100,
     );
   });
   tearDown(() => root.deleteSync(recursive: true));
@@ -28,15 +30,63 @@ void main() {
     int user, {
     int system = 0,
     int start = 42,
+    int parent = 1,
   }) {
     final dir = Directory('${root.path}/$pid')..createSync();
     final fields = ['R', ...List.filled(19, '0')];
+    fields[1] = '$parent';
     fields[11] = '$user';
     fields[12] = '$system';
     fields[19] = '$start';
     File('${dir.path}/stat')
         .writeAsStringSync('$pid ($name) ${fields.join(' ')}');
   }
+
+  test(
+    'attributes completed workers to the build and measures new workers',
+    () async {
+      const group =
+          '/user.slice/user@1000.service/app.slice/app-terminal.scope';
+      final dir = Directory('${root.path}/groups$group')
+        ..createSync(recursive: true);
+      final terminal = File('${dir.path}/cpu.stat')
+        ..writeAsStringSync('usage_usec 20000000\n');
+      final tab = Directory('${dir.path}/tab.scope')..createSync();
+      final usage = File('${tab.path}/cpu.stat')
+        ..writeAsStringSync('usage_usec 12000000\n');
+      final uptime = File('${root.path}/uptime')
+        ..writeAsStringSync('10.00 5.00');
+      void membership(int pid) =>
+          File('${root.path}/$pid/cgroup')
+              .writeAsStringSync('0::$group/tab.scope\n');
+      cpu(500);
+      process(10, 'terminal', 0);
+      File('${root.path}/10/cgroup').writeAsStringSync('0::$group\n');
+      process(11, 'make', 7);
+      process(12, 'cc1', 22, parent: 11);
+      membership(11);
+      membership(12);
+      await service.sample();
+
+      Directory('${root.path}/12').deleteSync(recursive: true);
+      cpu(900);
+      uptime.writeAsStringSync('11.00 5.00');
+      usage.writeAsStringSync('usage_usec 15800000\n');
+      terminal.writeAsStringSync('usage_usec 23900000\n');
+      process(20, 'cc1', 30, start: 1050, parent: 11);
+      membership(20);
+      // A long-running PID that becomes visible has CPU time from before the sample.
+      process(21, 'old process', 3000, start: 100);
+      final sample = (await service.sample())!;
+      expect(sample.busyPercent, 100);
+      expect(sample.processes.single, (pid: 20, name: 'cc1', percent: 7.5));
+      final build = sample.workloads.first;
+      expect(build.group, '$group/tab.scope');
+      expect(build.commands, ['make', 'cc1']);
+      expect(build.percent, 95);
+      expect(sample.workloads.last.percent, 2.5);
+    },
+  );
 
   test('ranks the five busiest visible processes across all cores', () async {
     cpu(100, interrupts: 'intr 315 200 115\n');

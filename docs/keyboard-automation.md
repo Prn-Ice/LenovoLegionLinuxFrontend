@@ -28,7 +28,6 @@ assignments in
 `~/.config/legion_frontend/automation_rules.json`. Named profile contents remain
 in the existing `rgb_lighting` Hive box.
 
-Rapid charging is a normal setting in **Power**, using the existing battery
-hardware readback. It can be configured while unplugged but only charges with
-external power. The Dashboard shortcut remains available. Fan-preset switching
-can be handled by the upstream `legiond` service.
+Use **Rapid charge** on the Dashboard to set the charging preference. You can
+set it while unplugged. Fast charging starts when you connect external power.
+The upstream `legiond` service can switch fan presets.

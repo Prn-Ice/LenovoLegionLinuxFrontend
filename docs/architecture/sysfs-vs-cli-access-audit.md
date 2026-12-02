@@ -62,7 +62,7 @@ Used for features that have dedicated `enable/disable` subcommands in legion_cli
 |---|---|---|
 | `hybrid_mode` | `hybrid-mode-enable` / `hybrid-mode-disable` | dashboard |
 | `battery_conservation` | `batteryconservation-enable/disable` | battery (shared with Dashboard) |
-| `rapid_charging` | `rapid-charging-enable/disable` | battery (shared with Dashboard and Power) |
+| `rapid_charging` | `rapid-charging-enable/disable` | Battery state supplies the Dashboard switch |
 | `always_on_usb` | `always-on-usb-charging-enable/disable` | battery |
 | `touchpad` | `touchpad-enable/disable` | devices |
 | `fn_lock` | `fnlock-enable/disable` | devices |
