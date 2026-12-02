@@ -26,7 +26,9 @@ class CpuActivityCard extends StatelessWidget {
         key: const PageStorageKey('power-cpu-activity'),
         shape: border,
         collapsedShape: border,
-        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        // Standard density gives the gauge its full height in the leading slot.
+        visualDensity: VisualDensity.standard,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         leading: MetricGauge(
