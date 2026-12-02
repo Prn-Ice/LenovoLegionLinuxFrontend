@@ -259,6 +259,7 @@ class SettingsPage extends ConsumerWidget {
     return AppPageBody(
       errorMessage:
           state.loginErrorMessage ??
+          state.telemetryErrorMessage ??
           state.appearanceErrorMessage ??
           readings.errorMessage ??
           bootLogoState.errorMessage ??
@@ -281,7 +282,9 @@ class SettingsPage extends ConsumerWidget {
                       title: 'Start at login',
                       value: state.startAtLogin ?? false,
                       subtitle: state.startAtLogin == null
-                          ? ref.watch(loginStartStoreProvider)?.unavailableReason ??
+                          ? ref
+                                    .watch(loginStartStoreProvider)
+                                    ?.unavailableReason ??
                                 'Open the installed app to manage login startup.'
                           : 'Start in the tray when you sign in. If the tray is unavailable, the window opens.',
                       onChanged: state.startAtLogin == null
@@ -289,6 +292,22 @@ class SettingsPage extends ConsumerWidget {
                           : (enabled) => ref
                                 .read(settingsBlocProvider.bloc)
                                 .add(LoginStartChanged(enabled)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                _SettingsSection(
+                  title: "Telemetry",
+                  children: [
+                    YaruSwitchButton(
+                      title: const Text("Record telemetry in the background"),
+                      subtitle: const Text(
+                        "Log fan speeds and temperatures every 30 seconds while Legion is minimized or in the tray. Recording uses extra power.",
+                      ),
+                      value: state.backgroundTelemetry,
+                      onChanged: (enabled) => ref
+                          .read(settingsBlocProvider.bloc)
+                          .add(BackgroundTelemetryChanged(enabled)),
                     ),
                   ],
                 ),

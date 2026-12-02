@@ -1,6 +1,7 @@
 import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/providers/system_services_provider.dart';
+import '../../../core/providers/window_polling.dart';
 import '../bloc/fans_bloc.dart';
 import '../bloc/fans_event.dart';
 import '../bloc/fans_state.dart';
@@ -18,5 +19,8 @@ final fansRepositoryProvider = Provider<FansRepository>((ref) {
 
 final fansBlocProvider = BlocProvider.autoDispose<FansBloc, FansState>((ref) {
   final repository = ref.watch(fansRepositoryProvider);
-  return FansBloc(repository: repository)..add(const FansStarted());
+  return FansBloc(
+    polling: ref.watch(windowPollingProvider),
+    repository: repository,
+  )..add(const FansStarted());
 });

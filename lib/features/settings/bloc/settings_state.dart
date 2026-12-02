@@ -8,6 +8,8 @@ class SettingsState extends Equatable {
     required this.yaruVariant,
     this.accentFollowsPowerMode = false,
     this.appearanceErrorMessage,
+    this.backgroundTelemetry = false,
+    this.telemetryErrorMessage,
     this.startAtLogin,
     this.loginErrorMessage,
   });
@@ -21,6 +23,8 @@ class SettingsState extends Equatable {
   final YaruVariant? yaruVariant;
   final bool accentFollowsPowerMode;
   final String? appearanceErrorMessage;
+  final bool backgroundTelemetry;
+  final String? telemetryErrorMessage;
   final bool? startAtLogin;
   final String? loginErrorMessage;
 
@@ -29,10 +33,16 @@ class SettingsState extends Equatable {
     Object? yaruVariant = _unset,
     bool? accentFollowsPowerMode,
     Object? appearanceErrorMessage = _unset,
+    bool? backgroundTelemetry,
+    Object? telemetryErrorMessage = _unset,
     Object? startAtLogin = _unset,
     Object? loginErrorMessage = _unset,
   }) => SettingsState(
     themeMode: themeMode ?? this.themeMode,
+    backgroundTelemetry: backgroundTelemetry ?? this.backgroundTelemetry,
+    telemetryErrorMessage: telemetryErrorMessage == _unset
+        ? this.telemetryErrorMessage
+        : telemetryErrorMessage as String?,
     startAtLogin: startAtLogin == _unset
         ? this.startAtLogin
         : startAtLogin as bool?,
@@ -55,6 +65,8 @@ class SettingsState extends Equatable {
     yaruVariant,
     accentFollowsPowerMode,
     appearanceErrorMessage,
+    backgroundTelemetry,
+    telemetryErrorMessage,
     startAtLogin,
     loginErrorMessage,
   ];

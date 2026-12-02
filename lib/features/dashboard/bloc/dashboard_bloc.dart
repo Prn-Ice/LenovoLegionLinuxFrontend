@@ -1,8 +1,7 @@
-import 'dart:async';
-
 import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/models/app_failure.dart';
+import '../../../core/providers/window_polling.dart';
 import '../repository/dashboard_repository.dart';
 import 'dashboard_event.dart';
 import 'dashboard_state.dart';
@@ -10,6 +9,7 @@ import 'dashboard_state.dart';
 class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
   DashboardBloc({
     required this._repository,
+    this._polling = const PollingSchedule(),
     this._pollInterval = const Duration(seconds: 3),
   }) : super(DashboardState.initial()) {
     on<DashboardStarted>(_onStarted);
@@ -26,7 +26,8 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
   final DashboardRepository _repository;
   final Duration _pollInterval;
 
-  Timer? _pollTimer;
+  final PollingSchedule _polling;
+  void Function()? _stopPolling;
   bool _started = false;
   bool _refreshInFlight = false;
 
@@ -39,13 +40,13 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     }
 
     _started = true;
-    await _loadStatus(emit, showLoading: true);
+    if (_polling.isEnabled) await _loadStatus(emit, showLoading: true);
 
     if (isClosed || emit.isDone) {
       return;
     }
 
-    _pollTimer = Timer.periodic(_pollInterval, (_) {
+    _stopPolling = _polling.every(_pollInterval, () {
       if (!isClosed) {
         add(const DashboardTicked());
       }
@@ -63,6 +64,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     DashboardTicked event,
     Emitter<DashboardState> emit,
   ) async {
+    if (!_polling.isEnabled) return;
     if (state.isApplying) {
       return;
     }
@@ -212,7 +214,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
 
   @override
   Future<void> close() {
-    _pollTimer?.cancel();
+    _stopPolling?.call();
     return super.close();
   }
 }

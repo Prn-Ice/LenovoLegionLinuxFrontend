@@ -36,6 +36,9 @@ import '../../power/bloc/cpu_activity_cubit.dart';
 import '../../power/bloc/power_event.dart';
 import '../../power/providers/power_provider.dart';
 import '../../power/view/power_page.dart';
+import '../../analytics/bloc/analytics_event.dart';
+import '../../analytics/providers/analytics_provider.dart';
+import '../../settings/providers/settings_provider.dart';
 import '../../settings/view/settings_page.dart';
 import '../bloc/navigation_event.dart';
 import '../models/app_section.dart';
@@ -61,6 +64,15 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
   @override
   void initState() {
     super.initState();
+    ref.listenManual(
+      settingsBlocProvider.select((s) => s.backgroundTelemetry),
+      (_, enabled) {
+        if (enabled) {
+          ref.read(analyticsBlocProvider.bloc).add(const AnalyticsStarted());
+        }
+      },
+      fireImmediately: true,
+    );
     // Start Lighting on launch so it reapplies the user's last keyboard edit.
     if (ref.read(rgbLightingStoreProvider).hasSavedLighting ||
         ref.read(keyboardIdleStoreProvider)?.enabled == true) {
@@ -187,6 +199,8 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
 
   @override
   Widget build(BuildContext context) {
+    // History can keep recording after the page that started it closes.
+    ref.watch(telemetryPollingProvider);
     ref.watch(automationRuntimeProvider);
     final keyboardError =
         ref.watch(automationBlocProvider).config.profiles.isNotEmpty

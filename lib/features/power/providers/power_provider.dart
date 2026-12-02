@@ -1,6 +1,7 @@
 import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/providers/system_services_provider.dart';
+import '../../../core/providers/window_polling.dart';
 import '../bloc/power_bloc.dart';
 import '../bloc/power_event.dart';
 import '../bloc/power_state.dart';
@@ -22,5 +23,8 @@ final powerBlocProvider = BlocProvider.autoDispose<PowerBloc, PowerState>((
   ref,
 ) {
   final repository = ref.watch(powerRepositoryProvider);
-  return PowerBloc(repository: repository)..add(const PowerStarted());
+  return PowerBloc(
+    polling: ref.watch(windowPollingProvider),
+    repository: repository,
+  )..add(const PowerStarted());
 });

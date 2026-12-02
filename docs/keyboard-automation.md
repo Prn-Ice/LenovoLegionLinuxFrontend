@@ -5,11 +5,10 @@ Performance, or Custom in **Automation**. Each mode starts at **Leave unchanged*
 The app applies assignments when it opens and when its observed power mode
 changes. Selecting a profile for the current mode also applies it immediately.
 
-Keep the app open for automatic switching. The existing dashboard poll observes
-changes from Fn+Q, the CLI, desktop power settings, and this app; the keyboard
-may change after a short delay. Closing the app stops software lighting
-animations and automatic switching. Static colors and firmware effects remain
-on the keyboard.
+Legion watches the Linux platform profile when you assign a keyboard profile.
+Switching works while the window is open, minimized, or in the tray. Choosing
+**Quit** stops automatic switching and software animations. Static colors and
+firmware effects stay on the keyboard.
 
 Profiles use the existing native Spectrum or OpenRGB backend. Software region
 animations require native Spectrum support. The app reports missing profiles,

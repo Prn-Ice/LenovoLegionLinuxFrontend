@@ -13,6 +13,13 @@ sealed class AppearanceChanged extends SettingsEvent {
   const AppearanceChanged();
 }
 
+final class BackgroundTelemetryChanged extends SettingsEvent {
+  const BackgroundTelemetryChanged(this.enabled);
+  final bool enabled;
+  @override
+  List<Object?> get props => [enabled];
+}
+
 final class LoginStartChanged extends SettingsEvent {
   const LoginStartChanged(this.enabled);
   final bool enabled;

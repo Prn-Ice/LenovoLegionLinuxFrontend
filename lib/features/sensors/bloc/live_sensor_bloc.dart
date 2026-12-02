@@ -1,8 +1,7 @@
-import 'dart:async';
-
 import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/models/app_failure.dart';
+import '../../../core/providers/window_polling.dart';
 import '../repository/live_sensor_repository.dart';
 import 'live_sensor_event.dart';
 import 'live_sensor_state.dart';
@@ -10,6 +9,7 @@ import 'live_sensor_state.dart';
 class LiveSensorBloc extends Bloc<LiveSensorEvent, LiveSensorState> {
   LiveSensorBloc({
     required this._repository,
+    this._polling = const PollingSchedule(),
     this._pollInterval = const Duration(seconds: 2),
   }) : super(LiveSensorState.initial()) {
     on<LiveSensorStarted>(_onStarted);
@@ -19,7 +19,8 @@ class LiveSensorBloc extends Bloc<LiveSensorEvent, LiveSensorState> {
   final LiveSensorRepository _repository;
   final Duration _pollInterval;
 
-  Timer? _pollTimer;
+  final PollingSchedule _polling;
+  void Function()? _stopPolling;
   bool _started = false;
   bool _refreshInFlight = false;
 
@@ -29,11 +30,11 @@ class LiveSensorBloc extends Bloc<LiveSensorEvent, LiveSensorState> {
   ) async {
     if (_started) return;
     _started = true;
-    await _reload(emit);
+    if (_polling.isEnabled) await _reload(emit);
     if (isClosed) return;
-    _pollTimer = Timer.periodic(
+    _stopPolling = _polling.every(
       _pollInterval,
-      (_) => add(const LiveSensorTicked()),
+      () => add(const LiveSensorTicked()),
     );
   }
 
@@ -41,6 +42,7 @@ class LiveSensorBloc extends Bloc<LiveSensorEvent, LiveSensorState> {
     LiveSensorTicked event,
     Emitter<LiveSensorState> emit,
   ) async {
+    if (!_polling.isEnabled) return;
     await _reload(emit);
   }
 
@@ -83,7 +85,7 @@ class LiveSensorBloc extends Bloc<LiveSensorEvent, LiveSensorState> {
 
   @override
   Future<void> close() {
-    _pollTimer?.cancel();
+    _stopPolling?.call();
     return super.close();
   }
 }

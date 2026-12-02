@@ -8,6 +8,8 @@ import 'package:yaru/yaru.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app/app.dart';
+import 'core/providers/window_polling.dart';
+import 'features/settings/repository/background_telemetry_store.dart';
 import 'app/view/package_power_prompt.dart';
 import 'features/lighting/providers/lighting_provider.dart';
 import 'features/lighting/repository/keyboard_idle_store.dart';
@@ -41,6 +43,9 @@ Future<void> main(List<String> args) async {
       loginStartStoreProvider.overrideWithValue(
         LoginStartStore(Platform.environment),
       ),
+      backgroundTelemetryStoreProvider.overrideWithValue(
+        BackgroundTelemetryStore(preferences),
+      ),
       appearanceStoreProvider.overrideWithValue(AppearanceStore(preferences)),
       dashboardReadingsStoreProvider.overrideWithValue(
         DashboardReadingsStore(preferences),
@@ -50,6 +55,14 @@ Future<void> main(List<String> args) async {
       ),
     ],
   );
+  final visibility = container.read(windowVisibleProvider.notifier);
+  visibility.setVisible(!startHidden);
+  final firstVisible = Completer<void>();
+  final windowChanges = window.states().listen((state) {
+    final visible = state.isVisible == true && state.isMinimized != true;
+    visibility.setVisible(visible);
+    if (visible && !firstVisible.isCompleted) firstVisible.complete();
+  });
   final trayTransport = DBusTrayTransport();
   final tray = AppWindowTray(
     tray: PlatformTray(trayTransport),
@@ -61,7 +74,10 @@ Future<void> main(List<String> args) async {
         await container.read(rgbLightingBlocProvider.bloc).prepareToQuit();
       }
     },
-    closeWindow: windowManager.destroy,
+    closeWindow: () async {
+      await windowManager.destroy();
+      await windowChanges.cancel();
+    },
   );
   await windowManager.ensureInitialized();
   windowManager.addListener(tray);
@@ -72,7 +88,7 @@ Future<void> main(List<String> args) async {
       child: LegionFrontendApp(
         home: NavigationShell(
           onReady: (context, ref) async {
-            if (startHidden) await _waitForVisibleWindow(window);
+            if (startHidden) await firstVisible.future;
             if (context.mounted) await requestPackagePowerAccess(context, ref);
           },
         ),
@@ -80,16 +96,4 @@ Future<void> main(List<String> args) async {
     ),
   );
   unawaited(tray.start(startHidden: startHidden));
-}
-
-Future<void> _waitForVisibleWindow(YaruWindowInstance window) async {
-  final visible = Completer<void>();
-  final changes = window.states().listen((state) {
-    if (state.isVisible == true && !visible.isCompleted) visible.complete();
-  });
-  try {
-    if ((await window.state()).isVisible != true) await visible.future;
-  } finally {
-    await changes.cancel();
-  }
 }

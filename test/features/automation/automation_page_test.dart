@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/features/automation/models/automation_config.dart';
 import 'package:legion_frontend/features/automation/providers/automation_provider.dart';
+import 'package:legion_frontend/features/automation/providers/automation_runtime_provider.dart';
 import 'package:legion_frontend/features/automation/view/automation_page.dart';
 import 'package:legion_frontend/features/dashboard/providers/dashboard_provider.dart';
 import 'package:legion_frontend/features/lighting/providers/lighting_provider.dart';
@@ -22,6 +23,7 @@ void main() {
         overrides: [
           automationRepositoryProvider.overrideWithValue(assignments),
           dashboardRepositoryProvider.overrideWithValue(ObservedPowerMode()),
+          platformProfileProvider.overrideWith((ref) async => 'balanced'),
           openRgbServiceProvider.overrideWithValue(RecordingKeyboard()),
           spectrumRgbRepositoryProvider.overrideWithValue(NoNativeKeyboard()),
           rgbLightingStoreProvider.overrideWithValue(profiles),

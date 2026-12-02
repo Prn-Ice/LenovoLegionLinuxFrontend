@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:legion_frontend/features/settings/view/settings_page.dart';
+import 'package:legion_frontend/features/analytics/models/sensor_record.dart';
 import 'package:legion_frontend/features/settings/repository/appearance_store.dart';
 
 import 'scenarios/settings_diagnostics_journey.dart';
@@ -44,7 +45,14 @@ void main() {
     final persisted = preferences.get(AppearanceStore.key);
     expect(persisted, isA<Map>());
     expect((persisted as Map)['themeMode'], 'dark');
+    final history = Hive.box<SensorRecord>("sensor_records");
+    final samplesBeforeLaunch = history.length;
     await app.launch(additionalOverrides: safeSettingsOverrides());
+    await waitFor(
+      tester,
+      () => history.length > samplesBeforeLaunch,
+      description: "saved preference starts telemetry at launch",
+    );
     await openSettings(tester);
     await waitFor(tester, () {
       final settings = tester.element(find.byType(SettingsPage));

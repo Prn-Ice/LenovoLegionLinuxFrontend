@@ -47,6 +47,14 @@ void main() {
           'dark',
       description: 'dark appearance persisted',
     );
+    final recording = find.text("Record telemetry in the background");
+    await tester.ensureVisible(recording);
+    await tester.tap(recording);
+    await waitFor(
+      tester,
+      () => Hive.box<dynamic>("preferences").get("backgroundTelemetry") == true,
+      description: "background recording enabled",
+    );
     await File('${fixture.path}/$_pidMarker').writeAsString('$pid\n');
     expect(tester.takeException(), isNull);
   });

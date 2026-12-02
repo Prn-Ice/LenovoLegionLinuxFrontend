@@ -1,6 +1,7 @@
 import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/providers/system_services_provider.dart';
+import '../../../core/providers/window_polling.dart';
 import '../bloc/dashboard_bloc.dart';
 import '../bloc/dashboard_event.dart';
 import '../bloc/dashboard_state.dart';
@@ -20,6 +21,8 @@ final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
 final dashboardBlocProvider =
     BlocProvider.autoDispose<DashboardBloc, DashboardState>((ref) {
       final repository = ref.watch(dashboardRepositoryProvider);
-      return DashboardBloc(repository: repository)
-        ..add(const DashboardStarted());
+      return DashboardBloc(
+        polling: ref.watch(windowPollingProvider),
+        repository: repository,
+      )..add(const DashboardStarted());
     });
