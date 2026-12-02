@@ -82,6 +82,8 @@ precedence; this does not install Ponytail or add its modes and commands.
 - Keep Blocs boring. Start with an ordinary event handler that reads the event,
   awaits the work, and emits the result. Use a standard Bloc event transformer
   when the feature needs a particular order or must handle overlapping events.
+- Build desktop controls with Yaru. Match the controls already on the page and
+  use the [Flutter UI guide](references/flutter-ui.md) when choosing a fallback.
 - Prefer native framework patterns. Explain the problem, simpler alternative,
   and trade-off before introducing unfamiliar coordination or custom abstractions.
 - Follow the **Standard workflows and simple solutions** rules in `AGENTS.md`

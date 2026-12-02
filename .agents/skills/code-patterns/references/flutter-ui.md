@@ -27,8 +27,11 @@ meaningful region or repeated responsibility, not a widget per expression.
 Feature boundaries watch state and dispatch commands; presentation components
 receive values and callbacks. Simple presentation state may stay local.
 
-Prefer a shared component, then a suitable native Yaru/Flutter control, before
-inventing an interaction. Do not replace native keyboard, press, hover, focus,
+Start with the Yaru pattern already used for the same task on the page. Reuse
+a shared component when it implements that pattern. For a new control, look in
+Yaru first. Fall back to Flutter or Material only when Yaru lacks the needed
+behavior. For example, Lighting uses a trailing `YaruSwitch` for on/off choices
+and a `YaruPopupMenuButton` for durations. Do not replace native keyboard, press, hover, focus,
 or semantics behavior merely to achieve a small styling difference. Before
 changing a shared default, find its callers and verify the affected surfaces.
 
