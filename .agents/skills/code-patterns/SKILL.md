@@ -79,6 +79,9 @@ precedence; this does not install Ponytail or add its modes and commands.
 - Use ordinary co-located Riverbloc providers. Bloc/Cubit owns feature behavior;
   Riverpod supplies dependencies and disposal. Do not rewrite a sound Bloc just
   to reduce boilerplate or migrate it to a Notifier during maintenance.
+- Keep Blocs boring. Start with an ordinary event handler that reads the event,
+  awaits the work, and emits the result. Use a standard Bloc event transformer
+  when the feature needs a particular order or must handle overlapping events.
 - Prefer native framework patterns. Explain the problem, simpler alternative,
   and trade-off before introducing unfamiliar coordination or custom abstractions.
 - Follow the **Standard workflows and simple solutions** rules in `AGENTS.md`

@@ -232,22 +232,21 @@ class _LightingPageState extends ConsumerState<LightingPage> {
                       : null,
                 ),
                 if (rgb.idleEnabled)
-                  DropdownButton<KeyboardIdleTimeout>(
-                    value: rgb.idleTimeout,
-                    items: [
+                  YaruPopupMenuButton<KeyboardIdleTimeout>(
+                    tooltip: 'Idle timeout',
+                    initialValue: rgb.idleTimeout,
+                    enabled: rgb.idleUnavailableReason == null,
+                    itemBuilder: (context) => [
                       for (final timeout in KeyboardIdleTimeout.values)
-                        DropdownMenuItem(
+                        YaruCheckedPopupMenuItem(
                           value: timeout,
+                          checked: timeout == rgb.idleTimeout,
                           child: Text(timeout.label),
                         ),
                     ],
-                    onChanged: rgb.idleUnavailableReason != null
-                        ? null
-                        : (timeout) {
-                            if (timeout != null) {
-                              rgbBloc.add(RgbIdleSettingChanged(true, timeout));
-                            }
-                          },
+                    onSelected: (timeout) =>
+                        rgbBloc.add(RgbIdleSettingChanged(true, timeout)),
+                    child: Text(rgb.idleTimeout.label),
                   ),
               ],
             ),
