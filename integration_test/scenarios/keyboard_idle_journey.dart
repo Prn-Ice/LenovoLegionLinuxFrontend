@@ -3,6 +3,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:legion_frontend/features/lighting/providers/lighting_provider.dart';
 import 'package:legion_frontend/features/lighting/repository/keyboard_idle_store.dart';
+import 'package:yaru/yaru.dart';
 
 import '../../test/support/fake_desktop_idle_monitor.dart';
 import '../support/journey.dart';
@@ -40,9 +41,16 @@ void main() {
       description: 'desktop idle watch',
     );
     expect(preferences.enabled, isTrue);
-    await tester.tap(find.text('1 minute'));
+    final timeoutMenu = find.byTooltip('Idle timeout');
+    await tester.ensureVisible(timeoutMenu);
+    await tester.tap(timeoutMenu);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('30 seconds').last);
+    await tester.tap(
+      find.widgetWithText(
+        YaruCheckedPopupMenuItem<KeyboardIdleTimeout>,
+        '30 seconds',
+      ),
+    );
     await waitFor(
       tester,
       () =>
