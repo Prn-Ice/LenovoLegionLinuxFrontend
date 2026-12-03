@@ -58,7 +58,7 @@ void main() {
         );
         final layoutNames = [
           for (final row in profile.layout.rows)
-            for (final cap in [...row.main, ...row.nav, ...row.numpad])
+            for (final cap in [...row.main, ...row.numpad])
               if (!cap.isGap) cap.led,
           ...profile.layout.neonLeds,
         ];

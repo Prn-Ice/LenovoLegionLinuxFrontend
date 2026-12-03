@@ -179,6 +179,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('0x048d:0xc987'), findsOneWidget);
       expect(find.text('Spectrum / gen7And8'), findsOneWidget);
+      expect(find.text('Legion ANSI with numpad'), findsOneWidget);
       expect(tester.takeException(), isNull);
       if (visualReview) {
         final boundary =

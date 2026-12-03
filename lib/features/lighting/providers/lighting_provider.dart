@@ -81,6 +81,10 @@ final rgbLightingBlocProvider = BlocProvider<RgbLightingBloc, RgbLightingState>(
     final repository = RgbLightingRepository(
       openRgb: ref.watch(openRgbServiceProvider),
       spectrum: ref.watch(spectrumRgbRepositoryProvider),
+      readProductName: () async {
+        if (!ref.mounted) return null;
+        return ref.read(legionSysfsServiceProvider).readDeviceProductName();
+      },
     );
     final store = ref.watch(rgbLightingStoreProvider);
     return RgbLightingBloc(
