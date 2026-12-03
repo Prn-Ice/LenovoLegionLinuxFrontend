@@ -1,6 +1,15 @@
-// Dashboard and other live views use windowPollingProvider to refresh readings
-// while the window is visible. The telemetry recorder uses its own schedule
-// so it can also run when the user enables background recording.
+// In lib/features/dashboard/providers/dashboard_provider.dart,
+// dashboardBlocProvider passes windowPollingProvider's schedule to DashboardBloc.
+// DashboardBloc._onStarted uses every() to add DashboardTicked every three
+// seconds while the window is visible. DashboardBloc._onTicked refreshes the
+// dashboard through DashboardRepository.loadSnapshot().
+//
+// In lib/features/analytics/providers/analytics_provider.dart,
+// analyticsBlocProvider passes telemetryPollingProvider's schedule to
+// AnalyticsBloc. While collection is on, AnalyticsBloc handles AnalyticsTicked
+// every 30 seconds and calls AnalyticsRepository.recordReading() to save a
+// sensor sample. That schedule allows ticks while the window is visible or
+// the user has enabled background recording.
 
 import 'dart:async';
 
@@ -49,8 +58,10 @@ class PollingSchedule {
   /// stops future ticks. A reading already underway can finish. Enabling it
   /// again calls [tick] immediately so the view shows a fresh reading.
   ///
-  /// Each call owns a timer and returns a callback that cancels it and removes
-  /// its listener. The Bloc calls that callback when it stops polling or closes.
+  /// Returns a function that cancels this timer and removes its listener.
+  /// DashboardBloc stores it in `_stopPolling` and calls it in `close()`.
+  /// Removing the listener prevents a later window restore from restarting
+  /// polling for a Bloc that has closed.
   VoidCallback every(Duration interval, VoidCallback tick) {
     Timer? timer;
     void start() => timer = Timer.periodic(interval, (_) => tick());

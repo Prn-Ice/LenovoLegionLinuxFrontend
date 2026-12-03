@@ -27,6 +27,8 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
   final Duration _pollInterval;
 
   final PollingSchedule _polling;
+  // Set by _onStarted. Calling it stops our timer and removes its window
+  // visibility listener. It stays null if the Bloc closes before subscribing.
   void Function()? _stopPolling;
   bool _started = false;
   bool _refreshInFlight = false;

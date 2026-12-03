@@ -61,7 +61,8 @@ precedence; this does not install Ponytail or add its modes and commands.
 - Write for the developer who opens one file first. When its purpose depends
   on code elsewhere, give that context in the file. Repeat a detail from a
   caller or guide when it explains who uses the code, what triggers it, or
-  who stops it.
+  who stops it. Name the provider, event, or method the reader can look up.
+  Give the source path when the feature name alone leaves its location unclear.
 - For an unfamiliar flow, start with its purpose. Name the main method, who
   calls it, and the helper that makes the next decision. Describe the actual
   check in plain words. A helper's comment should stand on its own: say what
