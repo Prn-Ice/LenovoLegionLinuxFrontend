@@ -58,6 +58,10 @@ precedence; this does not install Ponytail or add its modes and commands.
 
 ## Keep the behavior visible
 
+- Write for the developer who opens one file first. When its purpose depends
+  on code elsewhere, give that context in the file. Repeat a detail from a
+  caller or guide when it explains who uses the code, what triggers it, or
+  who stops it.
 - For an unfamiliar flow, start with its purpose. Name the main method, who
   calls it, and the helper that makes the next decision. Describe the actual
   check in plain words. A helper's comment should stand on its own: say what
