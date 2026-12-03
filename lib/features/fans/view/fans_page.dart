@@ -76,7 +76,8 @@ class _FansPageState extends ConsumerState<FansPage> {
           isApplying: state.isApplying,
           sharedSpeedOnly: state.fanCurve?.schema == FanCurveSchema.speedOnly,
           presetsEnabled:
-              state.fanCurve?.canEdit == true && !state.fanCurveCapabilityStale,
+              state.fanCurve?.canApplyPreset == true &&
+              !state.fanCurveCapabilityStale,
           onChannelChanged: (channel) => setState(() => _channel = channel),
           onPresetSelected: (preset) => _applyPreset(context, preset, bloc),
         ),

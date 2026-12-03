@@ -182,6 +182,7 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final accentScheme = scheme.copyWith(primary: widget.accent);
+    final sharedCurve = widget.curve.schema == FanCurveSchema.speedOnly;
 
     return Theme(
       data: theme.copyWith(colorScheme: accentScheme),
@@ -190,7 +191,7 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
         children: [
           SurfaceCard(
             padding: const EdgeInsets.all(18),
-            child: widget.curve.schema == FanCurveSchema.speedOnly
+            child: sharedCurve
                 ? _FanStepChart(
                     curve: widget.curve,
                     channel: widget.channel,
@@ -216,7 +217,7 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
                     onPointChanged: _changePoint,
                   ),
           ),
-          if (widget.curve.schema != FanCurveSchema.speedOnly) ...[
+          if (!sharedCurve) ...[
             const SizedBox(height: 12),
             if (widget.curve.points.isNotEmpty)
               _FanCurveSummary(
@@ -227,8 +228,7 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
                 accent: widget.accent,
               ),
           ],
-          if (widget.curve.schema != FanCurveSchema.speedOnly &&
-              widget.curve.points.isNotEmpty) ...[
+          if (!sharedCurve && widget.curve.points.isNotEmpty) ...[
             const SizedBox(height: 12),
             SurfaceCard(
               padding: EdgeInsets.zero,
@@ -253,6 +253,16 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
                 ),
               ),
             ),
+          ],
+          if (sharedCurve && widget.curve.canEdit) ...[
+            const SizedBox(height: 12),
+            SurfaceCard(
+              padding: const EdgeInsets.all(16),
+              child: _sharedLevelControls(),
+            ),
+          ],
+          if ((!sharedCurve && widget.curve.points.isNotEmpty) ||
+              (sharedCurve && widget.curve.canEdit)) ...[
             const SizedBox(height: 12),
             SurfaceCard(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -272,6 +282,57 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _sharedLevelControls() {
+    final curve = widget.curve;
+    final index = _selectedIndex;
+    final selectedLevel = curve.points[index].fan1Level!;
+
+    String levelLabel(int level) {
+      final rpm = curve.rpmAtLevel(level, widget.channel);
+      return rpm == null ? 'Level $level' : 'Level $level · $rpm RPM';
+    }
+
+    return Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        YaruPopupMenuButton<int>(
+          key: const ValueKey('fan-level-point'),
+          initialValue: index,
+          enabled: _canEdit,
+          tooltip: 'Choose a fan point',
+          itemBuilder: (_) => [
+            for (var point = 0; point < curve.points.length; point++)
+              YaruCheckedPopupMenuItem(
+                value: point,
+                checked: point == index,
+                child: Text('Point ${point + 1}'),
+              ),
+          ],
+          onSelected: _selectPoint,
+          child: Text('Point ${index + 1}'),
+        ),
+        YaruPopupMenuButton<int>(
+          key: const ValueKey('fan-level-value'),
+          initialValue: selectedLevel,
+          enabled: _canEdit,
+          tooltip: 'Choose a shared fan speed level',
+          itemBuilder: (_) => [
+            for (final level in curve.levelChoices(index))
+              PopupMenuItem(value: level, child: Text(levelLabel(level))),
+          ],
+          onSelected: (level) {
+            if (_canEdit && curve == widget.curve) {
+              _changePoint(index, curve.pointAtLevel(index, level));
+            }
+          },
+          child: Text('Level $selectedLevel'),
+        ),
+      ],
     );
   }
 }
@@ -314,17 +375,27 @@ class _FanStepChart extends StatelessWidget {
         Text('Fan speed steps', style: theme.textTheme.titleSmall),
         const SizedBox(height: 4),
         Text(
-          curve.writeStatus == FanCurveWriteStatus.unvalidated
-              ? "You can't edit these steps yet because writes have not been "
-                    'validated on this laptop. Current readings remain available.'
-              : "You can't edit these yet. Your laptop's firmware may not support "
-                    'fan curve editing. Confirm on the LenovoLegionLinux '
-                    'compatible models list:',
+          switch (curve.writeStatus) {
+            FanCurveWriteStatus.supported =>
+              curve.canEdit ? 'Each point sets one speed level for both fans.' : 'Editing requires a complete RPM table with distinct speed levels.',
+            FanCurveWriteStatus.requiresAc =>
+              'Connect AC power to edit the fan levels.',
+            FanCurveWriteStatus.requiresCustom =>
+              'Select Custom mode on the Power page to edit the fan levels.',
+            FanCurveWriteStatus.readOnly =>
+              'The driver is running in read-only mode.',
+            FanCurveWriteStatus.unvalidated =>
+              'The driver requires fan-table write validation for this model.',
+            _ =>
+              'The installed driver hasn’t confirmed write support for this '
+                  'table. See the LenovoLegionLinux compatible models list.',
+          },
           style: theme.textTheme.bodySmall?.copyWith(
             color: scheme.onSurface.withValues(alpha: 0.7),
           ),
         ),
-        if (curve.writeStatus != FanCurveWriteStatus.unvalidated) ...[
+        if (curve.writeStatus == FanCurveWriteStatus.unsupported ||
+            curve.writeStatus == FanCurveWriteStatus.unreadable) ...[
           const SizedBox(height: 2),
           SelectableText(
             _compatibleModelsUrl,

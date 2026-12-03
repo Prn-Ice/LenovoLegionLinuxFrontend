@@ -227,9 +227,18 @@ class FansBloc extends Bloc<FansEvent, FansState> {
       return;
     }
 
+    var point = event.point;
+    if (current.schema == FanCurveSchema.speedOnly) {
+      final level = point.fan1Level;
+      if (level == null || !current.levelChoices(event.index).contains(level)) {
+        return;
+      }
+      point = current.pointAtLevel(event.index, level);
+    }
+
     emit(
       state.copyWith(
-        fanCurve: current.copyWithPoint(event.index, event.point),
+        fanCurve: current.copyWithPoint(event.index, point),
         fanCurveDirty: true,
         errorMessage: null,
       ),
@@ -243,7 +252,6 @@ class FansBloc extends Bloc<FansEvent, FansState> {
     final curve = state.fanCurve;
     if (curve == null ||
         !curve.canEdit ||
-        curve.schema != FanCurveSchema.full ||
         state.fanCurveCapabilityStale ||
         state.isApplying) {
       return;
@@ -298,8 +306,7 @@ class FansBloc extends Bloc<FansEvent, FansState> {
   bool get _curveWritesAllowed {
     final curve = state.fanCurve;
     return curve != null &&
-        curve.canEdit &&
-        curve.schema == FanCurveSchema.full &&
+        curve.canApplyPreset &&
         !state.fanCurveCapabilityStale;
   }
 
@@ -376,11 +383,7 @@ class FansBloc extends Bloc<FansEvent, FansState> {
           state.fanCurveDirty &&
           state.fanCurve != null &&
           (snapshot.fanCurve == null ||
-              state.fanCurve!.schema != snapshot.fanCurve!.schema ||
-              state.fanCurve!.speedUnit != snapshot.fanCurve!.speedUnit ||
-              state.fanCurve!.points.length !=
-                  snapshot.fanCurve!.points.length ||
-              state.fanCurve!.writeStatus != snapshot.fanCurve!.writeStatus);
+              !state.fanCurve!.hasSameWriteCapabilities(snapshot.fanCurve!));
 
       emit(
         state.copyWith(

@@ -38,6 +38,8 @@ enum FixturePlatformProfile { quiet, balanced, performance, maxPower, custom }
 
 enum FixtureFanCurveResult { applied, unchanged }
 
+enum FixtureFanCurveSchema { full, sharedLevels }
+
 enum FixtureRapidChargingResult { applied, unchanged, readbackUnavailable }
 
 /// Synthetic values chosen to distinguish edits and rollback from initial state.
@@ -65,6 +67,7 @@ class SafeApp {
     this.conservationFile, {
     required this._ownsDirectory,
     required this.hasFanFixture,
+    required this.fanCurveSchema,
     required this.hasPowerLimitFixture,
   });
 
@@ -72,6 +75,7 @@ class SafeApp {
   final File conservationFile;
   final bool _ownsDirectory;
   final bool hasFanFixture;
+  final FixtureFanCurveSchema fanCurveSchema;
   final bool hasPowerLimitFixture;
   final powerLimitRequests = <(FixturePowerLimit, int)>[];
   final powerLimitWrites = <(FixturePowerLimit, int)>[];
@@ -105,6 +109,7 @@ class SafeApp {
     Directory? fixtureDirectory,
     bool acOnline = true,
     bool includeFanFixture = false,
+    FixtureFanCurveSchema fanCurveSchema = FixtureFanCurveSchema.full,
     bool includePowerLimitFixture = false,
     bool includeRapidChargingFixture = false,
     List<FixturePlatformProfile> profileChoices = const [
@@ -130,6 +135,7 @@ class SafeApp {
       profileChoices: profileChoices,
       acOnline: acOnline,
       includeFanFixture: includeFanFixture,
+      fanCurveSchema: fanCurveSchema,
       includePowerLimitFixture: includePowerLimitFixture,
       includeRapidChargingFixture: includeRapidChargingFixture,
     );
@@ -148,6 +154,7 @@ class SafeApp {
       ),
       ownsDirectory: ownsDirectory,
       hasFanFixture: includeFanFixture,
+      fanCurveSchema: fanCurveSchema,
       hasPowerLimitFixture: includePowerLimitFixture,
     );
   }
@@ -157,6 +164,7 @@ class SafeApp {
     required List<FixturePlatformProfile> profileChoices,
     required bool acOnline,
     required bool includeFanFixture,
+    required FixtureFanCurveSchema fanCurveSchema,
     required bool includePowerLimitFixture,
     required bool includeRapidChargingFixture,
   }) async {
@@ -170,7 +178,11 @@ class SafeApp {
       '${directory.path}/sys/firmware/acpi/platform_profile',
     );
     await profile.parent.create(recursive: true);
-    await profile.writeAsString('balanced\n');
+    await profile.writeAsString(
+      fanCurveSchema == FixtureFanCurveSchema.sharedLevels
+          ? 'custom\n'
+          : 'balanced\n',
+    );
     await File('${profile.path}_choices').writeAsString(
       '${profileChoices.map((choice) => choice.wireValue).join(' ')}\n',
     );
@@ -188,7 +200,7 @@ class SafeApp {
       await rapidCharge.writeAsString('0\n');
     }
     if (includeFanFixture) {
-      await _prepareFanFixture(directory);
+      await _prepareFanFixture(directory, fanCurveSchema);
     }
     if (includePowerLimitFixture) {
       final controller = Directory(
@@ -202,13 +214,30 @@ class SafeApp {
     }
   }
 
-  static Future<void> _prepareFanFixture(Directory directory) async {
+  static Future<void> _prepareFanFixture(
+    Directory directory,
+    FixtureFanCurveSchema schema,
+  ) async {
     final controller = Directory(
       '${directory.path}/sys/module/legion_laptop/drivers/platform:legion/'
       'legion/hwmon/hwmon0',
     );
     await controller.create(recursive: true);
     await File('${controller.path}/name').writeAsString('legion_hwmon\n');
+    if (schema == FixtureFanCurveSchema.sharedLevels) {
+      final legion = controller.parent.parent.path;
+      await File('$legion/fancurve_speed_unit').writeAsString('level\n');
+      await File('$legion/fancurve_write_status').writeAsString('supported\n');
+      const ladder = '0 1800 1900 2100 2400 2800 2900 3600 4100 4700\n';
+      await File('$legion/fan1_level_rpm_table').writeAsString(ladder);
+      await File('$legion/fan2_level_rpm_table').writeAsString(ladder);
+      await File('${controller.path}/auto_points_size').writeAsString('10\n');
+      for (var point = 1; point <= 10; point++) {
+        await File('${controller.path}/pwm1_auto_point${point}_pwm')
+            .writeAsString('${point * 255 ~/ 10}\n');
+      }
+      return;
+    }
     await File('${controller.path}/fan1_max').writeAsString('10000\n');
     await File('${controller.path}/fan2_max').writeAsString('9000\n');
     for (var point = 1; point <= 10; point++) {
@@ -366,7 +395,9 @@ class _FixtureControl extends LegionControlTransport {
         arguments.length == 1 &&
         arguments.single is List<int>) {
       final bytes = List<int>.unmodifiable(arguments.single as List<int>);
-      if (utf8.decode(bytes) != _editedFixtureCurve()) {
+      final shared = app.fanCurveSchema == FixtureFanCurveSchema.sharedLevels;
+      final expected = shared ? _editedSharedCurve() : _editedFixtureCurve();
+      if (utf8.decode(bytes) != expected) {
         throw StateError('Unexpected synthetic fan-curve payload');
       }
       app.fanCurveRequests.add(bytes);
@@ -381,12 +412,15 @@ class _FixtureControl extends LegionControlTransport {
         final controller =
             '${app.directory.path}/sys/module/legion_laptop/'
             'drivers/platform:legion/legion/hwmon/hwmon0';
-        for (final entry in const {
-          'pwm1_auto_point1_pwm': 40,
-          'pwm2_auto_point1_pwm': 40,
-          'pwm1_auto_point1_temp': 40,
-          'pwm2_auto_point1_temp': 42,
-        }.entries) {
+        final fields = shared
+            ? const {'pwm1_auto_point1_pwm': 51}
+            : const {
+                'pwm1_auto_point1_pwm': 40,
+                'pwm2_auto_point1_pwm': 40,
+                'pwm1_auto_point1_temp': 40,
+                'pwm2_auto_point1_temp': 42,
+              };
+        for (final entry in fields.entries) {
           await File('$controller/${entry.key}')
               .writeAsString('${entry.value}\n');
         }
@@ -558,6 +592,36 @@ String _editedFixtureCurve() {
       ..writeln('  deceleration: 8');
   }
   document.writeln('enable_minifancurve: true');
+  return document.toString();
+}
+
+String _editedSharedCurve() {
+  final document = StringBuffer('name: custom\nentries:\n');
+  for (final rpm in const [
+    1800,
+    1800,
+    1900,
+    2100,
+    2400,
+    2800,
+    2900,
+    3600,
+    4100,
+    4700,
+  ]) {
+    document
+      ..writeln('- fan1_speed: $rpm.0')
+      ..writeln('  fan2_speed: $rpm.0')
+      ..writeln('  cpu_lower_temp: 0')
+      ..writeln('  cpu_upper_temp: 0')
+      ..writeln('  gpu_lower_temp: 0')
+      ..writeln('  gpu_upper_temp: 0')
+      ..writeln('  ic_lower_temp: 0')
+      ..writeln('  ic_upper_temp: 0')
+      ..writeln('  acceleration: 0')
+      ..writeln('  deceleration: 0');
+  }
+  document.writeln('enable_minifancurve: false');
   return document.toString();
 }
 

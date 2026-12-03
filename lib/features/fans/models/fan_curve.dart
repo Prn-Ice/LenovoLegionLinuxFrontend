@@ -13,7 +13,15 @@ enum FanChannel {
 
 enum FanCurveSchema { full, speedOnly }
 
-enum FanCurveWriteStatus { supported, unvalidated, unsupported, unreadable }
+enum FanCurveWriteStatus {
+  supported,
+  requiresAc,
+  requiresCustom,
+  readOnly,
+  unvalidated,
+  unsupported,
+  unreadable,
+}
 
 class FanCurvePoint extends Equatable {
   const FanCurvePoint({
@@ -137,9 +145,86 @@ class FanCurve extends Equatable {
   final List<int>? fan1LevelRpmTable;
   final List<int>? fan2LevelRpmTable;
 
+  bool get canApplyPreset => schema == FanCurveSchema.full && canEdit;
+
   bool get canEdit =>
-      schema == FanCurveSchema.full &&
-      writeStatus == FanCurveWriteStatus.supported;
+      writeStatus == FanCurveWriteStatus.supported &&
+      (schema == FanCurveSchema.full || _hasWritableLevels);
+
+  // The driver's per-point minimums leave higher speeds available at high temperatures.
+  static const _minimumLevels = [1, 1, 1, 1, 1, 1, 1, 1, 3, 5];
+
+  bool get _hasWritableLevels {
+    final ladder = fan1LevelRpmTable;
+    if (speedUnit != FanSpeedUnit.level ||
+        ladder == null ||
+        ladder.length != _minimumLevels.length ||
+        ladder.first < 0 ||
+        points.isEmpty ||
+        points.length > _minimumLevels.length) {
+      return false;
+    }
+    for (var index = 1; index < ladder.length; index++) {
+      if (ladder[index] <= ladder[index - 1]) return false;
+    }
+    for (var index = 0; index < points.length; index++) {
+      final level = points[index].fan1Level;
+      if (level == null || !levelChoices(index).contains(level)) return false;
+    }
+    return true;
+  }
+
+  List<int> levelChoices(int index) {
+    final previous = index == 0 ? 1 : points[index - 1].fan1Level ?? 1;
+    final next = index == points.length - 1
+        ? _minimumLevels.length
+        : points[index + 1].fan1Level ?? _minimumLevels.length;
+    return [
+      for (
+        var level = _minimumLevels[index];
+        level <= _minimumLevels.length;
+        level++
+      )
+        if (level >= previous && level <= next) level,
+    ];
+  }
+
+  int? rpmAtLevel(int level, FanChannel channel) {
+    final ladder = channel == FanChannel.cpu
+        ? fan1LevelRpmTable
+        : fan2LevelRpmTable;
+    return ladder != null && level > 0 && level <= ladder.length
+        ? ladder[level - 1]
+        : null;
+  }
+
+  FanCurvePoint pointAtLevel(int index, int level) => points[index].copyWith(
+    fan1Level: level,
+    fan1Pwm: level * 255 ~/ _minimumLevels.length,
+    fan1Rpm: rpmAtLevel(level, FanChannel.cpu),
+    fan2Rpm: rpmAtLevel(level, FanChannel.gpu),
+  );
+
+  bool hasSameWriteCapabilities(FanCurve other) =>
+      schema == other.schema &&
+      speedUnit == other.speedUnit &&
+      writeStatus == other.writeStatus &&
+      points.length == other.points.length &&
+      fan1MaxRpm == other.fan1MaxRpm &&
+      fan2MaxRpm == other.fan2MaxRpm &&
+      _sameLadder(fan1LevelRpmTable, other.fan1LevelRpmTable) &&
+      _sameLadder(fan2LevelRpmTable, other.fan2LevelRpmTable);
+
+  static bool _sameLadder(List<int>? first, List<int>? second) {
+    if (identical(first, second)) return true;
+    if (first == null || second == null || first.length != second.length) {
+      return false;
+    }
+    for (var index = 0; index < first.length; index++) {
+      if (first[index] != second[index]) return false;
+    }
+    return true;
+  }
 
   /// Compares the fields the sysfs backend can preserve. Fan RPMs are
   /// normalised through the PWM byte because the backend quantises them.
@@ -156,9 +241,13 @@ class FanCurve extends Equatable {
       final expected = points[i];
       final actual = other.points[i];
       if (schema == FanCurveSchema.speedOnly) {
-        if (expected.fan1Pwm == null || expected.fan1Pwm != actual.fan1Pwm) {
-          return false;
-        }
+        final requested = speedUnit == FanSpeedUnit.level
+            ? expected.fan1Level
+            : expected.fan1Pwm;
+        final reported = speedUnit == FanSpeedUnit.level
+            ? actual.fan1Level
+            : actual.fan1Pwm;
+        if (requested == null || requested != reported) return false;
         continue;
       }
       if (expected.fan1Rpm == null ||
@@ -241,21 +330,23 @@ class FanCurve extends Equatable {
   }
 
   String toYaml() {
-    if (schema != FanCurveSchema.full ||
-        points.isEmpty ||
-        points.any(
-          (p) =>
-              p.fan1Rpm == null ||
-              p.fan2Rpm == null ||
-              p.cpuLowerTemp == null ||
-              p.cpuUpperTemp == null ||
-              p.gpuLowerTemp == null ||
-              p.gpuUpperTemp == null ||
-              p.icLowerTemp == null ||
-              p.icUpperTemp == null ||
-              p.accel == null ||
-              p.decel == null,
-        )) {
+    final speedOnly = schema == FanCurveSchema.speedOnly;
+    if (speedOnly
+        ? !_hasWritableLevels
+        : points.isEmpty ||
+              points.any(
+                (p) =>
+                    p.fan1Rpm == null ||
+                    p.fan2Rpm == null ||
+                    p.cpuLowerTemp == null ||
+                    p.cpuUpperTemp == null ||
+                    p.gpuLowerTemp == null ||
+                    p.gpuUpperTemp == null ||
+                    p.icLowerTemp == null ||
+                    p.icUpperTemp == null ||
+                    p.accel == null ||
+                    p.decel == null,
+              )) {
       throw StateError(
         'Fan curve does not contain a complete writable schema.',
       );
@@ -263,21 +354,26 @@ class FanCurve extends Equatable {
     final buf = StringBuffer();
     buf.writeln('name: $name');
     buf.writeln('entries:');
-    for (final p in points) {
-      buf.writeln('- fan1_speed: ${p.fan1Rpm}.0');
-      buf.writeln('  fan2_speed: ${p.fan2Rpm}.0');
-      buf.writeln('  cpu_lower_temp: ${p.cpuLowerTemp}');
-      buf.writeln('  cpu_upper_temp: ${p.cpuUpperTemp}');
-      buf.writeln('  gpu_lower_temp: ${p.gpuLowerTemp}');
-      buf.writeln('  gpu_upper_temp: ${p.gpuUpperTemp}');
-      buf.writeln('  ic_lower_temp: ${p.icLowerTemp}');
-      buf.writeln('  ic_upper_temp: ${p.icUpperTemp}');
-      buf.writeln('  acceleration: ${p.accel}');
-      buf.writeln('  deceleration: ${p.decel}');
+    for (final point in points) {
+      final fan1 = speedOnly
+          ? rpmAtLevel(point.fan1Level!, FanChannel.cpu)!
+          : point.fan1Rpm!;
+      final fan2 = speedOnly
+          ? rpmAtLevel(point.fan1Level!, FanChannel.gpu) ?? 0
+          : point.fan2Rpm!;
+      buf.writeln('- fan1_speed: $fan1.0');
+      buf.writeln('  fan2_speed: $fan2.0');
+      // The CLI file format requires these fields. The CLI skips absent hwmon controls.
+      buf.writeln('  cpu_lower_temp: ${point.cpuLowerTemp ?? 0}');
+      buf.writeln('  cpu_upper_temp: ${point.cpuUpperTemp ?? 0}');
+      buf.writeln('  gpu_lower_temp: ${point.gpuLowerTemp ?? 0}');
+      buf.writeln('  gpu_upper_temp: ${point.gpuUpperTemp ?? 0}');
+      buf.writeln('  ic_lower_temp: ${point.icLowerTemp ?? 0}');
+      buf.writeln('  ic_upper_temp: ${point.icUpperTemp ?? 0}');
+      buf.writeln('  acceleration: ${point.accel ?? 0}');
+      buf.writeln('  deceleration: ${point.decel ?? 0}');
     }
-    buf.writeln(
-      'enable_minifancurve: ${enableMiniFanCurve ? 'true' : 'false'}',
-    );
+    buf.writeln('enable_minifancurve: ${!speedOnly && enableMiniFanCurve}');
     return buf.toString();
   }
 
