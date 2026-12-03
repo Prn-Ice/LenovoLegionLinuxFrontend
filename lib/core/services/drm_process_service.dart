@@ -72,11 +72,12 @@ class DrmProcessService {
     var readDrmClient = false;
     var readPciAddress = false;
     var visibilityLimited = false;
+    final enabledOutputs = <String>[];
 
     try {
       final nodes = await _deviceNodes(
         pciAddress,
-        includeDriver: !includeMemory,
+        enabledOutputs: includeMemory ? null : enabledOutputs,
       );
       if (nodes.isEmpty) return null;
 
@@ -174,6 +175,7 @@ class DrmProcessService {
     return GpuProcessScan(
       processes: processes,
       reporting: reporting,
+      enabledOutputs: enabledOutputs..sort(),
       visibilityLimited: !includeMemory && visibilityLimited,
     );
   }
@@ -187,17 +189,36 @@ class DrmProcessService {
 
   Future<Set<String>> _deviceNodes(
     String pciAddress, {
-    required bool includeDriver,
+    required List<String>? enabledOutputs,
   }) async {
     final nodes = <String>{};
     final drm = Directory('$pciPath/devices/$pciAddress/drm');
     if (await drm.exists()) {
       await for (final entry in drm.list(followLinks: false)) {
         final name = _basename(entry.path);
-        if (_drmNode.hasMatch(name)) nodes.add('$devicePath/dri/$name');
+        if (!_drmNode.hasMatch(name)) continue;
+        nodes.add('$devicePath/dri/$name');
+        if (enabledOutputs != null && name.startsWith('card')) {
+          await for (final connector in Directory(
+            entry.path,
+          ).list(followLinks: false)) {
+            final connectorName = _basename(connector.path);
+            if (!connectorName.startsWith('$name-')) continue;
+            try {
+              final enabled = await File('${connector.path}/enabled')
+                  .readAsString();
+              if (enabled.trim() == 'enabled') {
+                enabledOutputs.add(connectorName);
+              }
+            } on PathNotFoundException {
+              // A connector can disappear during a hotplug.
+              continue;
+            }
+          }
+        }
       }
     }
-    if (!includeDriver) return nodes;
+    if (enabledOutputs == null) return nodes;
 
     nodes.addAll(await _audioNodes(pciAddress));
 

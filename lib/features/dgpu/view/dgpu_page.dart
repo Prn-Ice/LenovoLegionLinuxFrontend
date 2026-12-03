@@ -123,6 +123,7 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
               key: const ValueKey('gpu-processes-discrete'),
               title: 'Processes with NVIDIA devices open',
               processes: discreteProcesses ?? const [],
+              enabledOutputs: state.processScan?.enabledOutputs ?? const [],
               loadingMessage: state.isLoadingProcesses
                   ? 'Checking for open NVIDIA devices…'
                   : null,
@@ -630,12 +631,14 @@ class _ProcessesCard extends StatelessWidget {
     required this.note,
     this.countLabel,
     this.loadingMessage,
+    this.enabledOutputs = const [],
   });
 
   final String title;
   final List<GpuProcess> processes;
   final String emptyMessage;
   final String note;
+  final List<String> enabledOutputs;
   final String? countLabel;
   final String? loadingMessage;
 
@@ -723,6 +726,15 @@ class _ProcessesCard extends StatelessWidget {
                 ),
               ),
             ],
+          for (final output in enabledOutputs) ...[
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: Text(
+                'Disconnect the display on $output before switching to integrated graphics.',
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
             note,

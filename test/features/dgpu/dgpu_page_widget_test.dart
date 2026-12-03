@@ -551,6 +551,7 @@ void main() {
     await _pumpPage(
       tester,
       width: 900,
+      enabledOutputs: ['card0-DP-2'],
       processes: const [
         GpuProcess(
           pid: 2182,
@@ -581,6 +582,7 @@ void main() {
     expect(find.text('Processes with NVIDIA devices open'), findsOneWidget);
     expect(find.text('kwin_wayland'), findsOneWidget);
     expect(find.text('Example desktop session'), findsOneWidget);
+    expect(find.textContaining('Disconnect the display on card0-DP-2'), findsOneWidget);
     expect(find.text('Display (card0), HDMI audio control (controlC7)'), findsOneWidget);
     expect(find.text('blender'), findsOneWidget);
     expect(
@@ -968,6 +970,7 @@ Future<_MockDgpuRepository> _pumpPage(
   double textScale = 1,
   required List<GpuProcess>? processes,
   bool processVisibilityLimited = false,
+  List<String> enabledOutputs = const [],
   List<SensorRecord>? samples,
   String gpuName = 'NVIDIA GeForce RTX 4060',
   bool dgpuAvailable = true,
@@ -994,6 +997,7 @@ Future<_MockDgpuRepository> _pumpPage(
               ? GpuProcessReporting.noClients
               : GpuProcessReporting.reported,
           visibilityLimited: processVisibilityLimited,
+          enabledOutputs: enabledOutputs,
         );
   when(() => dgpuRepository.loadProcessScan(any())).thenAnswer((_) async {
     if (pendingProcesses != null) return pendingProcesses;

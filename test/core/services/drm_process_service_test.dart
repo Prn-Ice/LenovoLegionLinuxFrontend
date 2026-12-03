@@ -139,6 +139,12 @@ void main() {
         await File('${service.pciPath}/devices/$slot/sound/$card/$name/dev')
             .create(recursive: true);
       }
+      final card = '${service.pciPath}/devices/$discrete/drm/card0';
+      for (final (name, state) in [('DP-2', 'enabled'), ('DP-3', 'disabled')]) {
+        final enabled = File('$card/card0-$name/enabled');
+        await enabled.parent.create(recursive: true);
+        await enabled.writeAsString(state);
+      }
       await File('$devicePath/nvidiactl').create();
       await File('$devicePath/nvidia-uvm').create();
       await Directory('$devicePath/nvidia-caps').create();
@@ -166,7 +172,9 @@ void main() {
         devices: ['nvidia-caps'],
       );
 
-      final rows = (await service.readOpenDevices(discrete))!.processes;
+      final scan = (await service.readOpenDevices(discrete))!;
+      expect(scan.enabledOutputs, ['card0-DP-2']);
+      final rows = scan.processes;
       expect(rows.map((p) => p.pid), [70, 100]);
       expect(rows.first.devices, [
         '$devicePath/snd/controlC7',
