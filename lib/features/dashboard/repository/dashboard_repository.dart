@@ -133,7 +133,7 @@ class DashboardRepository extends PrivilegedRepository {
   }
 
   Future<void> applyContextFanPreset() async {
-    if ((await _sysfsService.readFanCurve())?.canEdit != true) {
+    if ((await _sysfsService.readFanCurve())?.canApplyPreset != true) {
       throw const DashboardRepositoryException(
         'The current fan table is unavailable or read-only in this app.',
         kind: AppFailureKind.unavailable,

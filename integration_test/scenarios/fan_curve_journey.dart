@@ -20,6 +20,38 @@ enum _SaveFailure { rejected, unchanged }
 final _save = find.byKey(const ValueKey('fan-curve-save'));
 
 void main() {
+  testWidgets('shared fan levels apply through the Fans page and read back', (
+    tester,
+  ) async {
+    final app = await _launch(
+      tester,
+      schema: FixtureFanCurveSchema.sharedLevels,
+    );
+    final original = _state(tester).authoritativeFanCurve!;
+    final before = await _files(app);
+    expect(original.points.first.fan1Level, 1);
+    expect(_state(tester).availablePresets, isEmpty);
+
+    await _tap(tester, find.byKey(const ValueKey('fan-level-value')));
+    await _tap(tester, find.text('Level 2 · 1800 RPM'));
+    expect(_state(tester).fanCurve!.points.first.fan1Level, 2);
+    expect(_state(tester).fanCurveDirty, isTrue);
+    expect(await _files(app), before);
+    expect(app.authorizations, 0);
+
+    await _apply(tester);
+    await _waitForReadback(tester);
+    expect(app.authorizations, 1);
+    expect(app.fanCurveRequests, hasLength(1));
+    expect(app.fanCurveCompletions, app.fanCurveRequests);
+    expect(await _files(app), {...before, 'pwm1_auto_point1_pwm': '51\n'});
+    final confirmed = _state(tester).authoritativeFanCurve!;
+    expect(confirmed.points.first.fan1Level, 2);
+    expect(confirmed.points.skip(1), original.points.skip(1));
+    expect(_state(tester).fanCurve, confirmed);
+    _expectNoOtherWrites(app);
+  });
+
   testWidgets('fan curve edits stay local until confirmed save and readback', (
     tester,
   ) async {
@@ -149,8 +181,15 @@ void main() {
   });
 }
 
-Future<SafeApp> _launch(WidgetTester tester, {bool supported = true}) async {
-  final app = await SafeApp.create(includeFanFixture: supported);
+Future<SafeApp> _launch(
+  WidgetTester tester, {
+  bool supported = true,
+  FixtureFanCurveSchema schema = FixtureFanCurveSchema.full,
+}) async {
+  final app = await SafeApp.create(
+    includeFanFixture: supported,
+    fanCurveSchema: schema,
+  );
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox.shrink());
     await app.dispose();

@@ -59,7 +59,7 @@ void main() {
       expect(find.byKey(const ValueKey('fan-step-chart')), findsOneWidget);
       expect(find.byKey(const ValueKey('fan-speed-table')), findsNothing);
       expect(find.text('Fan speed steps'), findsOneWidget);
-      expect(find.textContaining("You can't edit these yet"), findsOneWidget);
+      expect(find.textContaining('confirmed write support'), findsOneWidget);
       expect(
         find.text(
           'https://github.com/johnfanv2/LenovoLegionLinux/blob/main/docs/compatible-models.md',

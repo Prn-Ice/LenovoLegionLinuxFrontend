@@ -593,9 +593,18 @@ class LegionSysfsService {
         activePointCount: count,
         fan1LevelRpmTable: fan1Table,
         fan2LevelRpmTable: fan2Table,
-        // The existing editor writes full curves. Keep other schemas read-only;
-        // the kernel's model-specific write guard remains authoritative.
-        writeStatus: FanCurveWriteStatus.unsupported,
+        writeStatus: unit == FanSpeedUnit.level
+            ? switch (await _readFirstLegionAttribute(
+                'fancurve_write_status',
+              )) {
+                'supported' => FanCurveWriteStatus.supported,
+                'requires-ac' => FanCurveWriteStatus.requiresAc,
+                'requires-custom' => FanCurveWriteStatus.requiresCustom,
+                'read-only' => FanCurveWriteStatus.readOnly,
+                'unvalidated' => FanCurveWriteStatus.unvalidated,
+                _ => FanCurveWriteStatus.unsupported,
+              }
+            : FanCurveWriteStatus.unsupported,
       );
     }
 

@@ -51,7 +51,7 @@ class FansRepository extends PrivilegedRepository {
     final lockFanController = await _sysfsService.readLockFanControllerMode();
     final maximumFanSpeed = await _sysfsService.readMaximumFanSpeedMode();
     final fanCurve = await _sysfsService.readFanCurve(forDisplay: true);
-    final presets = fanCurve?.canEdit == true
+    final presets = fanCurve?.canApplyPreset == true
         ? defaultPresets
         : const <String>[];
 
@@ -141,19 +141,14 @@ class FansRepository extends PrivilegedRepository {
     final current = await _sysfsService.readFanCurve();
     if (current == null ||
         !current.canEdit ||
-        current.schema != FanCurveSchema.full) {
+        (requested == null && !current.canApplyPreset)) {
       throw const LegionControlNotSupportedException(
         'The current fan table is unavailable or read-only in this app. '
         'Refresh its readings before trying again.',
       );
     }
     if (requested != null &&
-        (requested.schema != current.schema ||
-            !requested.canEdit ||
-            requested.speedUnit != current.speedUnit ||
-            requested.points.length != current.points.length ||
-            requested.fan1MaxRpm != current.fan1MaxRpm ||
-            requested.fan2MaxRpm != current.fan2MaxRpm)) {
+        (!requested.canEdit || !requested.hasSameWriteCapabilities(current))) {
       throw const LegionControlNotSupportedException(
         'The requested fan curve is not writable for this laptop.',
       );

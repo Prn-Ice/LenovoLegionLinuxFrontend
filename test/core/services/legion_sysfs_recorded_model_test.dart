@@ -7,12 +7,16 @@ import 'package:legion_frontend/core/models/sysfs_probe.dart';
 import 'package:legion_frontend/core/services/legion_sysfs_service.dart';
 import 'package:legion_frontend/features/fans/models/fan_curve.dart';
 
-Future<LegionSysfsService> _replayFixture(String fixturePath) async {
+Future<LegionSysfsService> _replayFixture(
+  String fixturePath, {
+  Map<String, String> overrides = const {},
+}) async {
   final root = await Directory.systemTemp.createTemp('legion-recorded-model-');
   addTearDown(() => root.delete(recursive: true));
-  final files =
-      jsonDecode(await File(fixturePath).readAsString()) as Map<String, dynamic>;
-  for (final entry in files.entries) {
+  final files = jsonDecode(
+    await File(fixturePath).readAsString(),
+  ) as Map<String, dynamic>;
+  for (final entry in {...files, ...overrides}.entries) {
     final file = File('${root.path}/${entry.key}');
     await file.parent.create(recursive: true);
     await file.writeAsString('${entry.value}\n');
@@ -24,6 +28,29 @@ Future<LegionSysfsService> _replayFixture(String fixturePath) async {
 }
 
 void main() {
+  test('82Y4 levels follow the driver write status', () async {
+    const fixture = 'test/fixtures/sysfs/82y4-m1cn48ww-kernel734-readonly.json';
+    const statusPath =
+        'sys/module/legion_laptop/drivers/platform:legion/'
+        'legion/fancurve_write_status';
+    for (final entry in const {
+      'supported': FanCurveWriteStatus.supported,
+      'requires-ac': FanCurveWriteStatus.requiresAc,
+      'requires-custom': FanCurveWriteStatus.requiresCustom,
+      'read-only': FanCurveWriteStatus.readOnly,
+      'unexpected': FanCurveWriteStatus.unsupported,
+    }.entries) {
+      final sysfs = await _replayFixture(
+        fixture,
+        overrides: {statusPath: entry.key},
+      );
+      final curve = (await sysfs.readFanCurve())!;
+      expect(curve.writeStatus, entry.value);
+      expect(curve.canEdit, entry.value == FanCurveWriteStatus.supported);
+      expect(curve.canApplyPreset, isFalse);
+    }
+  });
+
   test('replays the recorded 82Y4 power, fan and adapter paths', () async {
     final sysfs = await _replayFixture(
       'test/fixtures/sysfs/82y4-m1cn48ww-readonly.json',

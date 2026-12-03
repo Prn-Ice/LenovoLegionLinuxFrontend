@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/core/models/control_capabilities.dart';
 import 'package:legion_frontend/core/services/legion_cli_service.dart';
@@ -20,6 +22,7 @@ class _MockCliService extends Mock implements LegionCliService {}
 
 class _RecordingTransport extends LegionControlTransport {
   final calls = <String>[];
+  final payloads = <List<Object>>[];
 
   @override
   Future<ControlCapabilities> getCapabilities() async => ControlCapabilities(
@@ -33,6 +36,7 @@ class _RecordingTransport extends LegionControlTransport {
   @override
   Future<void> call(String method, List<Object> arguments) async {
     calls.add(method);
+    payloads.add(arguments);
   }
 
   @override
@@ -97,6 +101,66 @@ Future<FansState> _nextState(
 ) => bloc.stream.firstWhere(predicate);
 
 void main() {
+  test(
+    'repository writes calibrated levels and rechecks the current driver gate',
+    () async {
+      const curve = FanCurve(
+        name: 'shared',
+        schema: FanCurveSchema.speedOnly,
+        speedUnit: FanSpeedUnit.level,
+        fan1LevelRpmTable: [
+          0,
+          1800,
+          1900,
+          2100,
+          2400,
+          2800,
+          2900,
+          3600,
+          4100,
+          4700,
+        ],
+        points: [FanCurvePoint(fan1Level: 1), FanCurvePoint(fan1Level: 2)],
+      );
+      final sysfs = _MockSysfsService();
+      final transport = _RecordingTransport();
+      final client = LegionControlClient(transport: transport);
+      addTearDown(client.close);
+      final repository = FansRepository(
+        sysfsService: sysfs,
+        bridgeService: LegionFrontendBridgeService(
+          cliService: _MockCliService(),
+          controlClient: client,
+        ),
+      );
+      final draft = curve.copyWithPoint(0, curve.pointAtLevel(0, 2));
+      when(() => sysfs.readFanCurve()).thenAnswer((_) async => curve);
+
+      await repository.writeFanCurveToHardware(draft);
+      expect(transport.calls, ['ApplyFanCurve']);
+      final yaml = utf8.decode(transport.payloads.single.single as List<int>);
+      expect(yaml, contains('entries:\n- fan1_speed: 1800.0\n'));
+      expect(yaml, contains('enable_minifancurve: false'));
+      expect(draft.matchesReadback(curve), isFalse);
+      expect(
+        draft.matchesReadback(
+          draft.copyWithPoint(0, draft.points.first.copyWith(fan1Pwm: 50)),
+        ),
+        isTrue,
+      );
+
+      when(() => sysfs.readFanCurve()).thenAnswer(
+        (_) async =>
+            curve.copyWith(writeStatus: FanCurveWriteStatus.requiresCustom),
+      );
+      await expectLater(
+        repository.writeFanCurveToHardware(draft),
+        throwsA(isA<LegionControlNotSupportedException>()),
+      );
+      expect(transport.calls, ['ApplyFanCurve']);
+    },
+  );
+
   test(
     'mismatching post-save readback keeps the draft dirty and reports error',
     () async {

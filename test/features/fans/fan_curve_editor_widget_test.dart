@@ -320,11 +320,83 @@ void main() {
     expect(find.byKey(const ValueKey('fan-speed-table')), findsNothing);
     expect(find.text('Fan speed steps'), findsOneWidget);
     expect(
-      find.textContaining('writes have not been validated'),
+      find.textContaining('requires fan-table write validation'),
       findsOneWidget,
     );
     expect(find.textContaining('compatible models list'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a qualified shared table edits one level for both fans', (
+    tester,
+  ) async {
+    const curve = FanCurve(
+      name: 'shared-levels',
+      schema: FanCurveSchema.speedOnly,
+      speedUnit: FanSpeedUnit.level,
+      fan1LevelRpmTable: [
+        0,
+        1800,
+        1900,
+        2100,
+        2400,
+        2800,
+        2900,
+        3600,
+        4100,
+        4700,
+      ],
+      fan2LevelRpmTable: [
+        0,
+        1500,
+        1700,
+        2000,
+        2300,
+        2700,
+        2800,
+        3500,
+        4000,
+        4600,
+      ],
+      points: [
+        FanCurvePoint(fan1Level: 1, fan1Rpm: 0, fan2Rpm: 0),
+        FanCurvePoint(fan1Level: 2, fan1Rpm: 1800, fan2Rpm: 1500),
+      ],
+    );
+    FanCurvePoint? changed;
+    var saves = 0;
+    await _pumpEditor(
+      tester,
+      width: 320,
+      curve: curve,
+      dirty: true,
+      onPointChanged: (index, point) {
+        expect(index, 0);
+        changed = point;
+      },
+      onSave: () => saves++,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('fan-level-value')));
+    await tester.pumpAndSettle();
+    expect(find.text('Level 3 · 1900 RPM'), findsNothing);
+    await tester.tap(find.text('Level 2 · 1800 RPM'));
+    await tester.pumpAndSettle();
+    expect(changed?.fan1Level, 2);
+    expect(changed?.fan1Rpm, 1800);
+    expect(changed?.fan2Rpm, 1500);
+    await tester.tap(find.byKey(const ValueKey('fan-curve-save')));
+    expect(saves, 1);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpEditor(
+      tester,
+      width: 320,
+      curve: curve.copyWith(writeStatus: FanCurveWriteStatus.requiresCustom),
+    );
+    expect(find.byKey(const ValueKey('fan-level-value')), findsNothing);
+    expect(find.textContaining('Select Custom mode'), findsOneWidget);
   });
 
   testWidgets('save is enabled only while dirty and not applying', (
