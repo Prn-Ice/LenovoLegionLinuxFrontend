@@ -210,6 +210,37 @@ RgbLightingBloc _buildBloc({
 );
 
 void main() {
+  group('chassis lighting zones', () {
+    test('the 82Y4 native keyboard keeps its saved color indices and hides the accent strip', () async {
+      final found = await RgbLightingRepository(
+        openRgb: _FakeOpenRgb(device: null),
+        spectrum: _NativeKeyboard(),
+        readProductName: () async => '82Y4',
+      ).discover();
+      expect(found.layout.neonLeds, isEmpty);
+      expect(found.device!.leds, kSpectrumC987Profile.ledValues.keys.toList());
+    });
+
+    test('the Slim 7 model correction applies only to its built-in OpenRGB keyboard', () async {
+      for (final name in ['Lenovo Legion 7S Gen 8', 'External keyboard']) {
+        final device = RgbLightingDevice(
+          index: 0,
+          name: name,
+          leds: const ['Key: Escape', 'Neon group 2'],
+        );
+        final found = await RgbLightingRepository(
+          openRgb: _FakeOpenRgb(device: device),
+          readProductName: () async => '82Y4',
+        ).discover();
+        expect(
+          found.layout.neonLeds,
+          name == 'External keyboard' ? ['Neon group 2'] : isEmpty,
+        );
+        expect(found.device, same(device));
+      }
+    });
+  });
+
   group('lighting preferences across restarts', () {
     late Directory directory;
     late RgbLightingStore store;

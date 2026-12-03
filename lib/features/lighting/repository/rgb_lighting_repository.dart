@@ -1,5 +1,6 @@
 import 'dart:ui' show Color;
 
+import '../models/keyboard_layout.dart';
 import '../models/rgb_lighting_device.dart';
 import '../models/rgb_lighting_snapshot.dart';
 import '../models/spectrum_keyboard_profile.dart';
@@ -8,16 +9,23 @@ import 'spectrum_rgb_repository.dart';
 
 /// Selects a keyboard backend and reports a failed hardware write to the caller.
 class RgbLightingRepository {
-  RgbLightingRepository({required this._openRgb, this._spectrum});
+  RgbLightingRepository({
+    required this._openRgb,
+    this._spectrum,
+    this._readProductName,
+  });
 
   final OpenRgbCliService _openRgb;
   final SpectrumRgbRepository? _spectrum;
+  final Future<String?> Function()? _readProductName;
   SpectrumRgbRepository? _activeSpectrum;
 
   SpectrumKeyboardProfile? get spectrumProfile =>
       _activeSpectrum?.keyboardProfile;
 
-  Future<({RgbLightingDevice? device, String? spectrumError})>
+  Future<
+    ({RgbLightingDevice? device, String? spectrumError, KeyboardLayout layout})
+  >
   discover() async {
     String? spectrumError;
     SpectrumRgbRepository? spectrum;
@@ -34,6 +42,9 @@ class RgbLightingRepository {
     }
     _activeSpectrum = spectrum;
     final profile = spectrum?.keyboardProfile;
+    final builtInKeyboard =
+        (device == null && profile != null) ||
+        device?.name == 'Lenovo Legion 7S Gen 8';
     if (profile != null && device == null) {
       device = RgbLightingDevice(
         index: 0,
@@ -44,7 +55,18 @@ class RgbLightingRepository {
         leds: profile.ledValues.keys.toList(),
       );
     }
-    return (device: device, spectrumError: spectrumError);
+    // The Slim 7 16APH8 (82Y4) has keyboard LEDs only. Its controller map
+    // includes ten chassis addresses shared with other Legion models.
+    final keysOnly =
+        builtInKeyboard && await _readProductName?.call() == '82Y4';
+    final layout = profile?.layout ?? kLegionAnsiLayout;
+    return (
+      device: device,
+      spectrumError: spectrumError,
+      layout: layout.withAvailableNeonLeds(
+        keysOnly ? const [] : device?.leds ?? const [],
+      ),
+    );
   }
 
   Future<void> applyLighting(

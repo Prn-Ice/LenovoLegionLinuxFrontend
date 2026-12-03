@@ -183,6 +183,12 @@ class _DiagnosticsPageState extends ConsumerState<DiagnosticsPage> {
                   value: 'Spectrum / ${snapshot.spectrumHid.protocol?.name}',
                   status: AboutDiagnosticStatus.ok,
                 ),
+              if (snapshot.spectrumHid.profile case final profile?)
+                _StatusLine(
+                  label: 'Preview layout',
+                  value: profile.layout.name,
+                  status: AboutDiagnosticStatus.ok,
+                ),
               if (snapshot.spectrumHid.selectedHidrawPath != null)
                 _StatusLine(
                   label: 'Selected hidraw',
