@@ -5,7 +5,6 @@ import 'package:riverbloc/riverbloc.dart';
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 
 import '../../../core/models/app_failure.dart';
-import '../models/keyboard_layout.dart';
 import '../models/rgb_lighting_device.dart';
 import '../models/rgb_lighting_snapshot.dart';
 import '../repository/rgb_lighting_repository.dart';
@@ -258,7 +257,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
       available: device != null,
       nativeAvailable: profile != null,
       nativeAvailabilityError: found.spectrumError,
-      keyboardLayout: profile?.layout ?? kLegionAnsiLayout,
+      keyboardLayout: found.layout,
       hasPainting: false,
     );
     if (device == null) {

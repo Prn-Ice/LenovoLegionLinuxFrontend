@@ -128,6 +128,10 @@ preview layout for a matched Spectrum profile. USB IDs identify the controller
 but cannot distinguish ANSI, ISO, and JIS key positions. ISO and JIS per-key
 maps still need verification.
 
+The owner confirmed that the Legion Slim 7 16APH8 (82Y4) has no chassis
+accent lights. Lighting hides the accent strip and its Neon color control on
+this keyboard. Saved profiles still use the controller's full LED order.
+
 Diagnostics also read Linux HID `uevent` files under `/sys/class/hidraw` to
 record the vendor/product IDs, selected hidraw node, known profile, protocol,
 and a clear missing/unsupported/unreadable/malformed result. This discovery is

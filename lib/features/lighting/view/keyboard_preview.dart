@@ -7,7 +7,7 @@ import '../models/keyboard_layout.dart';
 /// LED index of its name in [leds]). Click a key — or press and **drag** across
 /// keys — to paint with the active color ([onPaint]). Hold **Shift** to erase
 /// ([onErase]) or **Alt** to eyedrop a key's color ([onPick]); all take the LED
-/// index. Off keys render dim; the 10 "Neon group" LEDs show as a perimeter.
+/// index. The strip above the keys shows the available chassis lighting zones.
 class KeyboardPreview extends StatefulWidget {
   const KeyboardPreview({
     super.key,
@@ -86,8 +86,10 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
                   ),
                 ),
               ),
-              SizedBox(width: layout.totalUnits * unit, child: _neonStrip()),
-              const SizedBox(height: 12),
+              if (layout.neonLeds.isNotEmpty) ...[
+                SizedBox(width: layout.totalUnits * unit, child: _neonStrip()),
+                const SizedBox(height: 12),
+              ],
               _keyboard(layout, unit),
             ],
           );

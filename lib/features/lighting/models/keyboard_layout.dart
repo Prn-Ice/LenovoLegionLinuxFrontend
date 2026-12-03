@@ -15,6 +15,18 @@ class KeyboardLayout {
   final double numpadUnits;
 
   double get totalUnits => mainUnits + numpadUnits;
+
+  KeyboardLayout withAvailableNeonLeds(List<String> leds) {
+    final available = neonLeds.where(leds.contains).toList();
+    if (available.length == neonLeds.length) return this;
+    return KeyboardLayout(
+      name: name,
+      rows: rows,
+      neonLeds: available,
+      mainUnits: mainUnits,
+      numpadUnits: numpadUnits,
+    );
+  }
 }
 
 const kLegionAnsiLayout = KeyboardLayout(

@@ -70,13 +70,13 @@ class _LightingPageState extends ConsumerState<LightingPage> {
   /// region name in [kKeyboardRegions], or [_customKeysScope] (free painting).
   String _scope = _wholeKeyboardScope;
 
-  List<int> _scopeIndices(List<String> leds) {
-    if (_scope == _wholeKeyboardScope) {
+  List<int> _scopeIndices(String scope, List<String> leds) {
+    if (scope == _wholeKeyboardScope) {
       return [for (var i = 0; i < leds.length; i++) i];
     }
-    if (_scope == _customKeysScope) return const [];
+    if (scope == _customKeysScope) return const [];
     final indices = <int>[];
-    for (final name in kKeyboardRegions[_scope] ?? const <String>[]) {
+    for (final name in kKeyboardRegions[scope] ?? const <String>[]) {
       final index = leds.indexOf(name);
       if (index >= 0) indices.add(index);
     }
@@ -95,15 +95,17 @@ class _LightingPageState extends ConsumerState<LightingPage> {
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
 
-    final scopeIndices = _scopeIndices(device?.leds ?? const []);
-    final isCustom = _scope == _customKeysScope;
+    final hasNeon = rgb.keyboardLayout.neonLeds.isNotEmpty;
+    final scope = _scope == 'Neon' && !hasNeon ? _customKeysScope : _scope;
+    final scopeIndices = _scopeIndices(scope, device?.leds ?? const []);
+    final isCustom = scope == _customKeysScope;
 
     // Picking a color applies to the active scope live; in Custom it just sets
     // the brush for click/drag painting.
     void applyColor(Color color) {
       rgbBloc.add(RgbColorSelected(color));
       if (device == null || isCustom) return;
-      if (_scope == _wholeKeyboardScope) {
+      if (scope == _wholeKeyboardScope) {
         rgbBloc.add(RgbAllKeysFilled(color));
       } else if (scopeIndices.isNotEmpty) {
         rgbBloc.add(RgbRegionFilled(scopeIndices));
@@ -114,15 +116,15 @@ class _LightingPageState extends ConsumerState<LightingPage> {
     void applyEffect(SpectrumEffect? effect) {
       if (device == null) return;
       if (effect == null) {
-        rgbBloc.add(RgbScopeEffectCleared(_scope));
+        rgbBloc.add(RgbScopeEffectCleared(scope));
       } else if (scopeIndices.isNotEmpty) {
-        rgbBloc.add(RgbEffectAssigned(_scope, scopeIndices, effect));
+        rgbBloc.add(RgbEffectAssigned(scope, scopeIndices, effect));
       }
     }
 
     SpectrumEffect? scopeEffect;
     for (final effect in rgb.effects) {
-      if (effect.label == _scope) {
+      if (effect.label == scope) {
         scopeEffect = effect.effect;
         break;
       }
@@ -161,20 +163,21 @@ class _LightingPageState extends ConsumerState<LightingPage> {
             ),
             const SizedBox(height: 16),
             _ApplyToCard(
-              scope: _scope,
+              hasNeon: hasNeon,
+              scope: scope,
               enabled: !rgb.isApplying,
-              onScope: (scope) => setState(() => _scope = scope),
+              onScope: (next) => setState(() => _scope = next),
             ),
             const SizedBox(height: 16),
             _ColorCard(
               selected: rgb.selectedColor,
-              scope: _scope,
+              scope: scope,
               enabled: !rgb.isApplying,
               onSelected: applyColor,
             ),
             const SizedBox(height: 16),
             _SoftwareEffectCard(
-              scope: _scope,
+              scope: scope,
               isCustom: isCustom,
               active: scopeEffect,
               enabled: !rgb.isApplying,
@@ -264,11 +267,13 @@ class _LightingPageState extends ConsumerState<LightingPage> {
 /// painting (Custom keys). Drives the color + software-effect target.
 class _ApplyToCard extends StatelessWidget {
   const _ApplyToCard({
+    required this.hasNeon,
     required this.scope,
     required this.enabled,
     required this.onScope,
   });
 
+  final bool hasNeon;
   final String scope;
   final bool enabled;
   final ValueChanged<String> onScope;
@@ -277,7 +282,8 @@ class _ApplyToCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scopes = [
       _wholeKeyboardScope,
-      ...kKeyboardRegions.keys,
+      for (final region in kKeyboardRegions.keys)
+        if (region != 'Neon' || hasNeon) region,
       _customKeysScope,
     ];
     return _ControlCard(
@@ -408,7 +414,8 @@ class _DeviceCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final facts = <String>[
-      if (device.ledCount > 0) '${device.ledCount} keys',
+      if (device.ledCount > 0)
+        '${device.leds.where((name) => !kNeonLeds.contains(name)).length} keys',
       ?activeMode,
       if (nativeAvailable) 'real-time' else 'via OpenRGB',
     ].join('  ·  ');
