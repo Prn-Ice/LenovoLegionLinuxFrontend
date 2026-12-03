@@ -30,7 +30,8 @@ class DrmProcessService {
   final Future<Map<int, String>> Function(Iterable<int>) _readOwners;
   final Future<String> Function(Link) _readDescriptorTarget;
 
-  static final _drmNode = RegExp(r'^(card|renderD)[0-9]+$');
+  static final _drmNode = RegExp(r'^(card|controlD|renderD)[0-9]+$');
+  static final _soundCard = RegExp(r'^card[0-9]+$');
   static final _driverNode = RegExp(r'^nvidia[0-9]+$');
   static final _pciAddress = RegExp(
     r'^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$',
@@ -71,11 +72,12 @@ class DrmProcessService {
     var readDrmClient = false;
     var readPciAddress = false;
     var visibilityLimited = false;
+    final enabledOutputs = <String>[];
 
     try {
       final nodes = await _deviceNodes(
         pciAddress,
-        includeDriver: !includeMemory,
+        enabledOutputs: includeMemory ? null : enabledOutputs,
       );
       if (nodes.isEmpty) return null;
 
@@ -94,7 +96,11 @@ class DrmProcessService {
             try {
               // Reading the link leaves its target unopened.
               final target = await _readDescriptorTarget(fd);
-              if (!nodes.contains(target)) continue;
+              if (!nodes.contains(target) &&
+                  !(target.startsWith('$devicePath/nvidia') &&
+                      nodes.contains('${File(target).parent.path}/'))) {
+                continue;
+              }
               if (!includeMemory) {
                 openDevices.add(target);
                 continue;
@@ -169,6 +175,7 @@ class DrmProcessService {
     return GpuProcessScan(
       processes: processes,
       reporting: reporting,
+      enabledOutputs: enabledOutputs..sort(),
       visibilityLimited: !includeMemory && visibilityLimited,
     );
   }
@@ -182,19 +189,41 @@ class DrmProcessService {
 
   Future<Set<String>> _deviceNodes(
     String pciAddress, {
-    required bool includeDriver,
+    required List<String>? enabledOutputs,
   }) async {
     final nodes = <String>{};
     final drm = Directory('$pciPath/devices/$pciAddress/drm');
     if (await drm.exists()) {
       await for (final entry in drm.list(followLinks: false)) {
         final name = _basename(entry.path);
-        if (_drmNode.hasMatch(name)) nodes.add('$devicePath/dri/$name');
+        if (!_drmNode.hasMatch(name)) continue;
+        nodes.add('$devicePath/dri/$name');
+        if (enabledOutputs != null && name.startsWith('card')) {
+          await for (final connector in Directory(
+            entry.path,
+          ).list(followLinks: false)) {
+            final connectorName = _basename(connector.path);
+            if (!connectorName.startsWith('$name-')) continue;
+            try {
+              final enabled = await File('${connector.path}/enabled')
+                  .readAsString();
+              if (enabled.trim() == 'enabled') {
+                enabledOutputs.add(connectorName);
+              }
+            } on PathNotFoundException {
+              // A connector can disappear during a hotplug.
+              continue;
+            }
+          }
+        }
       }
     }
-    if (!includeDriver) return nodes;
+    if (enabledOutputs == null) return nodes;
 
-    // A single bound NVIDIA GPU and driver node let us match the node to PCI.
+    nodes.addAll(await _audioNodes(pciAddress));
+
+    // Numbered driver files belong to one GPU. Control and capability files
+    // are shared by GPUs bound to the NVIDIA driver.
     final driver = Directory('$pciPath/drivers/nvidia');
     if (!await driver.exists()) return nodes;
     final boundGpus = await driver
@@ -202,14 +231,48 @@ class DrmProcessService {
         .map((entry) => _basename(entry.path))
         .where(_pciAddress.hasMatch)
         .toList();
-    if (boundGpus.length != 1 || boundGpus.single != pciAddress) return nodes;
+    if (!boundGpus.contains(pciAddress)) return nodes;
 
-    final driverNodes = await Directory(devicePath)
-        .list(followLinks: false)
-        .map((entry) => entry.path)
-        .where((path) => _driverNode.hasMatch(_basename(path)))
-        .toList();
-    if (driverNodes.length == 1) nodes.add(driverNodes.single);
+    final numbered = <String>[];
+    await for (final entry in Directory(devicePath).list(followLinks: false)) {
+      final name = _basename(entry.path);
+      if (!name.startsWith('nvidia')) continue;
+      if (entry is Directory) {
+        // Capability directories can be searchable only by root. A procfs
+        // link still identifies a handle inside one of these directories.
+        nodes.add('${entry.path}/');
+      } else if (_driverNode.hasMatch(name)) {
+        numbered.add(entry.path);
+      } else if (entry is File) {
+        nodes.add(entry.path);
+      }
+    }
+    if (boundGpus.length == 1 && numbered.length == 1) {
+      nodes.add(numbered.single);
+    }
+    return nodes;
+  }
+
+  Future<Set<String>> _audioNodes(String pciAddress) async {
+    final nodes = <String>{};
+    final slot = pciAddress.split('.').first;
+    await for (final function in Directory(
+      '$pciPath/devices',
+    ).list(followLinks: false)) {
+      if (!_basename(function.path).startsWith('$slot.')) continue;
+      final sound = Directory('${function.path}/sound');
+      if (!await sound.exists()) continue;
+      await for (final card in sound.list(followLinks: false)) {
+        if (!_soundCard.hasMatch(_basename(card.path))) continue;
+        await for (final entry in Directory(
+          card.path,
+        ).list(followLinks: false)) {
+          if (entry is Directory && await File('${entry.path}/dev').exists()) {
+            nodes.add('$devicePath/snd/${_basename(entry.path)}');
+          }
+        }
+      }
+    }
     return nodes;
   }
 

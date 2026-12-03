@@ -43,7 +43,7 @@ class LegionBridgeException implements Exception {
       LegionBridgeErrorCode.busy => 'Another privileged action is still running. Wait for it to finish, then retry.',
       LegionBridgeErrorCode.timeout =>
         'The command timed out. Read the current settings before retrying.',
-      LegionBridgeErrorCode.graphicsBlocked => 'The system blocked the graphics change before firmware changed. Close dGPU clients or use the controlled TTY workflow, then retry.',
+      LegionBridgeErrorCode.graphicsBlocked => 'The switch stopped before firmware changed.',
       LegionBridgeErrorCode.graphicsPending => 'The selected graphics policy may have changed, but effective topology did not settle. Restore Hybrid from a TTY or reboot before continuing.',
       LegionBridgeErrorCode.commandFailed => '',
     };
