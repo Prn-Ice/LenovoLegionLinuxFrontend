@@ -159,6 +159,12 @@ void main() {
         fdinfo: [],
         devices: ['nvidia-caps/nvidia-cap9', 'nvidia-uvm', 'nvidiactl'],
       );
+      await process(
+        101,
+        name: 'file browser',
+        fdinfo: [],
+        devices: ['nvidia-caps'],
+      );
 
       final rows = (await service.readOpenDevices(discrete))!.processes;
       expect(rows.map((p) => p.pid), [70, 100]);

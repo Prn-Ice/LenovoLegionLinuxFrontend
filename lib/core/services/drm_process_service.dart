@@ -97,7 +97,7 @@ class DrmProcessService {
               final target = await _readDescriptorTarget(fd);
               if (!nodes.contains(target) &&
                   !(target.startsWith('$devicePath/nvidia') &&
-                      nodes.contains(File(target).parent.path))) {
+                      nodes.contains('${File(target).parent.path}/'))) {
                 continue;
               }
               if (!includeMemory) {
@@ -219,7 +219,7 @@ class DrmProcessService {
       if (entry is Directory) {
         // Capability directories can be searchable only by root. A procfs
         // link still identifies a handle inside one of these directories.
-        nodes.add(entry.path);
+        nodes.add('${entry.path}/');
       } else if (_driverNode.hasMatch(name)) {
         numbered.add(entry.path);
       } else if (entry is File) {
