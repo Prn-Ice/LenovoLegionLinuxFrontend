@@ -857,11 +857,6 @@ class _GraphicsModeCard extends StatelessWidget {
                 }),
                 const SizedBox(height: 8),
               ],
-              if (status.supportsLiveSwitch && !status.supportsLiveWithoutBoot && bootSupport.enabled &&
-                  bootSupport.setupUnavailable == GraphicsBootSetupUnavailable.missingLsof) ...[
-                const Text('Install lsof system-wide to try switching before restart.'),
-                const SizedBox(height: 8),
-              ],
               if (bootSupport.appImageEnabled ||
                   (isAppImage && bootSupport.setupUnavailable == null))
                 TextButton(

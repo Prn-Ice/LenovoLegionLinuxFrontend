@@ -62,7 +62,7 @@ privileged backend.
 
 The app uses the bundled helper from its first launch. The first privileged
 action requests approval to start a temporary systemd unit; exiting the app ends
-that unit. With a driver that supports live switching without startup setup,
+that unit. With a driver that supports live switching,
 choose **Integrated graphics only** on the **GPU** page. The Nix package
 supplies `lsof` to the helper, including when you launch with `nix run .`.
 If NVIDIA stays in use, close the listed apps and choose **Try again now**.

@@ -70,7 +70,7 @@ void main() {
     });
 
     test(
-      'requires system-wide client inspection before offering a live switch',
+      'offers a live switch when startup recovery is unavailable',
       () {
         final status = GraphicsModeStatus.parse('''
 {
@@ -82,7 +82,8 @@ void main() {
   "boot_support": {"enabled": true, "appimage_enabled": false, "setup_unavailable": "missing-lsof"}
 }
 ''');
-        expect(status.canTryLiveSwitch, isFalse);
+        expect(status.canTryLiveSwitch, isTrue);
+        expect(status.canScheduleAtStartup, isFalse);
       },
     );
 

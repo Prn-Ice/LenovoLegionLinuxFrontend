@@ -66,8 +66,8 @@ action requests approval; closing the app ends the helper session.
 ### Integrated graphics only
 
 Choose **Integrated graphics only** on the **GPU** page. With a compatible
-laptop, system-wide `lsof`, and a driver that supports live switching without
-startup setup, Legion asks the desktop to release NVIDIA. If it stays in use,
+laptop, system-wide `lsof`, and a driver that supports live switching,
+Legion asks the desktop to release NVIDIA. If it stays in use,
 close the listed apps and try again. To finish blocked switches at restart,
 choose **Set up iGPU-only at startup** and approve the admin prompt. Setup requires a host
 `legion_cli` with `graphics-mode boot-support`,

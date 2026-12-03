@@ -51,7 +51,6 @@ class SafeGraphicsFixture {
     'schema_version': supportsLiveSwitch ? 2 : 1,
     if (supportsLiveSwitch) ...{
       'live_igpu_switch': true,
-      'live_igpu_without_boot': true,
       'boot_support': {
         'enabled': startupEnabled,
         'appimage_enabled': false,
