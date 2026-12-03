@@ -122,6 +122,12 @@ Native keyboard data lives in `lib/features/lighting/models/`:
 - `spectrum_led_map.dart`: the LED address controlled by each key name.
 - `keyboard_layout.dart`: key positions and sizes used in the preview.
 
+Lighting shows the Legion ANSI layout with a numpad pictured on the reference
+laptop. Its navigation keys share the function row. Diagnostics reports the
+preview layout for a matched Spectrum profile. USB IDs identify the controller
+but cannot distinguish ANSI, ISO, and JIS key positions. ISO and JIS per-key
+maps still need verification.
+
 Diagnostics also read Linux HID `uevent` files under `/sys/class/hidraw` to
 record the vendor/product IDs, selected hidraw node, known profile, protocol,
 and a clear missing/unsupported/unreadable/malformed result. This discovery is

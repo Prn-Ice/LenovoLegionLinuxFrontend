@@ -4,6 +4,61 @@ import 'package:legion_frontend/features/lighting/models/keyboard_layout.dart';
 import 'package:legion_frontend/features/lighting/view/keyboard_preview.dart';
 
 void main() {
+  testWidgets(
+    'Legion ANSI navigation, arrows, and numpad match the laptop keyboard',
+    (tester) async {
+      const leds = ['Key: Number Pad Enter', 'Key: Number Pad +'];
+      final painted = <int>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: KeyboardPreview(
+              leds: leds,
+              keyColors: const [Colors.black, Colors.black],
+              enabled: true,
+              onPaint: painted.add,
+              onErase: (_) {},
+              onPick: (_) {},
+            ),
+          ),
+        ),
+      );
+      Rect key(String name) =>
+          tester.getRect(find.byKey(ValueKey('Key: $name')));
+      final functionRow = [
+        'F12',
+        'Insert',
+        'Print Screen',
+        'Delete',
+        'Home',
+        'End',
+        'Page Up',
+        'Page Down',
+      ];
+      for (var i = 1; i < functionRow.length; i++) {
+        final previous = key(functionRow[i - 1]);
+        final next = key(functionRow[i]);
+        expect(next.topLeft, previous.topRight);
+      }
+      expect(key('Backspace').topRight, key('Num Lock').topLeft);
+      expect(key('Up Arrow').top, key('Space').top);
+      expect(key('Down Arrow').topCenter, key('Up Arrow').bottomCenter);
+      expect(key('Left Arrow').topRight, key('Down Arrow').topLeft);
+      expect(key('Right Arrow').topLeft, key('Down Arrow').topRight);
+      final plus = key('Number Pad +');
+      final enter = key('Number Pad Enter');
+      expect(plus.top, key('Number Pad 9').top);
+      expect(plus.bottom, key('Number Pad 6').bottom);
+      expect(enter.top, key('Number Pad 3').top);
+      expect(enter.bottom, key('Number Pad .').bottom);
+      for (final cap in [plus, enter]) {
+        await tester.tapAt(cap.topCenter + const Offset(0, 4));
+        await tester.tapAt(cap.bottomCenter - const Offset(0, 4));
+      }
+      expect(painted, [1, 1, 0, 0]);
+    },
+  );
+
   testWidgets('uses the supplied model layout and maps its key interaction', (
     tester,
   ) async {
@@ -13,14 +68,13 @@ void main() {
         home: Scaffold(
           body: KeyboardPreview(
             layout: const KeyboardLayout(
+              name: 'Test layout',
               rows: [
                 KeyRow(main: [KeyCap('Fixture key', 'Test')]),
               ],
               neonLeds: [],
               mainUnits: 1,
-              navUnits: 0,
               numpadUnits: 0,
-              groupGap: 0,
             ),
             leds: const ['Unshown key', 'Fixture key'],
             keyColors: const [Colors.black, Colors.white],

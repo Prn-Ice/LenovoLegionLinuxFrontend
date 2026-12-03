@@ -97,6 +97,7 @@ class SpectrumHidDiscovery extends Equatable {
         ? null
         : 'spectrum_${profile!.productId.toRadixString(16).padLeft(4, '0')}',
     'protocol': protocol?.name,
+    'preview_layout': profile?.layout.name,
     'attempts': attempts.map((attempt) => attempt.toJson()).toList(),
   };
 }

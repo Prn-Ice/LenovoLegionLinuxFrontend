@@ -482,7 +482,7 @@ class _KeyboardCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return _ControlCard(
-      title: 'Per-key',
+      title: 'Per-key · ${layout.name}',
       color: Color.alphaBlend(
         Colors.black.withValues(alpha: 0.4),
         scheme.surface,

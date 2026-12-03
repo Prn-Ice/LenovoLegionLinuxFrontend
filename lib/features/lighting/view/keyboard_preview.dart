@@ -70,7 +70,7 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final unit = (constraints.maxWidth / layout.totalUnits).clamp(
-            16.0,
+            0.0,
             34.0,
           );
           return Column(
@@ -86,30 +86,9 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
                   ),
                 ),
               ),
-              _neonStrip(),
+              SizedBox(width: layout.totalUnits * unit, child: _neonStrip()),
               const SizedBox(height: 12),
-              for (final row in layout.rows)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: layout.mainUnits * unit,
-                        child: _group(row.main, unit),
-                      ),
-                      SizedBox(width: layout.groupGap * unit),
-                      SizedBox(
-                        width: layout.navUnits * unit,
-                        child: _group(row.nav, unit),
-                      ),
-                      SizedBox(width: layout.groupGap * unit),
-                      SizedBox(
-                        width: layout.numpadUnits * unit,
-                        child: _group(row.numpad, unit),
-                      ),
-                    ],
-                  ),
-                ),
+              _keyboard(layout, unit),
             ],
           );
         },
@@ -117,16 +96,40 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
     );
   }
 
-  Widget _group(List<KeyCap> caps, double unit) {
-    return Row(
-      children: [
-        for (final cap in caps)
-          cap.isGap ? SizedBox(width: cap.width * unit) : _keyTile(cap, unit),
-      ],
+  Widget _keyboard(KeyboardLayout layout, double unit) {
+    final keys = <Widget>[];
+    var top = 0.0;
+    for (final row in layout.rows) {
+      for (final (caps, start) in [
+        (row.main, 0.0),
+        (row.numpad, layout.mainUnits),
+      ]) {
+        var left = start * unit;
+        for (final cap in caps) {
+          if (!cap.isGap) {
+            keys.add(
+              Positioned(
+                left: left,
+                top: top,
+                width: cap.width * unit,
+                height: cap.height * row.height * unit,
+                child: _keyTile(cap),
+              ),
+            );
+          }
+          left += cap.width * unit;
+        }
+      }
+      top += row.height * unit;
+    }
+    return SizedBox(
+      width: layout.totalUnits * unit,
+      height: top,
+      child: Stack(children: keys),
     );
   }
 
-  Widget _keyTile(KeyCap cap, double unit) {
+  Widget _keyTile(KeyCap cap) {
     final scheme = Theme.of(context).colorScheme;
     final index = _indexOf(cap.led);
     final mapped = index >= 0;
@@ -135,38 +138,37 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
     final inScope = widget.highlighted.contains(index);
     final dimmed = widget.highlighted.isNotEmpty && !inScope;
 
-    return SizedBox(
-      width: cap.width * unit,
-      height: unit,
-      child: Padding(
-        padding: const EdgeInsets.all(1.5),
-        child: Opacity(
-          opacity: dimmed ? 0.3 : 1,
-          child: MouseRegion(
-            cursor: (widget.enabled && mapped)
-                ? SystemMouseCursors.click
-                : MouseCursor.defer,
-            onEnter: (_) {
-              if (_painting) _apply(index, isDrag: true);
-            },
-            child: Listener(
-              onPointerDown: (_) => _apply(index, isDrag: false),
-              child: Container(
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: off ? scheme.surfaceContainerHighest : color!,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(
-                    color: inScope
-                        ? scheme.primary
-                        : scheme.onSurface.withValues(alpha: 0.12),
-                    width: inScope ? 2 : 1,
-                  ),
+    return Padding(
+      key: ValueKey(cap.led),
+      padding: const EdgeInsets.all(1.5),
+      child: Opacity(
+        opacity: dimmed ? 0.3 : 1,
+        child: MouseRegion(
+          cursor: (widget.enabled && mapped)
+              ? SystemMouseCursors.click
+              : MouseCursor.defer,
+          onEnter: (_) {
+            if (_painting) _apply(index, isDrag: true);
+          },
+          child: Listener(
+            onPointerDown: (_) => _apply(index, isDrag: false),
+            child: Container(
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: off ? scheme.surfaceContainerHighest : color!,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: inScope
+                      ? scheme.primary
+                      : scheme.onSurface.withValues(alpha: 0.12),
+                  width: inScope ? 2 : 1,
                 ),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
                 child: Text(
                   cap.label,
                   maxLines: 1,
-                  overflow: TextOverflow.clip,
                   style: TextStyle(
                     fontSize: 8,
                     color: off
