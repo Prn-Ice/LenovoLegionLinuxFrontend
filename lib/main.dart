@@ -5,25 +5,25 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
-import 'package:yaru/yaru.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:yaru/yaru.dart';
 
 import 'app/app.dart';
-import 'core/providers/window_polling.dart';
-import 'features/settings/repository/background_telemetry_store.dart';
 import 'app/view/package_power_prompt.dart';
-import 'features/lighting/providers/lighting_provider.dart';
-import 'features/lighting/repository/keyboard_idle_store.dart';
-import 'features/navigation/view/navigation_shell.dart';
+import 'core/providers/window_polling.dart';
 import 'features/analytics/models/sensor_record.dart';
 import 'features/dashboard/providers/dashboard_readings_provider.dart';
 import 'features/dashboard/repository/dashboard_readings_store.dart';
+import 'features/lighting/providers/lighting_provider.dart';
+import 'features/lighting/repository/keyboard_idle_store.dart';
+import 'features/navigation/view/navigation_shell.dart';
 import 'features/platform_surfaces/tray/app_window_tray.dart';
 import 'features/platform_surfaces/tray/dbus_tray_transport.dart';
 import 'features/platform_surfaces/tray/platform_tray.dart';
 import 'features/sensors/repository/package_power_preferences.dart';
 import 'features/settings/providers/settings_provider.dart';
 import 'features/settings/repository/appearance_store.dart';
+import 'features/settings/repository/background_telemetry_store.dart';
 import 'features/settings/repository/login_start_store.dart';
 
 Future<void> main(List<String> args) async {
@@ -31,12 +31,44 @@ Future<void> main(List<String> args) async {
   final window = await YaruWindow.ensureInitialized();
   await window.hideTitle();
   final startHidden = args.contains('--start-hidden');
+  final container = await _openStoresAndCreateContainer();
+
+  // GTK visibility controls display polling. On a tray launch, its first
+  // visible event also lets NavigationShell show the package power prompt.
+  final visibility = container.read(windowVisibleProvider.notifier);
+  visibility.setVisible(!startHidden);
+  final firstVisible = Completer<void>();
+  const channel = EventChannel('io.github.prnice.legion/window_visibility');
+  final visibleStates = channel.receiveBroadcastStream().cast<bool>();
+  final windowChanges = visibleStates.listen((visible) {
+    visibility.setVisible(visible);
+    if (visible && !firstVisible.isCompleted) firstVisible.complete();
+  });
+
+  final tray = await _configureWindowTray(window, container, windowChanges);
+  runApp(
+    UncontrolledProviderScope(
+      container: container,
+      child: LegionFrontendApp(
+        home: NavigationShell(
+          onReady: (context, ref) async {
+            if (startHidden) await firstVisible.future;
+            if (context.mounted) await requestPackagePowerAccess(context, ref);
+          },
+        ),
+      ),
+    ),
+  );
+  unawaited(tray.start(startHidden: startHidden));
+}
+
+Future<ProviderContainer> _openStoresAndCreateContainer() async {
   await Hive.initFlutter();
   Hive.registerAdapter(SensorRecordAdapter());
   await Hive.openBox<SensorRecord>('sensor_records');
   await Hive.openBox<dynamic>('rgb_lighting');
   final preferences = await Hive.openBox<dynamic>('preferences');
-  final container = ProviderContainer(
+  return ProviderContainer(
     overrides: [
       keyboardIdleStoreProvider.overrideWithValue(
         KeyboardIdleStore(preferences),
@@ -56,18 +88,15 @@ Future<void> main(List<String> args) async {
       ),
     ],
   );
-  final visibility = container.read(windowVisibleProvider.notifier);
-  visibility.setVisible(!startHidden);
-  final firstVisible = Completer<void>();
-  const channel = EventChannel('io.github.prnice.legion/window_visibility');
-  final visibleStates = channel.receiveBroadcastStream().cast<bool>();
-  final windowChanges = visibleStates.listen((visible) {
-    visibility.setVisible(visible);
-    if (visible && !firstVisible.isCompleted) firstVisible.complete();
-  });
-  final trayTransport = DBusTrayTransport();
+}
+
+Future<AppWindowTray> _configureWindowTray(
+  YaruWindowInstance window,
+  ProviderContainer container,
+  StreamSubscription<bool> windowChanges,
+) async {
   final tray = AppWindowTray(
-    tray: PlatformTray(trayTransport),
+    tray: PlatformTray(DBusTrayTransport()),
     showWindow: window.show,
     presentWindow: windowManager.focus,
     hideWindow: window.hide,
@@ -84,18 +113,5 @@ Future<void> main(List<String> args) async {
   await windowManager.ensureInitialized();
   windowManager.addListener(tray);
   await windowManager.setPreventClose(true);
-  runApp(
-    UncontrolledProviderScope(
-      container: container,
-      child: LegionFrontendApp(
-        home: NavigationShell(
-          onReady: (context, ref) async {
-            if (startHidden) await firstVisible.future;
-            if (context.mounted) await requestPackagePowerAccess(context, ref);
-          },
-        ),
-      ),
-    ),
-  );
-  unawaited(tray.start(startHidden: startHidden));
+  return tray;
 }
