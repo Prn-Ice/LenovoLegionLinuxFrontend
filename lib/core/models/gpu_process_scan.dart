@@ -8,6 +8,7 @@ class GpuProcessScan extends Equatable {
     required this.processes,
     required this.reporting,
     this.visibilityLimited = false,
+    this.enabledOutputs = const [],
   });
 
   static const noClients = GpuProcessScan(
@@ -23,9 +24,15 @@ class GpuProcessScan extends Equatable {
   final List<GpuProcess> processes;
   final GpuProcessReporting reporting;
   final bool visibilityLimited;
+  final List<String> enabledOutputs;
 
   @override
-  List<Object?> get props => [processes, reporting, visibilityLimited];
+  List<Object?> get props => [
+    processes,
+    reporting,
+    visibilityLimited,
+    enabledOutputs,
+  ];
 }
 
 enum GpuProcessReporting {

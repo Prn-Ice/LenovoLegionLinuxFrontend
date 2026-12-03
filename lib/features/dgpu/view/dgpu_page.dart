@@ -123,6 +123,7 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
               key: const ValueKey('gpu-processes-discrete'),
               title: 'Processes with NVIDIA devices open',
               processes: discreteProcesses ?? const [],
+              enabledOutputs: state.processScan?.enabledOutputs ?? const [],
               loadingMessage: state.isLoadingProcesses
                   ? 'Checking for open NVIDIA devices…'
                   : null,
@@ -232,8 +233,9 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
             'Changing which GPU drives the display may require a restart. '
             'Save your work before continuing.',
       GraphicsMode.hybridIgpuOnly when tryLive =>
-        'Legion will ask your desktop to release the NVIDIA GPU. Once apps and '
-            'displays release it, Legion will ask the firmware to disconnect it. '
+        'Legion will ask your desktop to release NVIDIA graphics and HDMI audio. '
+            'Sound playing through NVIDIA may stop. Once the devices are free, '
+            'Legion will ask the firmware to disconnect them. '
             'If the GPU stays in use, close the apps using it and try again.'
             '${state.graphicsModeStatus?.canScheduleAtStartup == true ? ' You can also restart to finish the switch.' : ''}',
       GraphicsMode.hybridIgpuOnly when bootSupport != null =>
@@ -629,12 +631,14 @@ class _ProcessesCard extends StatelessWidget {
     required this.note,
     this.countLabel,
     this.loadingMessage,
+    this.enabledOutputs = const [],
   });
 
   final String title;
   final List<GpuProcess> processes;
   final String emptyMessage;
   final String note;
+  final List<String> enabledOutputs;
   final String? countLabel;
   final String? loadingMessage;
 
@@ -722,6 +726,15 @@ class _ProcessesCard extends StatelessWidget {
                 ),
               ),
             ],
+          for (final output in enabledOutputs) ...[
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: Text(
+                'Disconnect the display on $output before switching to integrated graphics.',
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
             note,
@@ -1171,6 +1184,14 @@ String _measurement(double? value, String unit, int precision) =>
 
 String _gpuDeviceLabel(String path) {
   final name = path.split('/').last;
+  if (path.contains('/snd/')) {
+    if (name.startsWith('controlC')) return 'HDMI audio control ($name)';
+    if (name.startsWith('pcm') && name.endsWith('p')) {
+      return 'HDMI audio playback ($name)';
+    }
+    return 'HDMI audio ($name)';
+  }
+  if (name.startsWith('controlD')) return 'Display control ($name)';
   if (name.startsWith('card')) return 'Display ($name)';
   if (name.startsWith('renderD')) return 'Render ($name)';
   return 'NVIDIA driver ($name)';
