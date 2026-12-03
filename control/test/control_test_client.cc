@@ -319,6 +319,8 @@ int main(int argc, char **argv) {
       result =
           Call(connection, "SetToggle",
                g_variant_new("(sb)", "battery-conservation", line == "enable"));
+    else if (line == "switch-integrated-live")
+      result = Call(connection, "SwitchIntegratedLive", nullptr);
     else if (line == "invalid")
       result = Call(connection, "SetToggle",
                     g_variant_new("(sb)", "unlisted-toggle", TRUE));

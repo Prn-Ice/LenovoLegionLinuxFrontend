@@ -180,10 +180,14 @@ class GraphicsModeStatus extends Equatable {
   final GraphicsBootSupport? bootSupport;
   final bool supportsLiveSwitch;
 
+  bool get canScheduleAtStartup =>
+      bootSupport?.enabled == true && bootSupport?.setupUnavailable == null;
+
+  GraphicsMode? get scheduledMode =>
+      bootSupport?.enabled == false ? null : pendingMode;
+
   bool get canTryLiveSwitch =>
       supportsLiveSwitch &&
-      bootSupport?.enabled == true &&
-      bootSupport?.setupUnavailable == null &&
       selectedMode == GraphicsMode.hybrid &&
       effectiveState == DgpuTopology.attached &&
       availableModes.contains(GraphicsMode.hybridIgpuOnly);

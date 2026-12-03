@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:yaru/yaru.dart';
 
+import '../../../core/models/app_failure.dart';
 import '../../../core/models/gpu_process.dart';
 import '../../../core/models/gpu_process_scan.dart';
 import '../../../core/models/gpu_reading.dart';
@@ -220,8 +221,8 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
       GraphicsMode.hybridIgpuOnly when tryLive =>
         'Legion will ask your desktop to release the NVIDIA GPU. Once apps and '
             'displays release it, Legion will ask the firmware to disconnect it. '
-            'If the GPU stays in use, Legion will schedule the switch for your '
-            'next restart. You can close the apps and try again sooner.',
+            'If the GPU stays in use, close the apps using it and try again.'
+            '${state.graphicsModeStatus?.canScheduleAtStartup == true ? ' You can also restart to finish the switch.' : ''}',
       GraphicsMode.hybridIgpuOnly when bootSupport != null =>
         'NVIDIA graphics will disconnect when you restart. Displays connected '
             'through NVIDIA may stop working after the restart.',
@@ -741,7 +742,7 @@ class _GraphicsModeCard extends StatelessWidget {
     final statusLabel = switch (status) {
       GraphicsModeStatus(selectedMode: GraphicsMode.hybridAuto) =>
         'Unsafe mode',
-      GraphicsModeStatus(pendingMode: GraphicsMode()) => 'Restart required',
+      GraphicsModeStatus(scheduledMode: GraphicsMode()) => 'Restart required',
       _ => status?.reconciliation.label,
     };
     final selectedBackground = Color.alphaBlend(
@@ -812,13 +813,8 @@ class _GraphicsModeCard extends StatelessWidget {
               ),
               const SizedBox(height: 12),
             ],
-            if (status.pendingMode case final pending?) ...[
+            if (status.scheduledMode case final pending?) ...[
               Text('${pending.label} is scheduled for your next restart.'),
-              if (pending == GraphicsMode.hybridIgpuOnly && status.canTryLiveSwitch)
-                TextButton(
-                  onPressed: state.isApplying ? null : () => onModeSelected(pending),
-                  child: const Text('Try again now'),
-                ),
               const SizedBox(height: 12),
             ] else if (status.reconciliation !=
                 GraphicsReconciliation.settled) ...[
@@ -835,11 +831,21 @@ class _GraphicsModeCard extends StatelessWidget {
               ),
               const SizedBox(height: 12),
             ],
+            if (status.canTryLiveSwitch &&
+                (status.scheduledMode == GraphicsMode.hybridIgpuOnly ||
+                    state.errorMessage?.kind == AppFailureKind.graphicsBlocked))
+              TextButton(
+                onPressed: state.isApplying
+                    ? null
+                    : () => onModeSelected(GraphicsMode.hybridIgpuOnly),
+                child: const Text('Try again now'),
+              ),
             if (bootSupport != null &&
                 status.availableModes.contains(
                   GraphicsMode.hybridIgpuOnly,
                 )) ...[
-              if (!bootSupport.enabled) ...[
+              if (!bootSupport.enabled &&
+                  (!status.canTryLiveSwitch || isAppImage)) ...[
                 Text(switch (bootSupport.setupUnavailable) {
                   GraphicsBootSetupUnavailable.unsupportedModel =>
                     'iGPU-only startup switching is unavailable on this model.',
@@ -847,13 +853,8 @@ class _GraphicsModeCard extends StatelessWidget {
                     'iGPU-only startup switching requires systemd.',
                   GraphicsBootSetupUnavailable.missingLsof =>
                     'Install lsof system-wide to set up iGPU-only at startup.',
-                  null => 'Set up startup support to use iGPU-only.',
+                  null => 'Set up startup support to apply integrated graphics at boot.',
                 }),
-                const SizedBox(height: 8),
-              ],
-              if (status.supportsLiveSwitch && bootSupport.enabled &&
-                  bootSupport.setupUnavailable == GraphicsBootSetupUnavailable.missingLsof) ...[
-                const Text('Install lsof system-wide to try switching before restart.'),
                 const SizedBox(height: 8),
               ],
               if (bootSupport.appImageEnabled ||
@@ -894,9 +895,10 @@ class _GraphicsModeCard extends StatelessWidget {
                           onPressed:
                               state.isApplying ||
                                   !status.availableModes.contains(mode) ||
-                                  mode == status.pendingMode ||
+                                  mode == status.scheduledMode ||
                                   (mode == GraphicsMode.hybridIgpuOnly &&
-                                      bootSupport?.enabled == false) ||
+                                      bootSupport?.enabled == false &&
+                                      !status.canTryLiveSwitch) ||
                                   (mode == status.selectedMode &&
                                       status.pendingMode == null &&
                                       status.reconciliation ==

@@ -29,6 +29,7 @@ class SafeGraphicsFixture {
   final List<GraphicsMode> availableModes;
   GraphicsMode selectedMode = GraphicsMode.hybrid;
   bool supportsLiveSwitch = false;
+  bool startupEnabled = true;
   bool hasNvidiaClient = false;
   GraphicsMode? pendingMode;
   bool failAuthorization = false;
@@ -51,9 +52,9 @@ class SafeGraphicsFixture {
     if (supportsLiveSwitch) ...{
       'live_igpu_switch': true,
       'boot_support': {
-        'enabled': true,
+        'enabled': startupEnabled,
         'appimage_enabled': false,
-        'setup_unavailable': null,
+        'setup_unavailable': startupEnabled ? null : 'missing-lsof',
       },
       'pending_mode': pendingMode?.wireValue,
       'dgpu_state': effectiveState.wireValue,
@@ -150,7 +151,9 @@ class _GraphicsTransport extends LegionControlTransport {
         fixture.supportsLiveSwitch) {
       fixture.requests.add(GraphicsMode.hybridIgpuOnly);
       if (fixture.hasNvidiaClient) {
-        fixture.pendingMode = GraphicsMode.hybridIgpuOnly;
+        if (fixture.startupEnabled) {
+          fixture.pendingMode = GraphicsMode.hybridIgpuOnly;
+        }
         throw const LegionControlGraphicsBlockedException(
           'An application has NVIDIA open.',
         );
