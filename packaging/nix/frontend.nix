@@ -1,5 +1,6 @@
 {
   lib,
+  lsof,
   flutterSdk,
   flutter,
   cmake,
@@ -68,6 +69,10 @@ in
   JAVA_HOME = "${jdk17}";
   NIX_CFLAGS_COMPILE = "-I${lib.getDev fribidi}/include/fribidi";
 
+  postPatch = ''
+    substituteInPlace control/helper_bootstrap.cc \
+      --replace-fail "PATH=/run/current-system/sw/bin:" "PATH=${lib.makeBinPath [ lsof ]}:/run/current-system/sw/bin:"
+  '';
   preBuild = ''
     # Pub2nix supplies immutable package roots. Link Linux plugins without
     # running pub again or replacing that resolved package configuration.

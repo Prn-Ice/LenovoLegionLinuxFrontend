@@ -161,6 +161,12 @@ int main(int argc, char **argv) {
       fputs(cli_help_fixture, stdout);
     return 0;
   }
+  if (argc == 4 && std::string(argv[1]) == "--donotexpecthwmon" &&
+      std::string(argv[2]) == "graphics-mode" &&
+      std::string(argv[3]) == "switch-integrated-live") {
+    execlp("lsof", "lsof", "-v", static_cast<char *>(nullptr));
+    return 69;
+  }
   const bool toggle = argc == 3 &&
                       std::string(argv[1]) == "--donotexpecthwmon" &&
                       (std::string(argv[2]) == "batteryconservation-enable" ||

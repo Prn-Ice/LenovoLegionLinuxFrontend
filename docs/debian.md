@@ -18,7 +18,7 @@ first privileged action requests approval; closing the app ends the helper sessi
 With a compatible `legion_cli` and laptop, choose **Integrated graphics only** on
 the **GPU** page. If the driver supports live switching, Legion asks the
 desktop to release NVIDIA. If the GPU stays in use, close the listed apps and
-try again, or restart. Older drivers schedule the switch for restart. Check the
+try again. If Legion has scheduled the switch, you can also restart. Check the
 selected graphics mode and NVIDIA status after signing in. [Driver CLI with boot support](https://github.com/Prn-Ice/LenovoLegionLinux/commit/3492884b83c4fb626cba4e4ddc32b3ef3dcc5f70)
 
 ## Build
