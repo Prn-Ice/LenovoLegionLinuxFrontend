@@ -151,7 +151,7 @@ class DgpuRepository extends PrivilegedRepository {
         case LegionBridgeErrorCode.graphicsBlocked:
           throw DgpuRepositoryException(
             tryLive
-                ? 'Close apps using NVIDIA graphics and disconnect displays driven by NVIDIA. '
+                ? 'Close apps using NVIDIA graphics or HDMI audio and disconnect displays driven by NVIDIA. '
                       'Then choose Try again now.'
                 : '${mode.label} was not applied. Close applications using NVIDIA '
                       'graphics and disconnect external displays, then try again. '
