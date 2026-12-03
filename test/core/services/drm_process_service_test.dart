@@ -108,6 +108,7 @@ void main() {
 
     final scan = await service.readOpenDevices(discrete);
 
+    expect(scan?.visibilityLimited, isFalse);
     expect(scan?.processes.map((process) => process.name), [
       'Xwayland',
       'kwin_wayland',
@@ -123,6 +124,52 @@ void main() {
       (await service.readProcesses(integrated))?.reporting,
       GpuProcessReporting.notReported,
     );
+  });
+
+  test(
+    'keeps readable NVIDIA clients when Linux denies access to a link',
+    () async {
+      await addNvidiaDevices();
+      await process(17, name: 'hidden', fdinfo: [], devices: ['nvidia0']);
+      await process(18, name: 'visible', fdinfo: [], devices: ['nvidia0']);
+      final reader = DrmProcessService(
+        procPath: proc.path,
+        pciPath: service.pciPath,
+        devicePath: devicePath,
+        readOwners: (_) async => {},
+        readDescriptorTarget: (link) async {
+          if (link.path == '${proc.path}/17/fd/0') {
+            throw FileSystemException(
+              'Cannot read link',
+              link.path,
+              const OSError('Permission denied', 13),
+            );
+          }
+          return link.target();
+        },
+      );
+
+      final scan = (await reader.readOpenDevices(discrete))!;
+
+      expect(scan.visibilityLimited, isTrue);
+      expect(scan.processes.single.pid, 18);
+    },
+  );
+
+  test('a closed descriptor leaves the NVIDIA scan complete', () async {
+    await addNvidiaDevices();
+    await process(17, name: 'exiting', fdinfo: [], devices: ['nvidia0']);
+    final reader = DrmProcessService(
+      procPath: proc.path,
+      pciPath: service.pciPath,
+      devicePath: devicePath,
+      readDescriptorTarget: (link) async {
+        await link.delete();
+        return link.target();
+      },
+    );
+
+    expect(await reader.readOpenDevices(discrete), GpuProcessScan.noClients);
   });
 
   test(

@@ -30,6 +30,7 @@ import '../models/graphics_mode.dart';
 import '../providers/dgpu_provider.dart';
 
 const _loadingGpuReadings = 'Loading live GPU readings…';
+const _processAccessDenied = 'Linux blocked access to some processes.';
 
 class DgpuPage extends ConsumerStatefulWidget {
   const DgpuPage({super.key});
@@ -64,6 +65,12 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
     final integratedGpu = snapshot.igpu;
     final integratedProcesses = snapshot.igpuProcesses;
     final discreteProcesses = state.processScan?.processes;
+    final discreteVisibilityLimited =
+        state.processScan?.visibilityLimited ?? false;
+    final discreteAccessNote =
+        discreteVisibilityLimited && discreteProcesses?.isNotEmpty == true
+        ? '$_processAccessDenied '
+        : '';
     final availableChannels = <_GpuChannel>[
       if (_shouldShowDiscreteGpu(state, snapshot.dgpu)) _GpuChannel.discrete,
       if (integratedGpu != null) _GpuChannel.integrated,
@@ -119,14 +126,20 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
               loadingMessage: state.isLoadingProcesses
                   ? 'Checking for open NVIDIA devices…'
                   : null,
-              countLabel: discreteProcesses == null
-                  ? 'Unavailable'
-                  : '${discreteProcesses.length} found',
-              emptyMessage: discreteProcesses == null
-                  ? 'GPU process list unavailable.'
-                  : 'No visible processes have NVIDIA devices open.',
+              countLabel: switch (discreteProcesses) {
+                null => 'Unavailable',
+                [] when discreteVisibilityLimited => 'Limited visibility',
+                final processes when discreteVisibilityLimited =>
+                  '${processes.length} visible',
+                final processes => '${processes.length} found',
+              },
+              emptyMessage: switch (discreteProcesses) {
+                null => 'GPU process list unavailable.',
+                _ when discreteVisibilityLimited => _processAccessDenied,
+                _ => 'No visible processes have NVIDIA devices open.',
+              },
               note:
-                  'System permissions can hide some processes from this list. '
+                  '$discreteAccessNote'
                   'The GPU can sleep while a listed process has a device open.',
             ),
           ],
