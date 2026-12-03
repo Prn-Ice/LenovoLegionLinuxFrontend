@@ -216,13 +216,12 @@ class _LightingPageState extends ConsumerState<LightingPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Turn off when idle'),
-                  subtitle: Text(
-                    rgb.idleUnavailableReason ??
-                        'Typing or moving the pointer restores your lighting.',
-                  ),
+                _LightingSwitchRow(
+                  icon: YaruIcons.clock,
+                  title: 'Turn off when idle',
+                  subtitle:
+                      rgb.idleUnavailableReason ??
+                      'Typing or moving the pointer restores your lighting.',
                   value: rgb.idleEnabled,
                   onChanged:
                       rgb.idleUnavailableReason == null || rgb.idleEnabled
@@ -231,7 +230,8 @@ class _LightingPageState extends ConsumerState<LightingPage> {
                         )
                       : null,
                 ),
-                if (rgb.idleEnabled)
+                if (rgb.idleEnabled) ...[
+                  const SizedBox(height: 12),
                   YaruPopupMenuButton<KeyboardIdleTimeout>(
                     tooltip: 'Idle timeout',
                     initialValue: rgb.idleTimeout,
@@ -248,6 +248,7 @@ class _LightingPageState extends ConsumerState<LightingPage> {
                         rgbBloc.add(RgbIdleSettingChanged(true, timeout)),
                     child: Text(rgb.idleTimeout.label),
                   ),
+                ],
               ],
             ),
           ),
@@ -1128,60 +1129,87 @@ class BacklightSection extends StatelessWidget {
     required void Function(bool) onApply,
     bool writable = true,
   }) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
     final on = enabled ?? false;
     final canToggle = writable && !state.isApplying;
 
-    return Row(
-      children: [
-        Container(
-          width: 36,
-          height: 36,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: _pageAccent(context).withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(9),
+    return _LightingSwitchRow(
+      icon: icon,
+      title: title,
+      value: on,
+      subtitle: writable
+          ? (on ? 'On' : 'Off')
+          : "${on ? 'On' : 'Off'} (read-only)",
+      onChanged: canToggle
+          ? (value) async {
+              final confirmed = await confirmPrivilegedAction(
+                context,
+                title: confirmTitle,
+                message: 'This uses privileged access and may prompt for authentication.',
+                confirmLabel: 'Apply',
+              );
+              if (context.mounted && confirmed) onApply(value);
+            }
+          : null,
+    );
+  }
+}
+
+class _LightingSwitchRow extends StatelessWidget {
+  const _LightingSwitchRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return MergeSemantics(
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: _pageAccent(context).withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(icon, color: _pageAccent(context), size: 19),
           ),
-          child: Icon(icon, color: _pageAccent(context), size: 19),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(title, style: textTheme.titleSmall),
-              Text(
-                writable
-                    ? (on ? 'On' : 'Off')
-                    : '${on ? 'On' : 'Off'} (read-only)',
-                style: textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurface.withValues(alpha: 0.56),
-                ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: GestureDetector(
+              excludeFromSemantics: true,
+              onTap: onChanged == null ? null : () => onChanged!(!value),
+              behavior: HitTestBehavior.opaque,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title, style: textTheme.titleSmall),
+                  Text(
+                    subtitle,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurface.withValues(alpha: 0.56),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-        const SizedBox(width: 12),
-        YaruSwitch(
-          value: on,
-          onChanged: canToggle
-              ? (v) async {
-                  final confirmed = await confirmPrivilegedAction(
-                    context,
-                    title: confirmTitle,
-                    message:
-                        'This uses privileged access and may prompt for '
-                        'authentication.',
-                    confirmLabel: 'Apply',
-                  );
-                  if (!context.mounted || !confirmed) return;
-                  onApply(v);
-                }
-              : null,
-        ),
-      ],
+          const SizedBox(width: 12),
+          YaruSwitch(value: value, onChanged: onChanged),
+        ],
+      ),
     );
   }
 }

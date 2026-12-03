@@ -1,6 +1,7 @@
 import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/providers/system_services_provider.dart';
+import '../../../core/providers/window_polling.dart';
 import '../bloc/display_bloc.dart';
 import '../bloc/display_event.dart';
 import '../bloc/display_state.dart';
@@ -18,8 +19,12 @@ final displayRepositoryProvider = Provider<DisplayRepository>((ref) {
   );
 });
 
-final displayBlocProvider =
-    BlocProvider.autoDispose<DisplayBloc, DisplayState>((ref) {
-      final repository = ref.watch(displayRepositoryProvider);
-      return DisplayBloc(repository: repository)..add(const DisplayStarted());
-    });
+final displayBlocProvider = BlocProvider.autoDispose<DisplayBloc, DisplayState>(
+  (ref) {
+    final repository = ref.watch(displayRepositoryProvider);
+    return DisplayBloc(
+      polling: ref.watch(windowPollingProvider),
+      repository: repository,
+    )..add(const DisplayStarted());
+  },
+);

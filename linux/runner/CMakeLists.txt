@@ -17,6 +17,7 @@ add_executable(${BINARY_NAME}
   "my_application.cc"
   "control_channel.cc"
   "idle_monitor.cc"
+  "window_visibility.cc"
   "${CMAKE_CURRENT_BINARY_DIR}/idle-protocol.h"
   "${CMAKE_CURRENT_BINARY_DIR}/idle-protocol.c"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"

@@ -29,6 +29,7 @@ import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
 import 'package:legion_frontend/features/settings/providers/settings_provider.dart';
 import 'package:legion_frontend/features/settings/repository/appearance_store.dart';
+import 'package:legion_frontend/features/settings/repository/background_telemetry_store.dart';
 import 'package:yaru/yaru.dart';
 
 enum ControlFailure { permissionDenied, unavailable, commandFailed }
@@ -241,11 +242,13 @@ class SafeApp {
         overrides: _mergeOverrides([
           legionSysfsServiceProvider.overrideWithValue(sysfs),
           cpuActivityProvider.overrideWith(
-            (ref) => CpuActivityCubit(CpuActivityService(
-              procRoot: '${directory.path}/proc',
-              irqRoot: '${directory.path}/sys/kernel/irq',
-              cgroupRoot: '${directory.path}/sys/fs/cgroup',
-            ))..refresh(),
+            (ref) => CpuActivityCubit(
+              CpuActivityService(
+                procRoot: '${directory.path}/proc',
+                irqRoot: '${directory.path}/sys/kernel/irq',
+                cgroupRoot: '${directory.path}/sys/fs/cgroup',
+              ),
+            )..refresh(),
           ),
           legionControlClientProvider.overrideWith((ref) {
             final client = LegionControlClient(
@@ -286,6 +289,9 @@ class SafeApp {
           ),
           // Keep the real sensor provider/Bloc with synthetic hardware readings.
           liveSensorRepositoryProvider.overrideWithValue(_NoLiveSensors()),
+          backgroundTelemetryStoreProvider.overrideWithValue(
+            BackgroundTelemetryStore(Hive.box<dynamic>("preferences")),
+          ),
           appearanceStoreProvider.overrideWithValue(
             AppearanceStore(Hive.box<dynamic>('preferences')),
           ),

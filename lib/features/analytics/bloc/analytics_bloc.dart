@@ -1,8 +1,7 @@
-import 'dart:async';
-
 import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/models/app_failure.dart';
+import '../../../core/providers/window_polling.dart';
 import '../repository/analytics_repository.dart';
 import 'analytics_event.dart';
 import 'analytics_state.dart';
@@ -10,6 +9,7 @@ import 'analytics_state.dart';
 class AnalyticsBloc extends Bloc<AnalyticsEvent, AnalyticsState> {
   AnalyticsBloc({
     required this._repository,
+    this._polling = const PollingSchedule(),
     this._pollInterval = const Duration(seconds: 30),
   }) : super(AnalyticsState.initial()) {
     on<AnalyticsStarted>(_onStarted);
@@ -20,7 +20,8 @@ class AnalyticsBloc extends Bloc<AnalyticsEvent, AnalyticsState> {
 
   final AnalyticsRepository _repository;
   final Duration _pollInterval;
-  Timer? _pollTimer;
+  final PollingSchedule _polling;
+  void Function()? _stopPolling;
   bool _started = false;
   bool _tickInFlight = false;
 
@@ -39,15 +40,15 @@ class AnalyticsBloc extends Bloc<AnalyticsEvent, AnalyticsState> {
         isCollecting: true,
       ),
     );
-    await _tick(emit);
-    _startTimer();
+    if (_polling.isEnabled) await _tick(emit);
+    if (!isClosed && !emit.isDone && state.isCollecting) _startTimer();
   }
 
   Future<void> _onTicked(
     AnalyticsTicked _,
     Emitter<AnalyticsState> emit,
   ) async {
-    if (!state.isCollecting) return;
+    if (!state.isCollecting || !_polling.isEnabled) return;
     await _tick(emit);
   }
 
@@ -59,20 +60,20 @@ class AnalyticsBloc extends Bloc<AnalyticsEvent, AnalyticsState> {
     if (event.enabled) {
       _repository.startCollection();
       emit(state.copyWith(isCollecting: true, errorMessage: null));
-      await _tick(emit);
-      _startTimer();
+      if (_polling.isEnabled) await _tick(emit);
+      if (!isClosed && !emit.isDone && state.isCollecting) _startTimer();
     } else {
-      _pollTimer?.cancel();
-      _pollTimer = null;
+      _stopPolling?.call();
+      _stopPolling = null;
       emit(state.copyWith(isCollecting: false));
     }
   }
 
   void _startTimer() {
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(
+    _stopPolling?.call();
+    _stopPolling = _polling.every(
       _pollInterval,
-      (_) => add(const AnalyticsTicked()),
+      () => add(const AnalyticsTicked()),
     );
   }
 
@@ -122,7 +123,7 @@ class AnalyticsBloc extends Bloc<AnalyticsEvent, AnalyticsState> {
 
   @override
   Future<void> close() {
-    _pollTimer?.cancel();
+    _stopPolling?.call();
     return super.close();
   }
 }

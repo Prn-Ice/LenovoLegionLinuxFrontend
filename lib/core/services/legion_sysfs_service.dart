@@ -91,6 +91,8 @@ class LegionSysfsService {
   final Map<String, String?> _powerSupplyDirCache = {};
   final _profileReadings = <String, Future<String?>>{};
   StreamSubscription<FileSystemEvent>? _profileWatch;
+  final _profileChanges = StreamController<void>.broadcast();
+
   bool _closed = false;
   static const String _dmiPath = '/sys/class/dmi/id';
 
@@ -344,6 +346,9 @@ class LegionSysfsService {
     }
   }
 
+  Stream<void> get platformProfileChanges => _profileChanges.stream;
+  bool get isWatchingPlatformProfile => _profileWatch != null;
+
   Future<String?> readPlatformProfile({bool forDisplay = false}) {
     final path = _sys(_platformProfilePath);
     return forDisplay ? _readProfileSetting(path) : _readTrimmedFile(path);
@@ -375,7 +380,10 @@ class LegionSysfsService {
     return value;
   }
 
-  void invalidateProfileReadings() => _profileReadings.clear();
+  void invalidateProfileReadings() {
+    _profileReadings.clear();
+    if (!_closed) _profileChanges.add(null);
+  }
 
   void _forgetProfileWatch() {
     _profileWatch = null;
@@ -385,6 +393,7 @@ class LegionSysfsService {
   Future<void> close() async {
     _closed = true;
     await _profileWatch?.cancel();
+    await _profileChanges.close();
     _forgetProfileWatch();
   }
 

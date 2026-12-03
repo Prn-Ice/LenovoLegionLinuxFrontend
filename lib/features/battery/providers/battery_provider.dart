@@ -1,6 +1,7 @@
 import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/providers/system_services_provider.dart';
+import '../../../core/providers/window_polling.dart';
 import '../bloc/battery_bloc.dart';
 import '../bloc/battery_event.dart';
 import '../bloc/battery_state.dart';
@@ -16,8 +17,12 @@ final batteryRepositoryProvider = Provider<BatteryRepository>((ref) {
   );
 });
 
-final batteryBlocProvider =
-    BlocProvider.autoDispose<BatteryBloc, BatteryState>((ref) {
-      final repository = ref.watch(batteryRepositoryProvider);
-      return BatteryBloc(repository: repository)..add(const BatteryStarted());
-    });
+final batteryBlocProvider = BlocProvider.autoDispose<BatteryBloc, BatteryState>(
+  (ref) {
+    final repository = ref.watch(batteryRepositoryProvider);
+    return BatteryBloc(
+      polling: ref.watch(windowPollingProvider),
+      repository: repository,
+    )..add(const BatteryStarted());
+  },
+);

@@ -1,6 +1,7 @@
 import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/providers/system_services_provider.dart';
+import '../../../core/providers/window_polling.dart';
 import '../bloc/lighting_bloc.dart';
 import '../bloc/lighting_event.dart';
 import '../bloc/lighting_state.dart';
@@ -33,7 +34,10 @@ final lightingRepositoryProvider = Provider<LightingRepository>((ref) {
 final lightingBlocProvider =
     BlocProvider.autoDispose<LightingBloc, LightingState>((ref) {
       final repository = ref.watch(lightingRepositoryProvider);
-      return LightingBloc(repository: repository)..add(const LightingStarted());
+      return LightingBloc(
+        polling: ref.watch(windowPollingProvider),
+        repository: repository,
+      )..add(const LightingStarted());
     });
 
 /// The OpenRGB CLI wrapper used for per-key RGB.

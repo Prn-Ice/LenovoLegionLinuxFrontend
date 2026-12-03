@@ -1,8 +1,7 @@
-import 'dart:async';
-
 import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/models/app_failure.dart';
+import '../../../core/providers/window_polling.dart';
 import '../repository/devices_repository.dart';
 import 'devices_event.dart';
 import 'devices_state.dart';
@@ -10,6 +9,7 @@ import 'devices_state.dart';
 class DevicesBloc extends Bloc<DevicesEvent, DevicesState> {
   DevicesBloc({
     required this._repository,
+    this._polling = const PollingSchedule(),
     this._pollInterval = const Duration(seconds: 5),
   }) : super(DevicesState.initial()) {
     on<DevicesEvent>(
@@ -44,7 +44,8 @@ class DevicesBloc extends Bloc<DevicesEvent, DevicesState> {
   final DevicesRepository _repository;
   final Duration _pollInterval;
 
-  Timer? _pollTimer;
+  final PollingSchedule _polling;
+  void Function()? _stopPolling;
   bool _started = false;
   bool _closing = false;
   bool _tickPending = false;
@@ -70,9 +71,9 @@ class DevicesBloc extends Bloc<DevicesEvent, DevicesState> {
   ) async {
     if (_started) return;
     _started = true;
-    await _reloadState(emit, showLoading: true);
+    if (_polling.isEnabled) await _reloadState(emit, showLoading: true);
     if (_closing || emit.isDone) return;
-    _pollTimer = Timer.periodic(_pollInterval, (_) {
+    _stopPolling = _polling.every(_pollInterval, () {
       if (_closing || _tickPending || state.isApplying) return;
       _tickPending = true;
       add(const DevicesTicked());
@@ -90,6 +91,7 @@ class DevicesBloc extends Bloc<DevicesEvent, DevicesState> {
     DevicesTicked event,
     Emitter<DevicesState> emit,
   ) async {
+    if (!_polling.isEnabled) return;
     if (state.isApplying) return;
     await _reloadState(emit, showLoading: false);
   }
@@ -222,7 +224,7 @@ class DevicesBloc extends Bloc<DevicesEvent, DevicesState> {
   @override
   Future<void> close() {
     _closing = true;
-    _pollTimer?.cancel();
+    _stopPolling?.call();
     return super.close();
   }
 }

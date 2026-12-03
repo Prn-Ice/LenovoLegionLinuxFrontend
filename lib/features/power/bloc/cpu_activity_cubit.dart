@@ -1,25 +1,30 @@
-import 'dart:async';
-
 import 'package:riverbloc/riverbloc.dart';
 
+import '../../../core/providers/window_polling.dart';
 import '../../../core/services/cpu_activity_service.dart';
 
 final cpuActivityProvider =
     BlocProvider.autoDispose<CpuActivityCubit, AsyncValue<CpuActivity>>(
-      (ref) => CpuActivityCubit(CpuActivityService())..refresh(),
+      (ref) => CpuActivityCubit(
+        CpuActivityService(),
+        polling: ref.watch(windowPollingProvider),
+      )..refresh(),
     );
 
 class CpuActivityCubit extends Cubit<AsyncValue<CpuActivity>> {
-  CpuActivityCubit(this._service) : super(const AsyncLoading());
+  CpuActivityCubit(this._service, {this._polling = const PollingSchedule()})
+    : super(const AsyncLoading());
 
   final CpuActivityService _service;
-  Timer? _timer;
+  final PollingSchedule _polling;
+  void Function()? _stopPolling;
   bool _reading = false;
 
   Future<void> refresh() async {
-    if (_reading || isClosed) return;
+    if (isClosed) return;
+    _stopPolling ??= _polling.every(const Duration(seconds: 3), refresh);
+    if (_reading || !_polling.isEnabled) return;
     _reading = true;
-    _timer?.cancel();
     try {
       final activity = await _service.sample();
       if (!isClosed) {
@@ -29,13 +34,12 @@ class CpuActivityCubit extends Cubit<AsyncValue<CpuActivity>> {
       if (!isClosed) emit(AsyncError(error, stack));
     } finally {
       _reading = false;
-      if (!isClosed) _timer = Timer(const Duration(seconds: 3), refresh);
     }
   }
 
   @override
   Future<void> close() {
-    _timer?.cancel();
+    _stopPolling?.call();
     return super.close();
   }
 }

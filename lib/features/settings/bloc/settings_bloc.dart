@@ -1,6 +1,7 @@
 import 'package:riverbloc/riverbloc.dart';
 
 import '../repository/appearance_store.dart';
+import '../repository/background_telemetry_store.dart';
 import '../repository/login_start_store.dart';
 import 'settings_event.dart';
 import 'settings_state.dart';
@@ -8,13 +9,36 @@ import 'settings_state.dart';
 class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
   SettingsBloc({
     AppearanceStore? appearanceStore,
+    BackgroundTelemetryStore? telemetryStore,
     LoginStartStore? loginStartStore,
   }) : _appearanceStore = appearanceStore,
-       super(_loadSettings(appearanceStore, loginStartStore)) {
+       super(
+         _loadSettings(
+           appearanceStore,
+           loginStartStore,
+         ).copyWith(backgroundTelemetry: telemetryStore?.enabled),
+       ) {
     on<SettingsEvent>((event, emit) async {
       switch (event) {
         case AppearanceChanged():
           await _onAppearanceChanged(event, emit);
+        case BackgroundTelemetryChanged():
+          try {
+            await telemetryStore?.save(event.enabled);
+            emit(
+              state.copyWith(
+                backgroundTelemetry: event.enabled,
+                telemetryErrorMessage: null,
+              ),
+            );
+          } catch (error) {
+            emit(
+              state.copyWith(
+                telemetryErrorMessage:
+                    "Could not save the background recording setting. Check that the app data folder is writable and try again.\n$error",
+              ),
+            );
+          }
         case LoginStartChanged():
           emit(state.copyWith(loginErrorMessage: null));
           try {

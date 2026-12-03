@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/models/app_failure.dart';
+import '../../../core/providers/window_polling.dart';
 import '../../../core/models/gpu_process_scan.dart';
 import '../models/graphics_mode.dart';
 import '../repository/dgpu_repository.dart';
@@ -12,6 +13,7 @@ import 'dgpu_state.dart';
 class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
   DgpuBloc({
     required this._repository,
+    this._polling = const PollingSchedule(),
     this._pollInterval = const Duration(seconds: 5),
   }) : super(DgpuState.initial()) {
     on<DgpuStarted>(_onStarted);
@@ -27,7 +29,8 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
   final DgpuRepository _repository;
   final Duration _pollInterval;
 
-  Timer? _pollTimer;
+  final PollingSchedule _polling;
+  void Function()? _stopPolling;
   bool _started = false;
   bool _refreshInFlight = false;
   Completer<void>? _refreshCompleter;
@@ -37,9 +40,9 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
   Future<void> _onStarted(DgpuStarted event, Emitter<DgpuState> emit) async {
     if (_started) return;
     _started = true;
-    await _reloadState(emit, showLoading: true);
+    if (_polling.isEnabled) await _reloadState(emit, showLoading: true);
     if (isClosed || emit.isDone) return;
-    _pollTimer = Timer.periodic(_pollInterval, (_) {
+    _stopPolling = _polling.every(_pollInterval, () {
       add(const DgpuTicked());
     });
   }
@@ -52,6 +55,7 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
   }
 
   Future<void> _onTicked(DgpuTicked event, Emitter<DgpuState> emit) async {
+    if (!_polling.isEnabled) return;
     if (state.isApplying) return;
     await _reloadState(emit, showLoading: false);
   }
@@ -302,7 +306,7 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
 
   @override
   Future<void> close() {
-    _pollTimer?.cancel();
+    _stopPolling?.call();
     return super.close();
   }
 }

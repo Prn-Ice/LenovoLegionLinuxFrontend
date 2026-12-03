@@ -161,8 +161,9 @@ See [GPU vendor asset provenance](../assets/gpu_vendors/README.md).
   state separate. Show a setting as active only after reading it back.
 - Hide unsupported secondary controls. If the page's main feature is unavailable,
   explain why and show any readings that still work.
-- Prefer native Yaru controls and their established interaction states before
-  building custom equivalents.
+- Match the Yaru controls already on the page. Choose a native Yaru control
+  for new interactions. Use a Flutter or Material fallback only when Yaru
+  lacks the behavior the interaction needs.
 
 ## 7. Privileged actions
 

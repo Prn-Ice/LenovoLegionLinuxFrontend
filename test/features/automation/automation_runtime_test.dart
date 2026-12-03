@@ -1,10 +1,16 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/features/automation/bloc/automation_event.dart';
 import 'package:legion_frontend/features/automation/models/automation_config.dart';
 import 'package:legion_frontend/features/automation/providers/automation_provider.dart';
 import 'package:legion_frontend/features/automation/providers/automation_runtime_provider.dart';
-import 'package:legion_frontend/features/dashboard/bloc/dashboard_event.dart';
+
+import 'package:legion_frontend/core/providers/system_services_provider.dart';
+import 'package:legion_frontend/core/services/legion_sysfs_service.dart';
+import 'package:legion_frontend/core/providers/window_polling.dart';
 import 'package:legion_frontend/features/dashboard/providers/dashboard_provider.dart';
 import 'package:legion_frontend/features/lighting/bloc/rgb_lighting_event.dart';
 import 'package:legion_frontend/features/lighting/providers/lighting_provider.dart';
@@ -47,12 +53,18 @@ void main() {
           KeyboardPowerMode.performance: 'Gaming',
         },
       );
-    final power = ObservedPowerMode();
+    final root = await Directory.systemTemp.createTemp('keyboard_mode');
+    addTearDown(() => root.delete(recursive: true));
+    final profile = File('${root.path}/firmware/acpi/platform_profile');
+    await profile.parent.create(recursive: true);
+    await profile.writeAsString('balanced');
+    final sysfs = LegionSysfsService(sysRoot: root.path);
+    addTearDown(sysfs.close);
     final keyboard = RecordingKeyboard();
     final container = ProviderContainer(
       overrides: [
         automationRepositoryProvider.overrideWithValue(assignments),
-        dashboardRepositoryProvider.overrideWithValue(power),
+        legionSysfsServiceProvider.overrideWithValue(sysfs),
         openRgbServiceProvider.overrideWithValue(keyboard),
         desktopIdleMonitorProvider.overrideWithValue(
           FakeDesktopIdleMonitor(supported: false),
@@ -61,6 +73,7 @@ void main() {
         rgbLightingStoreProvider.overrideWithValue(MemoryLightingProfiles()),
       ],
     );
+    container.read(windowVisibleProvider.notifier).setVisible(false);
     final shell = container.listen(automationRuntimeProvider, (_, _) {});
     final lighting = container.read(rgbLightingBlocProvider.bloc);
     await lighting.stream.firstWhere(
@@ -72,13 +85,17 @@ void main() {
     await container.pump();
     expect(lighting.isClosed, isFalse);
 
-    Future<void> observe(String? mode) async {
-      power.mode = mode;
-      final dashboard = container.read(dashboardBlocProvider.bloc);
-      final read = dashboard.stream.firstWhere((s) => !s.isLoading);
-      dashboard.add(const DashboardRefreshRequested());
-      await read;
-      await container.pump();
+    Future<void> observe(String mode) async {
+      final observed = Completer<void>();
+      final watch = container.listen(platformProfileProvider, (_, next) {
+        if (next.value == mode && !observed.isCompleted) observed.complete();
+      }, fireImmediately: true);
+      try {
+        await profile.writeAsString(mode);
+        await observed.future;
+      } finally {
+        watch.close();
+      }
     }
 
     await observe('balanced');

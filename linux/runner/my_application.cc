@@ -6,6 +6,7 @@
 #include "my_application.h"
 #include "control_channel.h"
 #include "idle_monitor.h"
+#include "window_visibility.h"
 
 #include <flutter_linux/flutter_linux.h>
 #ifdef GDK_WINDOWING_WAYLAND
@@ -274,6 +275,7 @@ static void my_application_activate(GApplication *application) {
 
   // handy_window: register plugins before showing the view so the Handy
   // rounded-corner window is applied.
+  RegisterWindowVisibility(window, view);
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
   // Set the desktop title after registration: handy_window would otherwise
   // create a native header from it, even with the empty titlebar above.

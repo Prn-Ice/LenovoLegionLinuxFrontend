@@ -58,6 +58,11 @@ precedence; this does not install Ponytail or add its modes and commands.
 
 ## Keep the behavior visible
 
+- Write for the developer who opens one file first. When its purpose depends
+  on code elsewhere, give that context in the file. Repeat a detail from a
+  caller or guide when it explains who uses the code, what triggers it, or
+  who stops it. Name the provider, event, or method the reader can look up.
+  Give the source path when the feature name alone leaves its location unclear.
 - For an unfamiliar flow, start with its purpose. Name the main method, who
   calls it, and the helper that makes the next decision. Describe the actual
   check in plain words. A helper's comment should stand on its own: say what
@@ -82,6 +87,8 @@ precedence; this does not install Ponytail or add its modes and commands.
 - Keep Blocs boring. Start with an ordinary event handler that reads the event,
   awaits the work, and emits the result. Use a standard Bloc event transformer
   when the feature needs a particular order or must handle overlapping events.
+- Build desktop controls with Yaru. Match the controls already on the page and
+  use the [Flutter UI guide](references/flutter-ui.md) when choosing a fallback.
 - Prefer native framework patterns. Explain the problem, simpler alternative,
   and trade-off before introducing unfamiliar coordination or custom abstractions.
 - Follow the **Standard workflows and simple solutions** rules in `AGENTS.md`
