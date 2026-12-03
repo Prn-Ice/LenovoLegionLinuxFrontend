@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
@@ -58,8 +59,9 @@ Future<void> main(List<String> args) async {
   final visibility = container.read(windowVisibleProvider.notifier);
   visibility.setVisible(!startHidden);
   final firstVisible = Completer<void>();
-  final windowChanges = window.states().listen((state) {
-    final visible = state.isVisible == true && state.isMinimized != true;
+  const channel = EventChannel('io.github.prnice.legion/window_visibility');
+  final visibleStates = channel.receiveBroadcastStream().cast<bool>();
+  final windowChanges = visibleStates.listen((visible) {
     visibility.setVisible(visible);
     if (visible && !firstVisible.isCompleted) firstVisible.complete();
   });

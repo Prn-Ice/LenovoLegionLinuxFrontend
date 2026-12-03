@@ -1,7 +1,7 @@
 # Dashboard readings
 
-Legion pauses display readings when the desktop reports the window as hidden or you close it to the
-tray. Reopening refreshes the readings. To keep a history of fan
+Legion pauses display readings when you minimize the window on KDE Plasma or close it
+to the tray. Reopening refreshes the readings. To keep a history of fan
 speeds, temperatures, and other available sensors, enable **Settings → Telemetry
 → Record telemetry in the background**. Legion then records a sample every
 30 seconds while it is running. Background recording defaults to off.
