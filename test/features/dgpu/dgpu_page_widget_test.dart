@@ -924,6 +924,41 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('explains an empty NVIDIA list when Linux blocks access', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      width: 420,
+      processes: const [],
+      processVisibilityLimited: true,
+    );
+
+    expect(find.text('Limited visibility'), findsOneWidget);
+    expect(
+      find.text('Linux blocked access to some processes.'),
+      findsOneWidget,
+    );
+    expect(find.text('0 found'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'shows visible NVIDIA clients when Linux blocks other processes',
+    (tester) async {
+      await _pumpPage(
+        tester,
+        width: 900,
+        processes: const [GpuProcess(pid: 42, name: 'blender')],
+        processVisibilityLimited: true,
+      );
+
+      expect(find.text('blender'), findsOneWidget);
+      expect(find.text('1 visible'), findsOneWidget);
+      expect(find.textContaining('Linux blocked access'), findsOneWidget);
+    },
+  );
 }
 
 Future<_MockDgpuRepository> _pumpPage(
@@ -932,6 +967,7 @@ Future<_MockDgpuRepository> _pumpPage(
   double height = 1400,
   double textScale = 1,
   required List<GpuProcess>? processes,
+  bool processVisibilityLimited = false,
   List<SensorRecord>? samples,
   String gpuName = 'NVIDIA GeForce RTX 4060',
   bool dgpuAvailable = true,
@@ -957,6 +993,7 @@ Future<_MockDgpuRepository> _pumpPage(
           reporting: processes.isEmpty
               ? GpuProcessReporting.noClients
               : GpuProcessReporting.reported,
+          visibilityLimited: processVisibilityLimited,
         );
   when(() => dgpuRepository.loadProcessScan(any())).thenAnswer((_) async {
     if (pendingProcesses != null) return pendingProcesses;

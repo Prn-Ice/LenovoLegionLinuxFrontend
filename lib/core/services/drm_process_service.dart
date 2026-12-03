@@ -14,8 +14,11 @@ class DrmProcessService {
     this.minimumInterval = const Duration(seconds: 15),
     DateTime Function()? clock,
     Future<Map<int, String>> Function(Iterable<int>)? readOwners,
+    Future<String> Function(Link)? readDescriptorTarget,
   }) : _clock = clock ?? DateTime.now,
-       _readOwners = readOwners ?? readSessionProcessOwners;
+       _readOwners = readOwners ?? readSessionProcessOwners,
+       _readDescriptorTarget =
+           readDescriptorTarget ?? ((link) => link.target());
 
   final String procPath;
   final String pciPath;
@@ -25,6 +28,7 @@ class DrmProcessService {
   final Duration minimumInterval;
   final DateTime Function() _clock;
   final Future<Map<int, String>> Function(Iterable<int>) _readOwners;
+  final Future<String> Function(Link) _readDescriptorTarget;
 
   static final _drmNode = RegExp(r'^(card|renderD)[0-9]+$');
   static final _driverNode = RegExp(r'^nvidia[0-9]+$');
@@ -66,6 +70,7 @@ class DrmProcessService {
         <({int pid, String name, int? memory, List<String> devices})>[];
     var readDrmClient = false;
     var readPciAddress = false;
+    var visibilityLimited = false;
 
     try {
       final nodes = await _deviceNodes(
@@ -88,7 +93,7 @@ class DrmProcessService {
             if (fd is! Link) continue;
             try {
               // Reading the link leaves its target unopened.
-              final target = await fd.target();
+              final target = await _readDescriptorTarget(fd);
               if (!nodes.contains(target)) continue;
               if (!includeMemory) {
                 openDevices.add(target);
@@ -113,12 +118,12 @@ class DrmProcessService {
                     memoryKib ?? 0,
                     (sum, line) => sum + _memoryKib(line),
                   );
-            } on FileSystemException {
-              // A process can close a descriptor before the scan reads it.
+            } on FileSystemException catch (error) {
+              visibilityLimited |= _isAccessDenied(error);
             }
           }
-        } on FileSystemException {
-          // A process can exit or limit access to its file descriptors.
+        } on FileSystemException catch (error) {
+          visibilityLimited |= _isAccessDenied(error);
         }
 
         if (openDevices.isEmpty && memoryKib == null) continue;
@@ -161,8 +166,19 @@ class DrmProcessService {
       (true, true, false) => GpuProcessReporting.notReported,
       _ => GpuProcessReporting.noClients,
     };
-    return GpuProcessScan(processes: processes, reporting: reporting);
+    return GpuProcessScan(
+      processes: processes,
+      reporting: reporting,
+      visibilityLimited: !includeMemory && visibilityLimited,
+    );
   }
+
+  // Linux reports EPERM or EACCES when procfs blocks access.
+  static bool _isAccessDenied(FileSystemException error) =>
+      switch (error.osError?.errorCode) {
+        1 || 13 => true,
+        _ => false,
+      };
 
   Future<Set<String>> _deviceNodes(
     String pciAddress, {

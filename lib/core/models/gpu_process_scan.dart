@@ -4,7 +4,11 @@ import 'gpu_process.dart';
 
 /// The processes procfs associates with one GPU through device links or DRM statistics.
 class GpuProcessScan extends Equatable {
-  const GpuProcessScan({required this.processes, required this.reporting});
+  const GpuProcessScan({
+    required this.processes,
+    required this.reporting,
+    this.visibilityLimited = false,
+  });
 
   static const noClients = GpuProcessScan(
     processes: [],
@@ -18,9 +22,10 @@ class GpuProcessScan extends Equatable {
 
   final List<GpuProcess> processes;
   final GpuProcessReporting reporting;
+  final bool visibilityLimited;
 
   @override
-  List<Object?> get props => [processes, reporting];
+  List<Object?> get props => [processes, reporting, visibilityLimited];
 }
 
 enum GpuProcessReporting {
