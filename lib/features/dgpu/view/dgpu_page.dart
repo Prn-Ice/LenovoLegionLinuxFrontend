@@ -232,8 +232,9 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
             'Changing which GPU drives the display may require a restart. '
             'Save your work before continuing.',
       GraphicsMode.hybridIgpuOnly when tryLive =>
-        'Legion will ask your desktop to release the NVIDIA GPU. Once apps and '
-            'displays release it, Legion will ask the firmware to disconnect it. '
+        'Legion will ask your desktop to release NVIDIA graphics and HDMI audio. '
+            'Sound playing through NVIDIA may stop. Once the devices are free, '
+            'Legion will ask the firmware to disconnect them. '
             'If the GPU stays in use, close the apps using it and try again.'
             '${state.graphicsModeStatus?.canScheduleAtStartup == true ? ' You can also restart to finish the switch.' : ''}',
       GraphicsMode.hybridIgpuOnly when bootSupport != null =>
@@ -1171,6 +1172,14 @@ String _measurement(double? value, String unit, int precision) =>
 
 String _gpuDeviceLabel(String path) {
   final name = path.split('/').last;
+  if (path.contains('/snd/')) {
+    if (name.startsWith('controlC')) return 'HDMI audio control ($name)';
+    if (name.startsWith('pcm') && name.endsWith('p')) {
+      return 'HDMI audio playback ($name)';
+    }
+    return 'HDMI audio ($name)';
+  }
+  if (name.startsWith('controlD')) return 'Display control ($name)';
   if (name.startsWith('card')) return 'Display ($name)';
   if (name.startsWith('renderD')) return 'Render ($name)';
   return 'NVIDIA driver ($name)';

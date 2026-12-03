@@ -127,6 +127,55 @@ void main() {
   });
 
   test(
+    'includes audio and shared driver handles belonging to NVIDIA',
+    () async {
+      await addNvidiaDevices();
+      for (final (slot, card, name) in [
+        ('0000:01:00.1', 'card7', 'controlC7'),
+        ('0000:01:00.1', 'card7', 'pcmC7D3p'),
+        ('0000:01:00.1', 'card7', 'hwC7D0'),
+        ('0000:05:00.1', 'card2', 'controlC2'),
+      ]) {
+        await File('${service.pciPath}/devices/$slot/sound/$card/$name/dev')
+            .create(recursive: true);
+      }
+      await File('$devicePath/nvidiactl').create();
+      await File('$devicePath/nvidia-uvm').create();
+      await Directory('$devicePath/nvidia-caps').create();
+      await process(
+        70,
+        name: 'audio service',
+        fdinfo: [],
+        devices: [
+          'snd/controlC7',
+          'snd/hwC7D0',
+          'snd/pcmC7D3p',
+          'snd/controlC2',
+        ],
+      );
+      await process(
+        100,
+        name: 'compute',
+        fdinfo: [],
+        devices: ['nvidia-caps/nvidia-cap9', 'nvidia-uvm', 'nvidiactl'],
+      );
+
+      final rows = (await service.readOpenDevices(discrete))!.processes;
+      expect(rows.map((p) => p.pid), [70, 100]);
+      expect(rows.first.devices, [
+        '$devicePath/snd/controlC7',
+        '$devicePath/snd/hwC7D0',
+        '$devicePath/snd/pcmC7D3p',
+      ]);
+      expect(rows.last.devices, [
+        '$devicePath/nvidia-caps/nvidia-cap9',
+        '$devicePath/nvidia-uvm',
+        '$devicePath/nvidiactl',
+      ]);
+    },
+  );
+
+  test(
     'keeps readable NVIDIA clients when Linux denies access to a link',
     () async {
       await addNvidiaDevices();

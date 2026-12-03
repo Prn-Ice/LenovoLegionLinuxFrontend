@@ -556,7 +556,7 @@ void main() {
           pid: 2182,
           name: 'kwin_wayland',
           owner: 'Example desktop session',
-          devices: ['/dev/dri/card0'],
+          devices: ['/dev/dri/card0', '/dev/snd/controlC7'],
         ),
         GpuProcess(
           pid: 4242,
@@ -581,7 +581,7 @@ void main() {
     expect(find.text('Processes with NVIDIA devices open'), findsOneWidget);
     expect(find.text('kwin_wayland'), findsOneWidget);
     expect(find.text('Example desktop session'), findsOneWidget);
-    expect(find.text('Display (card0)'), findsOneWidget);
+    expect(find.text('Display (card0), HDMI audio control (controlC7)'), findsOneWidget);
     expect(find.text('blender'), findsOneWidget);
     expect(
       find.text('Render (renderD128), NVIDIA driver (nvidia0)'),
