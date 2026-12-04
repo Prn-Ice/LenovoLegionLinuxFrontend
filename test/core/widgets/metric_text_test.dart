@@ -14,8 +14,18 @@ void main() {
         monoGaugeStyle(116, scheme.onSurface),
         monoReadoutStyle(scheme.onSurface),
         monoBarStyle(scheme.onSurface),
+        monoBarStyle(
+          scheme.onSurface,
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+        ),
         monoUnitStyle(scheme),
         monoMetaStyle(scheme),
+        monoMetaStyle(
+          scheme,
+          color: scheme.primary,
+          fontWeight: FontWeight.w700,
+        ),
         monoFactStyle(scheme),
       ];
 

@@ -107,96 +107,6 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
         .add(NavigationSectionSelected(section));
   }
 
-  /// Refresh actions live in the title bar rather than page content.
-  List<Widget> _titleBarActions(AppSection section) {
-    if (section == AppSection.settings) {
-      final bootLogo = ref.watch(bootLogoBlocProvider);
-      final about = ref.watch(aboutBlocProvider);
-      final devices = ref.watch(devicesBlocProvider);
-      final display = ref.watch(displayBlocProvider);
-      final refreshTargets = SettingsRefreshTargets.fromBusyStates(
-        bootLogoLoading: bootLogo.isLoading,
-        bootLogoApplying: bootLogo.isApplying,
-        aboutLoading: about.isLoading,
-        devicesLoading: devices.isLoading,
-        devicesApplying: devices.isApplying,
-        displayLoading: display.isLoading,
-        displayApplying: display.isApplying,
-      );
-
-      return [
-        IconButton(
-          icon: const Icon(YaruIcons.refresh, size: 18),
-          tooltip: 'Refresh',
-          onPressed: refreshTargets.canRefresh
-              ? () {
-                  if (refreshTargets.bootLogo) {
-                    ref
-                        .read(bootLogoBlocProvider.bloc)
-                        .add(const BootLogoRefreshRequested());
-                  }
-                  if (refreshTargets.about) {
-                    ref
-                        .read(aboutBlocProvider.bloc)
-                        .add(const AboutRefreshRequested());
-                  }
-                  if (refreshTargets.devices) {
-                    ref
-                        .read(devicesBlocProvider.bloc)
-                        .add(const DevicesRefreshRequested());
-                  }
-                  if (refreshTargets.display) {
-                    ref
-                        .read(displayBlocProvider.bloc)
-                        .add(const DisplayRefreshRequested());
-                  }
-                }
-              : null,
-        ),
-      ];
-    }
-
-    final VoidCallback? onRefresh = switch (section) {
-      AppSection.dashboard => () {
-        ref
-            .read(dashboardBlocProvider.bloc)
-            .add(const DashboardRefreshRequested());
-        ref.read(batteryBlocProvider.bloc).add(const BatteryRefreshRequested());
-      },
-      AppSection.power => () {
-        ref.read(cpuActivityProvider.bloc).refresh();
-        ref.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
-      },
-      AppSection.battery =>
-        () => ref
-            .read(batteryBlocProvider.bloc)
-            .add(const BatteryRefreshRequested()),
-      AppSection.fans =>
-        () => ref.read(fansBlocProvider.bloc).add(const FansRefreshRequested()),
-      AppSection.dgpu =>
-        () => ref.read(dgpuBlocProvider.bloc).add(const DgpuRefreshRequested()),
-      _ => null,
-    };
-    if (onRefresh == null) return const [];
-    return [
-      IconButton(
-        icon: const Icon(YaruIcons.refresh, size: 18),
-        tooltip: 'Refresh',
-        onPressed: onRefresh,
-      ),
-    ];
-  }
-
-  /// Bold style for the window/sidebar titles, matching the design.
-  TextStyle? _titleStyle(BuildContext context) =>
-      Theme.of(context).textTheme.titleMedium
-          ?.copyWith(fontWeight: FontWeight.w700);
-
-  /// Subtle 1px underline beneath the title bars, like the design.
-  BorderSide _titleBarBorder(BuildContext context) => BorderSide(
-    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08),
-  );
-
   @override
   Widget build(BuildContext context) {
     // History can keep recording after the page that started it closes.
@@ -225,11 +135,126 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
       },
       onErrorDismissed: (error) =>
           ref.read(rgbLightingBlocProvider.bloc).add(RgbErrorDismissed(error)),
-      child: _buildLayout(context),
+      child: _NavigationLayout(
+        wideController: _wideController,
+        narrowController: _narrowController,
+        onSectionSelected: _navigateTo,
+      ),
     );
   }
+}
 
-  Widget _buildLayout(BuildContext context) {
+bool _supportsRefresh(AppSection section) => switch (section) {
+  AppSection.lighting || AppSection.automation => false,
+  _ => true,
+};
+
+/// Bold style for the window/sidebar titles, matching the design.
+TextStyle? _titleStyle(BuildContext context) =>
+    Theme.of(context).textTheme.titleMedium
+        ?.copyWith(fontWeight: FontWeight.w700);
+
+/// Subtle 1px underline beneath the title bars, like the design.
+BorderSide _titleBarBorder(BuildContext context) => BorderSide(
+  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08),
+);
+
+/// Refresh actions live in the title bar rather than page content.
+class _SectionRefreshButton extends ConsumerWidget {
+  const _SectionRefreshButton({required this.section});
+
+  final AppSection section;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (section == AppSection.settings) {
+      final bootLogo = ref.watch(bootLogoBlocProvider);
+      final about = ref.watch(aboutBlocProvider);
+      final devices = ref.watch(devicesBlocProvider);
+      final display = ref.watch(displayBlocProvider);
+      final refreshTargets = SettingsRefreshTargets.fromBusyStates(
+        bootLogoLoading: bootLogo.isLoading,
+        bootLogoApplying: bootLogo.isApplying,
+        aboutLoading: about.isLoading,
+        devicesLoading: devices.isLoading,
+        devicesApplying: devices.isApplying,
+        displayLoading: display.isLoading,
+        displayApplying: display.isApplying,
+      );
+
+      return IconButton(
+        icon: const Icon(YaruIcons.refresh, size: 18),
+        tooltip: 'Refresh',
+        onPressed: refreshTargets.canRefresh
+            ? () {
+                if (refreshTargets.bootLogo) {
+                  ref
+                      .read(bootLogoBlocProvider.bloc)
+                      .add(const BootLogoRefreshRequested());
+                }
+                if (refreshTargets.about) {
+                  ref
+                      .read(aboutBlocProvider.bloc)
+                      .add(const AboutRefreshRequested());
+                }
+                if (refreshTargets.devices) {
+                  ref
+                      .read(devicesBlocProvider.bloc)
+                      .add(const DevicesRefreshRequested());
+                }
+                if (refreshTargets.display) {
+                  ref
+                      .read(displayBlocProvider.bloc)
+                      .add(const DisplayRefreshRequested());
+                }
+              }
+            : null,
+      );
+    }
+
+    final VoidCallback? onRefresh = switch (section) {
+      AppSection.dashboard => () {
+        ref
+            .read(dashboardBlocProvider.bloc)
+            .add(const DashboardRefreshRequested());
+        ref.read(batteryBlocProvider.bloc).add(const BatteryRefreshRequested());
+      },
+      AppSection.power => () {
+        ref.read(cpuActivityProvider.bloc).refresh();
+        ref.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
+      },
+      AppSection.battery =>
+        () => ref
+            .read(batteryBlocProvider.bloc)
+            .add(const BatteryRefreshRequested()),
+      AppSection.fans =>
+        () => ref.read(fansBlocProvider.bloc).add(const FansRefreshRequested()),
+      AppSection.dgpu =>
+        () => ref.read(dgpuBlocProvider.bloc).add(const DgpuRefreshRequested()),
+      _ => null,
+    };
+    if (onRefresh == null) return const SizedBox.shrink();
+    return IconButton(
+      icon: const Icon(YaruIcons.refresh, size: 18),
+      tooltip: 'Refresh',
+      onPressed: onRefresh,
+    );
+  }
+}
+
+class _NavigationLayout extends StatelessWidget {
+  const _NavigationLayout({
+    required this.wideController,
+    required this.narrowController,
+    required this.onSectionSelected,
+  });
+
+  final YaruPageController wideController;
+  final YaruPageController narrowController;
+  final ValueChanged<AppSection> onSectionSelected;
+
+  @override
+  Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
     // The sidebar pane reads a touch darker than the content, per the design.
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -258,13 +283,16 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
                 title: Text(section.label, style: _titleStyle(context)),
                 centerTitle: false,
                 border: _titleBarBorder(context),
-                actions: _titleBarActions(section),
+                actions: [
+                  if (_supportsRefresh(section))
+                    _SectionRefreshButton(section: section),
+                ],
               );
             },
           ),
         ),
         body: YaruNavigationPage(
-          controller: _narrowController,
+          controller: narrowController,
           itemBuilder: (context, index, selected) => YaruNavigationRailItem(
             icon: IconTheme.merge(
               data: IconThemeData(color: selected ? accent : null),
@@ -276,9 +304,10 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
           ),
           pageBuilder: (context, index) => ColoredBox(
             color: isDark ? Theme.of(context).colorScheme.surface : _pageColor,
-            child: _buildPage(NavShellEntries.sections[index]),
+            child: _SectionPage(section: NavShellEntries.sections[index]),
           ),
-          onSelected: (index) => _navigateTo(NavShellEntries.sections[index]),
+          onSelected: (index) =>
+              onSectionSelected(NavShellEntries.sections[index]),
         ),
       );
     }
@@ -288,7 +317,7 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
       data: YaruMasterDetailTheme.of(context)
           .copyWith(sideBarColor: sidebarColor),
       child: YaruMasterDetailPage(
-        controller: _wideController,
+        controller: wideController,
         paneLayoutDelegate: const YaruResizablePaneDelegate(
           initialPaneSize: 280,
           minPageSize: kYaruMasterDetailBreakpoint / 2,
@@ -319,10 +348,13 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
                   ? const YaruBackButton()
                   : null,
               title: Text(section.label, style: _titleStyle(context)),
-              actions: _titleBarActions(section),
+              actions: [
+                if (_supportsRefresh(section))
+                  _SectionRefreshButton(section: section),
+              ],
               backgroundColor: isDark ? null : _pageColor,
             ),
-            body: _buildPage(section),
+            body: _SectionPage(section: section),
           );
         },
         appBar: YaruWindowTitleBar(
@@ -339,13 +371,20 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
         bottomBar: const _SidebarStatusFooter(),
         onSelected: (index) {
           if (index == null) return;
-          _navigateTo(NavShellEntries.sections[index]);
+          onSectionSelected(NavShellEntries.sections[index]);
         },
       ),
     );
   }
+}
 
-  Widget _buildPage(AppSection section) => switch (section) {
+class _SectionPage extends StatelessWidget {
+  const _SectionPage({required this.section});
+
+  final AppSection section;
+
+  @override
+  Widget build(BuildContext context) => switch (section) {
     AppSection.dashboard => const DashboardPage(),
     AppSection.power => const PowerPage(),
     AppSection.fans => const FansPage(),

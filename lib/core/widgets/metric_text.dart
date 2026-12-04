@@ -34,11 +34,15 @@ TextStyle monoGaugeStyle(double gaugeSize, Color color) => TextStyle(
 );
 
 /// Usage-bar value (12px medium, tabular). [color] flips to error when critical.
-TextStyle monoBarStyle(Color color) => TextStyle(
+TextStyle monoBarStyle(
+  Color color, {
+  double fontSize = 12,
+  FontWeight fontWeight = FontWeight.w500,
+}) => TextStyle(
   fontFamily: kMonoFontFamily,
   package: kMonoFontPackage,
-  fontSize: 12,
-  fontWeight: FontWeight.w500,
+  fontSize: fontSize,
+  fontWeight: fontWeight,
   fontFeatures: const [FontFeature.tabularFigures()],
   color: color,
 );
@@ -63,11 +67,16 @@ TextStyle monoUnitStyle(ColorScheme scheme) => TextStyle(
 );
 
 /// Device product / BIOS / CPU meta line (12px, 56% muted).
-TextStyle monoMetaStyle(ColorScheme scheme) => TextStyle(
+TextStyle monoMetaStyle(
+  ColorScheme scheme, {
+  Color? color,
+  FontWeight? fontWeight,
+}) => TextStyle(
   fontFamily: kMonoFontFamily,
   package: kMonoFontPackage,
   fontSize: 12,
-  color: scheme.onSurface.withValues(alpha: 0.56),
+  fontWeight: fontWeight,
+  color: color ?? scheme.onSurface.withValues(alpha: 0.56),
 );
 
 /// Mode-banner facts line, e.g. the active power limits (13px, 70% muted).

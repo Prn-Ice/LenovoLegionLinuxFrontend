@@ -548,7 +548,8 @@ class _FanStepChart extends StatelessWidget {
                             child: Text(
                               '${index + 1}',
                               style: isCurrent
-                                  ? monoMetaStyle(scheme).copyWith(
+                                  ? monoMetaStyle(
+                                      scheme,
                                       color: accent,
                                       fontWeight: FontWeight.w700,
                                     )
@@ -1255,8 +1256,11 @@ class _FanSummaryCard extends StatelessWidget {
                   children: [
                     Text(
                       value,
-                      style: monoBarStyle(accent ?? scheme.onSurface)
-                          .copyWith(fontSize: 22, fontWeight: FontWeight.w700),
+                      style: monoBarStyle(
+                        accent ?? scheme.onSurface,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     if (unit != null)
                       Padding(
@@ -1446,7 +1450,8 @@ class _DragTooltip extends StatelessWidget {
               '$temperature°  ·  $percent%',
               style: monoBarStyle(
                 Theme.of(context).colorScheme.onInverseSurface,
-              ).copyWith(fontWeight: FontWeight.w700),
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ),
