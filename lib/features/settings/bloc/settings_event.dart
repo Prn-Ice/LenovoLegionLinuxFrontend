@@ -2,6 +2,8 @@ import 'package:equatable/equatable.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yaru/yaru.dart';
 
+import '../models/fan_visual_style.dart';
+
 sealed class SettingsEvent extends Equatable {
   const SettingsEvent();
 
@@ -46,4 +48,11 @@ final class YaruVariantChanged extends AppearanceChanged {
   final YaruVariant? variant;
   @override
   List<Object?> get props => [variant];
+}
+
+final class FanVisualStyleChanged extends AppearanceChanged {
+  const FanVisualStyleChanged(this.style);
+  final FanVisualStyle style;
+  @override
+  List<Object?> get props => [style];
 }

@@ -21,6 +21,7 @@ class FanCurveEditor extends StatefulWidget {
     required this.onPointChanged,
     required this.onSave,
     this.platformProfile,
+    this.headerTrailing,
   });
 
   final FanCurve curve;
@@ -34,6 +35,7 @@ class FanCurveEditor extends StatefulWidget {
   final void Function(int index, FanCurvePoint point) onPointChanged;
   final VoidCallback? onSave;
   final String? platformProfile;
+  final Widget? headerTrailing;
 
   @override
   State<FanCurveEditor> createState() => _FanCurveEditorState();
@@ -46,28 +48,32 @@ class FanCurveUnavailablePanel extends StatelessWidget {
     required this.currentTemperature,
     required this.currentRpm,
     required this.accent,
+    this.showSensorSummary = true,
+    this.headerTrailing,
   });
 
   final FanChannel channel;
   final double? currentTemperature;
   final int? currentRpm;
   final Color accent;
+  final bool showSensorSummary;
+  final Widget? headerTrailing;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final sensorMessage = switch ((
-      currentRpm != null,
-      currentTemperature != null,
-    )) {
-      (true, true) => 'Current fan speed and temperature are shown below.',
-      (true, false) =>
-        'Current fan speed is shown below. Temperature is unavailable.',
-      (false, true) =>
-        'Current temperature is shown below. Fan speed is unavailable.',
-      (false, false) => 'Fan speed and temperature are also unavailable.',
-    };
+    final sensorMessage = showSensorSummary
+        ? switch ((currentRpm != null, currentTemperature != null)) {
+            (true, true) =>
+              'Current fan speed and temperature are shown below.',
+            (true, false) =>
+              'Current fan speed is shown below. Temperature is unavailable.',
+            (false, true) =>
+              'Current temperature is shown below. Fan speed is unavailable.',
+            (false, false) => 'Fan speed and temperature are also unavailable.',
+          }
+        : 'Live fan speeds and temperatures appear above.';
     final metrics = [
       _FanSummaryCard(
         title: 'Current ${channel == FanChannel.cpu ? 'CPU' : 'GPU'} fan speed',
@@ -92,63 +98,78 @@ class FanCurveUnavailablePanel extends StatelessWidget {
         children: [
           SurfaceCard(
             padding: const EdgeInsets.all(16),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(YaruIcons.information, color: accent, size: 20),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Fan curve editing unavailable',
-                        style: theme.textTheme.titleSmall,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'A readable fan table is unavailable. $sensorMessage',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurface.withValues(alpha: 0.7),
-                        ),
+                      child: Icon(
+                        YaruIcons.information,
+                        color: accent,
+                        size: 20,
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Fan curve editing unavailable',
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'A readable fan table is unavailable. $sensorMessage',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurface.withValues(alpha: 0.7),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
+                if (headerTrailing != null) ...[
+                  const SizedBox(height: 12),
+                  headerTrailing!,
+                ],
               ],
             ),
           ),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth < 720) {
-                return Column(
+          if (showSensorSummary) ...[
+            const SizedBox(height: 12),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth < 720) {
+                  return Column(
+                    children: [
+                      for (var i = 0; i < metrics.length; i++) ...[
+                        metrics[i],
+                        if (i != metrics.length - 1) const SizedBox(height: 10),
+                      ],
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     for (var i = 0; i < metrics.length; i++) ...[
-                      metrics[i],
-                      if (i != metrics.length - 1) const SizedBox(height: 10),
+                      Expanded(child: metrics[i]),
+                      if (i != metrics.length - 1) const SizedBox(width: 12),
                     ],
                   ],
                 );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var i = 0; i < metrics.length; i++) ...[
-                    Expanded(child: metrics[i]),
-                    if (i != metrics.length - 1) const SizedBox(width: 12),
-                  ],
-                ],
-              );
-            },
-          ),
+              },
+            ),
+          ],
         ],
       ),
     );
@@ -202,23 +223,36 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
                     accent: widget.accent,
                     platformProfile: widget.platformProfile,
                   )
-                : widget.curve.points.isEmpty
-                ? const SizedBox(
-                    height: 300,
-                    child: Center(
-                      child: Text('This fan curve has no editable points.'),
-                    ),
-                  )
-                : _FanCurveChart(
-                    key: ValueKey(widget.channel),
-                    curve: widget.curve,
-                    channel: widget.channel,
-                    selectedIndex: _selectedIndex,
-                    currentTemperature: widget.currentTemperature,
-                    accent: widget.accent,
-                    enabled: _canEdit,
-                    onSelected: _selectPoint,
-                    onPointChanged: _changePoint,
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _FullCurveHeader(
+                        channel: widget.channel,
+                        trailing: widget.headerTrailing,
+                      ),
+                      const SizedBox(height: 12),
+                      if (widget.curve.points.isEmpty)
+                        const SizedBox(
+                          height: 300,
+                          child: Center(
+                            child: Text(
+                              'This fan curve has no editable points.',
+                            ),
+                          ),
+                        )
+                      else
+                        _FanCurveChart(
+                          key: ValueKey(widget.channel),
+                          curve: widget.curve,
+                          channel: widget.channel,
+                          selectedIndex: _selectedIndex,
+                          currentTemperature: widget.currentTemperature,
+                          accent: widget.accent,
+                          enabled: _canEdit,
+                          onSelected: _selectPoint,
+                          onPointChanged: _changePoint,
+                        ),
+                    ],
                   ),
           ),
           if (!sharedCurve) ...[
@@ -226,9 +260,9 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
             if (widget.curve.points.isNotEmpty)
               _FanCurveSummary(
                 point: widget.curve.points[_selectedIndex],
+                selectedIndex: _selectedIndex,
+                pointCount: widget.curve.points.length,
                 channel: widget.channel,
-                currentTemperature: widget.currentTemperature,
-                currentRpm: widget.currentRpm,
                 accent: widget.accent,
               ),
           ],
@@ -384,17 +418,26 @@ class _FanStepChart extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          inactiveCustom ? 'Saved Custom fan speed steps' : 'Fan speed steps',
-          style: theme.textTheme.titleSmall,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                inactiveCustom
+                    ? 'Saved Custom fan speed steps'
+                    : 'Fan speed steps',
+                style: theme.textTheme.titleSmall,
+              ),
+            ),
+            const SizedBox(width: 12),
+            _ChannelPill(channel: channel),
+          ],
         ),
         const SizedBox(height: 4),
         Text(
           switch (curve.writeStatus) {
             FanCurveWriteStatus.supported =>
-              curve.canEdit
-                  ? 'Each point sets one speed level for both fans.'
-                  : 'Editing requires a complete RPM table with distinct speed levels.',
+              curve.canEdit ? 'Each point sets one speed level for both fans.' : 'Editing requires a complete RPM table with distinct speed levels.',
             FanCurveWriteStatus.requiresAc =>
               inactiveCustom && activeModeLabel != null
                   ? '$activeModeLabel mode controls the fans now. Connect AC power and select Custom mode on the Power page to use or edit these saved levels.'
@@ -848,19 +891,85 @@ class _FanCurveChartState extends State<_FanCurveChart> {
   }
 }
 
+class _FullCurveHeader extends StatelessWidget {
+  const _FullCurveHeader({required this.channel, this.trailing});
+
+  final FanChannel channel;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    if (trailing == null) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: _ChannelPill(channel: channel),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final pill = _ChannelPill(channel: channel);
+        if (constraints.maxWidth < 560) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [pill, const SizedBox(height: 10), trailing!],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            pill,
+            const SizedBox(width: 16),
+            Expanded(
+              child: Align(alignment: Alignment.centerRight, child: trailing!),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ChannelPill extends StatelessWidget {
+  const _ChannelPill({required this.channel});
+
+  final FanChannel channel;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      key: const ValueKey('fan-editor-channel-pill'),
+      decoration: BoxDecoration(
+        color: scheme.onSurface.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.onSurface.withValues(alpha: 0.12)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Text(
+          channel.label,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: scheme.onSurface.withValues(alpha: 0.78)),
+        ),
+      ),
+    );
+  }
+}
+
 class _FanCurveSummary extends StatelessWidget {
   const _FanCurveSummary({
     required this.point,
+    required this.selectedIndex,
+    required this.pointCount,
     required this.channel,
-    required this.currentTemperature,
-    required this.currentRpm,
     required this.accent,
   });
 
   final FanCurvePoint point;
+  final int selectedIndex;
+  final int pointCount;
   final FanChannel channel;
-  final double? currentTemperature;
-  final int? currentRpm;
   final Color accent;
 
   @override
@@ -868,12 +977,10 @@ class _FanCurveSummary extends StatelessWidget {
     final hysteresis = channel.hysteresis(point);
     final cards = [
       _FanSummaryCard(
-        title: 'Current ${channel == FanChannel.cpu ? 'CPU' : 'GPU'} fan speed',
-        value: currentRpm == null ? '—' : '$currentRpm',
-        unit: currentRpm == null ? null : 'RPM',
-        subtitle: currentTemperature == null
-            ? 'Temperature unavailable'
-            : '${currentTemperature!.round()}°C now',
+        title: 'Selected point',
+        value: '${channel.temperature(point)}°C · ${channel.rpm(point)}',
+        unit: 'RPM',
+        subtitle: 'Point ${selectedIndex + 1} of $pointCount',
       ),
       _FanSummaryCard(
         title: 'Hysteresis',
