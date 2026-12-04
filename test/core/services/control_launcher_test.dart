@@ -375,4 +375,147 @@ void main() {
       );
     },
   );
+
+  test(
+    'clean idle expiration completes ended with session expired exception',
+    () async {
+      final started = launcher.start();
+      await process.listening.future;
+      process.ready();
+      await started;
+
+      process.line('CONTROL_IDLE_EXPIRED');
+      process.finish(0);
+
+      await expectLater(
+        launcher.ended,
+        completion(isA<LegionControlSessionExpiredException>()),
+      );
+    },
+  );
+
+  test(
+    'trailing idle expiration after exit completes before stdout closes',
+    () async {
+      final started = launcher.start();
+      await process.listening.future;
+      process.ready();
+      await started;
+
+      unawaited(process.errors.close());
+      process.exit.complete(0);
+      await Future<void>.delayed(Duration.zero);
+      process.line('CONTROL_IDLE_EXPIRED');
+      await process.output.close();
+
+      await expectLater(
+        launcher.ended,
+        completion(isA<LegionControlSessionExpiredException>()),
+      );
+    },
+  );
+
+  test(
+    'exit zero without idle expiration remains permanently unavailable',
+    () async {
+      final started = launcher.start();
+      await process.listening.future;
+      process.ready();
+      await started;
+
+      process.finish(0);
+
+      final ended = await launcher.ended;
+      expect(ended, isA<LegionControlUnavailableException>());
+      expect(ended, isNot(isA<LegionControlSessionExpiredException>()));
+    },
+  );
+
+  test(
+    'idle expiration with non-zero exit or stderr remains unavailable',
+    () async {
+      for (final scenario in [
+        (exitCode: 1, stderr: ''),
+        (exitCode: 0, stderr: 'stopped externally'),
+      ]) {
+        createFixture();
+        final started = launcher.start();
+        await process.listening.future;
+        process.ready();
+        await started;
+
+        process.line('CONTROL_IDLE_EXPIRED');
+        if (scenario.stderr.isNotEmpty) {
+          process.errors.add(utf8.encode(scenario.stderr));
+        }
+        process.finish(scenario.exitCode);
+
+        final ended = await launcher.ended;
+        expect(ended, isA<LegionControlUnavailableException>());
+        expect(ended, isNot(isA<LegionControlSessionExpiredException>()));
+        await launcher.close();
+      }
+    },
+  );
+
+  test(
+    'rejects unexpected idle expiration messages as setup failures',
+    () async {
+      // Before readiness.
+      final beforeReady = expectLater(
+        launcher.start(),
+        throwsA(isA<LegionControlSetupException>()),
+      );
+      await process.listening.future;
+      process.line('SNAPSHOT_READY launcher=${process.pid} unit=$helperTestUnit');
+      process.line('CONTROL_IDLE_EXPIRED');
+      await beforeReady;
+      expect(process.signals, [ProcessSignal.sigterm]);
+      await launcher.close();
+
+      // Repeated after readiness.
+      createFixture();
+      final started = launcher.start();
+      await process.listening.future;
+      process.ready();
+      await started;
+      process.line('CONTROL_IDLE_EXPIRED');
+      process.line('CONTROL_IDLE_EXPIRED');
+      await expectLater(
+        launcher.ended,
+        completion(isA<LegionControlSetupException>()),
+      );
+      await launcher.close();
+
+      // Package-power session.
+      final powerProcess = HelperProcessFixture();
+      final powerLauncher = ControlLauncher(
+        executable: '/bundle/helper',
+        session: HelperSession.packagePower,
+        startProcess: (
+          _,
+          _, {
+          required environment,
+          required workingDirectory,
+          required includeParentEnvironment,
+        }) async => powerProcess,
+      );
+      addTearDown(powerLauncher.close);
+      final powerStart = powerLauncher.start();
+      await powerProcess.listening.future;
+      powerProcess.line(
+        'SNAPSHOT_READY launcher=${powerProcess.pid} unit=$helperTestUnit',
+      );
+      powerProcess.line('START_ACKNOWLEDGED');
+      powerProcess.line(
+        'CONTROL_READY helper=123 unit=$helperTestUnit address=$helperTestAddress bus=:1.23',
+      );
+      await powerStart;
+      powerProcess.line('CONTROL_IDLE_EXPIRED');
+      await expectLater(
+        powerLauncher.ended,
+        completion(isA<LegionControlSetupException>()),
+      );
+    },
+  );
 }

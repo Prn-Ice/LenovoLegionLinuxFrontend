@@ -7,6 +7,7 @@ import '../models/control_selectors.dart';
 import '../../features/dgpu/models/graphics_mode.dart';
 
 abstract class LegionControlTransport {
+  Stream<void> get onSessionExpired => const Stream<void>.empty();
   Future<void> prepare() async {}
   Future<ControlCapabilities> getCapabilities();
   Future<void> authorize();
@@ -55,6 +56,12 @@ class LegionControlUnavailableException extends LegionControlException {
   const LegionControlUnavailableException(super.message);
 }
 
+/// The idle hardware-control helper exited cleanly with no active operation.
+class LegionControlSessionExpiredException
+    extends LegionControlUnavailableException {
+  const LegionControlSessionExpiredException(super.message);
+}
+
 class LegionControlBusyException extends LegionControlException {
   const LegionControlBusyException(super.message);
 }
@@ -73,11 +80,19 @@ class LegionControlClient {
     required this._transport,
     this._authorizationTimeout = const Duration(minutes: 2),
     this._metadataTimeout = const Duration(seconds: 5),
-  });
+  }) {
+    _sessionExpiredSubscription = _transport.onSessionExpired.listen((_) {
+      if (_closed) return;
+      _preparing = null;
+      _capabilities = null;
+      _authorization = null;
+    });
+  }
 
   final LegionControlTransport _transport;
   final Duration _authorizationTimeout;
   final Duration _metadataTimeout;
+  late final StreamSubscription<void> _sessionExpiredSubscription;
   Future<void>? _preparing;
   Future<ControlCapabilities>? _capabilities;
   Future<void>? _authorization;
@@ -125,6 +140,9 @@ class LegionControlClient {
     } on LegionControlStartupDeniedException {
       if (identical(_preparing, preparing)) _preparing = null;
       rethrow;
+    } on LegionControlSessionExpiredException {
+      if (identical(_preparing, preparing)) _preparing = null;
+      rethrow;
     }
     _ensureOpen();
     final pending = _capabilities ??= _loadCapabilities();
@@ -156,6 +174,8 @@ class LegionControlClient {
       throw error;
     } on LegionControlStartupDeniedException {
       rethrow;
+    } on LegionControlSessionExpiredException {
+      rethrow;
     } catch (error) {
       await close();
       if (error is LegionControlSetupException) {
@@ -174,6 +194,10 @@ class LegionControlClient {
   }
 
   Future<void> _authorizeOnce() async {
+    _ensureOpen();
+    if (_preparing == null || _capabilities == null) {
+      await getCapabilities();
+    }
     _ensureOpen();
     final authorization = _authorization ??= _transport.authorize();
     try {
@@ -321,7 +345,12 @@ class LegionControlClient {
       _ending.add(error);
       unawaited(_ending.close());
     }
-    return _closing ??= _transport.close();
+    return _closing ??= _closeTransport();
+  }
+
+  Future<void> _closeTransport() async {
+    await _sessionExpiredSubscription.cancel();
+    await _transport.close();
   }
 
   Future<void> close() => _closeWith(
