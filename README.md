@@ -36,26 +36,38 @@ If something is broken on your Legion, please open an issue too.
 
 Captured with Spectacle on my Legion Slim 7 16APH8.
 
-![Dashboard showing power modes, temperatures, fan speeds, and quick controls](docs/screenshots/dashboard.png)
+![Dashboard showing power modes, temperatures, fan speeds, system usage, and quick controls](docs/screenshots/dashboard.png)
 
 <details>
-<summary>Power, fans, lighting, and GPU screenshots</summary>
+<summary>More screenshots: Power, Fans, Battery, Lighting, GPU, Automation, and Settings</summary>
 
 ### Power
 
-![Power page showing CPU policy details and power limits](docs/screenshots/power.png)
+![Power page showing Performance mode, CPU policy details, CPU activity, and power limits](docs/screenshots/power.png)
 
 ### Fans
 
-![Fans page showing current fan speed, temperature, and unavailable fan curve editing](docs/screenshots/fans.png)
+![Fans page showing the dual-fan cooling deck, saved Custom fan speed steps, history chart, and fan controls](docs/screenshots/fans.png)
+
+### Battery
+
+![Battery page showing charge state, health, history chart, battery and energy details, and conservation controls](docs/screenshots/battery.png)
 
 ### Lighting
 
-![Lighting page showing per-key keyboard colors, effects, and brightness](docs/screenshots/lighting.png)
+![Lighting page showing per-key keyboard colors, target zones, color picker, and effects](docs/screenshots/lighting.png)
 
 ### GPU
 
-![GPU page showing usage history, active processes, and graphics modes](docs/screenshots/discrete-gpu.png)
+![GPU page showing discrete and integrated GPU tabs, usage history, active processes, and graphics modes](docs/screenshots/gpu.png)
+
+### Automation
+
+![Automation page showing keyboard lighting profile assignments for each power mode](docs/screenshots/automation.png)
+
+### Settings
+
+![Settings page showing appearance, general, display, and boot logo options](docs/screenshots/settings.png)
 
 </details>
 
