@@ -293,7 +293,11 @@ readings, the app requests authorization for a new CPU power session at launch.
 If that request fails, readings stay off until the user turns them on again in
 Settings. The first hardware change starts its own control session. A missing
 helper produces setup guidance. The user can retry a denied request after
-cleanup in the same app. Uncertain cleanup requires reopening it.
+cleanup in the same app. When an idle hardware-control session exits cleanly,
+the helper prints `CONTROL_IDLE_EXPIRED` so the app closes the expired peer and
+lets the next hardware change request fresh approval in the same app.
+Timeouts, uncertain cleanup, CLI mismatches, and other exits after readiness
+still require reopening the app.
 
 Helper setup failures have typed recovery guidance. Distribution checks and
 desktop trials are recorded in the [AppImage](../appimage.md),
@@ -329,7 +333,10 @@ create a sealed input from the retained bytes; newer versions can use the
 original descriptor. Cleanup reports completion after verifying the executable
 is still sealed. The launcher observes the helper unit ending and exits,
 releasing its unit reference. Cleanup also removes the private socket directory after
-disconnect, idle exit, or a crash. Runtime limits bound a running helper.
+disconnect, idle exit, or a crash. Clean idle exits close the expired peer and
+reset transport state so a later write in the same app can start a fresh
+session; other exits keep control access closed. Runtime limits bound a running
+helper.
 
 App sessions use `/run/legion-control/operation.lock` to
 serialize writes. Each operation opens and locks the empty file independently.

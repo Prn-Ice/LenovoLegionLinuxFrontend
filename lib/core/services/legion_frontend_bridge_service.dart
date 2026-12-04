@@ -9,6 +9,7 @@ enum LegionBridgeErrorCode {
   startupDenied,
   permissionDenied,
   helperSetup,
+  sessionExpired,
   unavailable,
   busy,
   timeout,
@@ -39,6 +40,7 @@ class LegionBridgeException implements Exception {
       LegionBridgeErrorCode.startupDenied => 'Authentication was cancelled or denied before administrator access was granted. Try the action again to request approval.',
       LegionBridgeErrorCode.permissionDenied => 'Permission was denied or authentication was cancelled. Check that a Polkit authentication agent is running, then reopen the app before trying again.',
       LegionBridgeErrorCode.helperSetup => 'Administrator access could not be established. Check the installed CLI and app files, then reopen the app.',
+      LegionBridgeErrorCode.sessionExpired => 'Administrator access expired after inactivity before the command ran. Try the action again to request approval.',
       LegionBridgeErrorCode.unavailable => 'The requested capability or administrator access is unavailable. Read the current settings and reopen the app before retrying.',
       LegionBridgeErrorCode.busy => 'Another privileged action is still running. Wait for it to finish, then retry.',
       LegionBridgeErrorCode.timeout =>
@@ -303,6 +305,8 @@ class LegionFrontendBridgeService {
         LegionBridgeErrorCode.graphicsBlocked,
       LegionControlGraphicsPendingException() =>
         LegionBridgeErrorCode.graphicsPending,
+      LegionControlSessionExpiredException() =>
+        LegionBridgeErrorCode.sessionExpired,
       LegionControlUnavailableException() ||
       LegionControlNotSupportedException() => LegionBridgeErrorCode.unavailable,
       _ => LegionBridgeErrorCode.commandFailed,
@@ -340,6 +344,8 @@ class LegionFrontendBridgeService {
         'Administrator access could not be established for $method.',
       LegionBridgeErrorCode.permissionDenied =>
         'Permission denied while running $method.',
+      LegionBridgeErrorCode.sessionExpired =>
+        'Administrator access expired while running $method.',
       LegionBridgeErrorCode.unavailable =>
         'Capability is unavailable for $method.',
       LegionBridgeErrorCode.busy => 'System is busy while running $method.',
