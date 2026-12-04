@@ -104,9 +104,10 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
     return AppPageBody(
       errorMessage:
           powerState.errorMessage ??
-          state.errorMessage ??
+          state.visibleErrorMessage ??
           sensorState.errorMessage ??
           analytics.errorMessage,
+      onErrorDismissed: (error) => bloc.add(DgpuErrorDismissed(error)),
       children: [
         if (availableChannels.length > 1) ...[
           _GpuChannelToolbar(

@@ -220,7 +220,164 @@ void main() {
       expect(failure.message, contains('read failed'));
     },
   );
+
+  test(
+    'DgpuTicked preserves an existing error and dismissal state across polls',
+    () async {
+      const failure = AppFailure(
+        'Live switch blocked',
+        kind: AppFailureKind.graphicsBlocked,
+        details: 'kwin_wayland',
+      );
+      final bloc = DgpuBloc(repository: repo);
+      addTearDown(bloc.close);
+
+      bloc.emit(
+        _loadedState().copyWith(errorMessage: failure, errorDismissed: false),
+      );
+
+      bloc.add(const DgpuTicked());
+      await Future<void>.delayed(Duration.zero);
+
+      verify(() => repo.loadGraphicsModeStatus(required: false)).called(1);
+      expect(bloc.state.errorMessage, failure);
+      expect(bloc.state.visibleErrorMessage, failure);
+      expect(bloc.state.errorDismissed, isFalse);
+
+      bloc.add(const DgpuErrorDismissed(failure));
+      await Future<void>.delayed(Duration.zero);
+      expect(bloc.state.errorMessage, failure);
+      expect(bloc.state.visibleErrorMessage, isNull);
+      expect(bloc.state.errorDismissed, isTrue);
+
+      bloc.add(const DgpuTicked());
+      await Future<void>.delayed(Duration.zero);
+      verify(() => repo.loadGraphicsModeStatus(required: false)).called(1);
+      expect(bloc.state.errorMessage, failure);
+      expect(bloc.state.visibleErrorMessage, isNull);
+      expect(bloc.state.errorDismissed, isTrue);
+    },
+  );
+
+  test('DgpuErrorDismissed ignores a stale error and re-shows a new identical failure', () async {
+    const firstError = AppFailure(
+      'Live switch blocked',
+      kind: AppFailureKind.graphicsBlocked,
+    );
+    // Non-const instance so identical() distinguishes a stale error instance.
+    final staleOtherInstance = AppFailure(
+      'Live switch blocked',
+      kind: AppFailureKind.graphicsBlocked,
+    );
+    final bloc = DgpuBloc(repository: repo);
+    addTearDown(bloc.close);
+
+    when(() => repo.setGraphicsMode(GraphicsMode.hybridIgpuOnly, tryLive: true))
+        .thenThrow(
+          const DgpuRepositoryException(
+            'Live switch blocked',
+            kind: AppFailureKind.graphicsBlocked,
+          ),
+        );
+
+    bloc.emit(_loadedState().copyWith(errorMessage: firstError));
+
+    bloc.add(DgpuErrorDismissed(staleOtherInstance));
+    await Future<void>.delayed(Duration.zero);
+    expect(bloc.state.errorDismissed, isFalse);
+    expect(bloc.state.visibleErrorMessage, firstError);
+
+    bloc.add(const DgpuErrorDismissed(firstError));
+    await Future<void>.delayed(Duration.zero);
+    expect(bloc.state.errorDismissed, isTrue);
+    expect(bloc.state.visibleErrorMessage, isNull);
+    expect(bloc.state.errorMessage, firstError);
+
+    bloc.emit(
+      _loadedState().copyWith(
+        graphicsModeStatus: _liveHybridStatus,
+        errorMessage: firstError,
+        errorDismissed: true,
+      ),
+    );
+    bloc.add(
+      const DgpuGraphicsModeSetRequested(
+        GraphicsMode.hybridIgpuOnly,
+        tryLive: true,
+      ),
+    );
+    await bloc.stream.firstWhere(
+      (state) => !state.isApplying && state.visibleErrorMessage != null,
+    );
+
+    expect(bloc.state.errorDismissed, isFalse);
+    expect(
+      bloc.state.visibleErrorMessage?.kind,
+      AppFailureKind.graphicsBlocked,
+    );
+  });
+
+  blocTest<DgpuBloc, DgpuState>(
+    'DgpuRefreshRequested clears a previous error',
+    build: () => DgpuBloc(repository: repo),
+    seed: () => _loadedState().copyWith(
+      errorMessage: const AppFailure('Old failure'),
+      errorDismissed: true,
+    ),
+    act: (bloc) => bloc.add(const DgpuRefreshRequested()),
+    verify: (bloc) {
+      expect(bloc.state.errorMessage, isNull);
+      expect(bloc.state.visibleErrorMessage, isNull);
+      expect(bloc.state.errorDismissed, isFalse);
+    },
+  );
+
+  test('an in-flight DgpuTicked does not clear applying state during a mode switch', () async {
+    final tickStatusGate = Completer<GraphicsModeStatus?>();
+    final writeGate = Completer<void>();
+    var statusCalls = 0;
+    when(() => repo.loadGraphicsModeStatus(required: any(named: 'required')))
+        .thenAnswer((_) {
+          statusCalls++;
+          if (statusCalls == 1) return tickStatusGate.future;
+          return Future.value(_hybridStatus);
+        });
+    when(() => repo.setGraphicsMode(GraphicsMode.hybridIgpuOnly))
+        .thenAnswer((_) => writeGate.future);
+
+    final bloc = DgpuBloc(repository: repo);
+    addTearDown(bloc.close);
+    bloc.emit(_loadedState());
+
+    bloc.add(const DgpuTicked());
+    await Future<void>.delayed(Duration.zero);
+
+    bloc.add(const DgpuGraphicsModeSetRequested(GraphicsMode.hybridIgpuOnly));
+    await bloc.stream.firstWhere((state) => state.isApplying);
+
+    tickStatusGate.complete(_hybridStatus);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(bloc.state.isApplying, isTrue);
+    expect(bloc.state.applyingGraphicsMode, GraphicsMode.hybridIgpuOnly);
+
+    writeGate.complete();
+    await bloc.stream.firstWhere((state) => !state.isApplying);
+    expect(bloc.state.applyingGraphicsMode, isNull);
+  });
 }
+
+const _liveHybridStatus = GraphicsModeStatus(
+  selectedMode: GraphicsMode.hybrid,
+  effectiveState: DgpuTopology.attached,
+  expectedState: DgpuTopology.attached,
+  reconciliation: GraphicsReconciliation.settled,
+  clientInspectionComplete: false,
+  activeClients: [],
+  availableModes: GraphicsMode.values,
+  reconciliationAttempts: null,
+  supportsLiveSwitch: true,
+);
 
 const _hybridStatus = GraphicsModeStatus(
   selectedMode: GraphicsMode.hybrid,

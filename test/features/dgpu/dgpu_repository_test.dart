@@ -361,6 +361,51 @@ void main() {
     },
   );
 
+  test('live switch blocked failure keeps diagnostics and explains session fallback', () async {
+    when(
+      () => bridge.runControlOperation(
+        operation: any(named: 'operation'),
+        method: any(named: 'method'),
+        args: any(named: 'args'),
+        timeout: any(named: 'timeout'),
+      ),
+    ).thenThrow(
+      const LegionBridgeException(
+        code: LegionBridgeErrorCode.graphicsBlocked,
+        method: 'graphics_mode.switch_integrated_live',
+        message: 'blocked',
+        stderr: 'kwin_wayland open handle',
+      ),
+    );
+
+    await expectLater(
+      repository.setGraphicsMode(GraphicsMode.hybridIgpuOnly, tryLive: true),
+      throwsA(
+        isA<DgpuRepositoryException>()
+            .having(
+              (error) => error.kind,
+              'kind',
+              AppFailureKind.graphicsBlocked,
+            )
+            .having(
+              (error) => error.details,
+              'details',
+              contains('kwin_wayland open handle'),
+            )
+            .having(
+              (error) => error.message,
+              'retry guidance',
+              contains('Try again now'),
+            )
+            .having(
+              (error) => error.message,
+              'session fallback guidance',
+              allOf(contains('restart'), contains('text console')),
+            ),
+      ),
+    );
+  });
+
   for (final failure in const {
     LegionBridgeErrorCode.timeout: 'timed out',
     LegionBridgeErrorCode.busy: 'Another hardware change is running',

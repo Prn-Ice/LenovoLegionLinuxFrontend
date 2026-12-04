@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../core/models/app_failure.dart';
 import '../models/graphics_mode.dart';
 
 sealed class DgpuEvent extends Equatable {
@@ -62,4 +63,13 @@ final class DgpuRestartPciRequested extends DgpuEvent {
 
   @override
   List<Object?> get props => [expectedPciAddress];
+}
+
+final class DgpuErrorDismissed extends DgpuEvent {
+  const DgpuErrorDismissed(this.error);
+
+  final AppFailure error;
+
+  @override
+  List<Object?> get props => [error];
 }

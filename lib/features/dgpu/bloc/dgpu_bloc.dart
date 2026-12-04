@@ -24,6 +24,7 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
     on<DgpuGraphicsBootSupportSetRequested>(_onGraphicsBootSupportSetRequested);
     on<DgpuKillProcessesRequested>(_onKillProcessesRequested);
     on<DgpuRestartPciRequested>(_onRestartPciRequested);
+    on<DgpuErrorDismissed>(_onErrorDismissed);
   }
 
   final DgpuRepository _repository;
@@ -57,7 +58,13 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
   Future<void> _onTicked(DgpuTicked event, Emitter<DgpuState> emit) async {
     if (!_polling.isEnabled) return;
     if (state.isApplying) return;
-    await _reloadState(emit, showLoading: false);
+    await _reloadState(emit, showLoading: false, preserveError: true);
+  }
+
+  void _onErrorDismissed(DgpuErrorDismissed event, Emitter<DgpuState> emit) {
+    if (identical(state.errorMessage, event.error)) {
+      emit(state.copyWith(errorDismissed: true));
+    }
   }
 
   Future<void> _onDeviceDetailsRequested(
@@ -145,6 +152,7 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
       actionErrorMessage: actionErrorMessage,
       requireGraphicsModeStatus: true,
       force: true,
+      clearApplying: true,
     );
   }
 
@@ -166,6 +174,7 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
       actionErrorMessage: failure,
       requireGraphicsModeStatus: true,
       force: true,
+      clearApplying: true,
     );
   }
 
@@ -183,6 +192,7 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
         emit,
         showLoading: false,
         noticeMessage: 'GPU processes killed.',
+        clearApplying: true,
       );
     } on DgpuRepositoryException catch (error) {
       emit(state.copyWith(isApplying: false, errorMessage: error));
@@ -204,6 +214,7 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
         showLoading: false,
         noticeMessage:
             'PCI device restarted. The GPU will reinitialise shortly.',
+        clearApplying: true,
       );
     } on DgpuRepositoryException catch (error) {
       emit(state.copyWith(isApplying: false, errorMessage: error));
@@ -217,6 +228,8 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
     AppFailure? actionErrorMessage,
     bool requireGraphicsModeStatus = false,
     bool force = false,
+    bool preserveError = false,
+    bool clearApplying = false,
   }) async {
     if (_refreshInFlight) {
       await _refreshCompleter?.future;
@@ -234,33 +247,41 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
         _reloadGraphicsMode(emit, afterWrite: requireGraphicsModeStatus),
       ]);
       if (isClosed || emit.isDone) return;
+      final updated = state.copyWith(
+        isLoading: false,
+        isApplying: clearApplying ? false : state.isApplying,
+        applyingGraphicsMode: clearApplying ? null : state.applyingGraphicsMode,
+        noticeMessage: noticeMessage,
+      );
       emit(
-        state.copyWith(
-          isLoading: false,
-          isApplying: false,
-          applyingGraphicsMode: null,
-          errorMessage: actionErrorMessage,
-          noticeMessage: noticeMessage,
-        ),
+        preserveError
+            ? updated
+            : updated.copyWith(errorMessage: actionErrorMessage),
       );
     } catch (error) {
       if (isClosed || emit.isDone) return;
-      emit(
-        state.copyWith(
-          isLoading: false,
-          isApplying: false,
-          applyingGraphicsMode: null,
-          hasCheckedPci: true,
-          hasLoadedGraphicsMode: true,
-          errorMessage: AppFailure.from(
-            actionErrorMessage ?? error,
-            message: actionErrorMessage == null
-                ? 'Failed to load GPU status: $error'
-                : '$actionErrorMessage\n\nThe app also could not reload the '
-                      'graphics mode and NVIDIA GPU status: $error',
-          ),
-        ),
+      final updated = state.copyWith(
+        isLoading: false,
+        isApplying: clearApplying ? false : state.isApplying,
+        applyingGraphicsMode: clearApplying ? null : state.applyingGraphicsMode,
+        hasCheckedPci: true,
+        hasLoadedGraphicsMode: true,
       );
+      if (preserveError && state.errorMessage != null) {
+        emit(updated);
+      } else {
+        emit(
+          updated.copyWith(
+            errorMessage: AppFailure.from(
+              actionErrorMessage ?? error,
+              message: actionErrorMessage == null
+                  ? 'Failed to load GPU status: $error'
+                  : '$actionErrorMessage\n\nThe app also could not reload the '
+                        'graphics mode and NVIDIA GPU status: $error',
+            ),
+          ),
+        );
+      }
     } finally {
       _refreshInFlight = false;
       _refreshCompleter?.complete();
