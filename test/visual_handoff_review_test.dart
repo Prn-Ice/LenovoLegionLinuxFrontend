@@ -352,6 +352,7 @@ void main() {
             tester,
             size,
             brightness,
+            settle: section != AppSection.fans,
             ProviderScope(
               overrides: [
                 powerBlocProvider.overrideWith((ref) => power),
@@ -409,6 +410,8 @@ void main() {
             await tester.ensureVisible(find.text('Dashboard readings'));
             await tester.pumpAndSettle();
             await _capture(tester, 'dashboard-reading-settings-$variant');
+            await tester.tap(find.text('Dashboard readings'));
+            await tester.pumpAndSettle();
             await tester.ensureVisible(find.text('CPU usage'));
             await tester.pumpAndSettle();
             await _capture(tester, 'dashboard-usage-settings-$variant');
@@ -427,7 +430,12 @@ void main() {
           if (scrollables.evaluate().isNotEmpty) {
             final pageScroll = scrollables.first;
             await tester.drag(pageScroll, const Offset(0, -2400));
-            await tester.pumpAndSettle();
+            if (section == AppSection.fans) {
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 300));
+            } else {
+              await tester.pumpAndSettle();
+            }
             await _capture(tester, '${section.name}-$variant-bottom');
           }
           await tester.pumpWidget(const SizedBox());
@@ -505,8 +513,9 @@ Future<void> _render(
   WidgetTester tester,
   Size size,
   Brightness brightness,
-  Widget child,
-) async {
+  Widget child, {
+  bool settle = true,
+}) async {
   debugDisableShadows = false;
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -535,7 +544,12 @@ Future<void> _render(
       },
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+  }
 }
 
 Future<void> _capture(WidgetTester tester, String name) async {

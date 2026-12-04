@@ -17,12 +17,16 @@ import 'package:legion_frontend/features/fans/models/fan_curve.dart';
 import 'package:legion_frontend/features/fans/models/fans_snapshot.dart';
 import 'package:legion_frontend/features/fans/providers/fans_provider.dart';
 import 'package:legion_frontend/features/fans/repository/fans_repository.dart';
+import 'package:legion_frontend/features/fans/view/fan_cooling_deck.dart';
 import 'package:legion_frontend/features/fans/view/fan_curve_editor.dart';
 import 'package:legion_frontend/features/fans/view/fans_page.dart';
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_bloc.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
+import 'package:legion_frontend/features/settings/bloc/settings_event.dart';
+import 'package:legion_frontend/features/settings/models/fan_visual_style.dart';
+import 'package:legion_frontend/features/settings/providers/settings_provider.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:yaru/yaru.dart';
 
@@ -67,30 +71,37 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('fan-channel-toggle')), findsOneWidget);
+      expect(find.byKey(const ValueKey('fan-channel-cpu')), findsOneWidget);
+      expect(find.byKey(const ValueKey('fan-channel-gpu')), findsOneWidget);
+      expect(find.byKey(const ValueKey('fan-channel-toggle')), findsNothing);
       expect(find.byKey(const ValueKey('fan-preset-quiet-ac')), findsNothing);
       expect(find.byKey(const ValueKey('fan-curve-save')), findsNothing);
       expect(find.byKey(const ValueKey('fan-precise-controls')), findsNothing);
       expect(find.text('Lock fan controller'), findsNothing);
       expect(find.text('Reduce fan cycling'), findsNothing);
-      expect(find.text('Current fan speeds'), findsOneWidget);
-      expect(find.text('2180 RPM (44% of max)'), findsOneWidget);
-      expect(find.text('1940 RPM (39% of max)'), findsOneWidget);
-      expect(find.text('64°C'), findsOneWidget);
-      expect(find.text('58°C'), findsOneWidget);
+      expect(find.text('Current fan speeds'), findsNothing);
+      expect(find.text('2180 RPM'), findsOneWidget);
+      expect(find.text('1940 RPM'), findsOneWidget);
+      expect(find.text('64°C · 44% of max'), findsOneWidget);
+      expect(find.text('58°C · 39% of max'), findsOneWidget);
       expect(find.text('Step 1 of 1 (estimated)'), findsNWidgets(2));
-
-      await tester.tap(
+      expect(
         find.descendant(
-          of: find.byKey(const ValueKey('fan-channel-toggle')),
+          of: find.byKey(const ValueKey('fan-editor-channel-pill')),
+          matching: find.text('CPU fan'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('fan-channel-gpu')));
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('fan-editor-channel-pill')),
           matching: find.text('GPU fan'),
         ),
+        findsOneWidget,
       );
-      await tester.pump();
-      final toggle = tester.widget<ToggleButtons>(
-        find.byKey(const ValueKey('fan-channel-toggle')),
-      );
-      expect(toggle.isSelected, [false, true]);
       expect(tester.takeException(), isNull);
     },
   );
@@ -98,8 +109,30 @@ void main() {
   testWidgets(
     'quiet mode hides estimated steps and highlights for saved Custom levels',
     (tester) async {
-      const fan1Ladder = [0, 1800, 1900, 2100, 2400, 2800, 2900, 3600, 4100, 4700];
-      const fan2Ladder = [0, 1500, 1700, 2000, 2300, 2700, 2800, 3500, 4000, 4600];
+      const fan1Ladder = [
+        0,
+        1800,
+        1900,
+        2100,
+        2400,
+        2800,
+        2900,
+        3600,
+        4100,
+        4700,
+      ];
+      const fan2Ladder = [
+        0,
+        1500,
+        1700,
+        2000,
+        2300,
+        2700,
+        2800,
+        3500,
+        4000,
+        4600,
+      ];
       const savedCurve = FanCurve(
         name: 'custom',
         schema: FanCurveSchema.speedOnly,
@@ -137,24 +170,23 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('(estimated)'), findsNothing);
-      expect(find.text('0 RPM (0% of max)'), findsNWidgets(2));
+      expect(find.text('64°C · 0% of max'), findsOneWidget);
+      expect(find.text('58°C · 0% of max'), findsOneWidget);
+      expect(find.text('0 RPM'), findsNWidgets(2));
 
-      final quietAccent = Theme.of(
-        tester.element(find.byType(FansPage)),
-      ).colorScheme.primary;
+      final quietAccent = Theme.of(tester.element(find.byType(FansPage)))
+          .colorScheme
+          .primary;
       final quietChart = tester.widget<BarChart>(
         find.descendant(
           of: find.byKey(const ValueKey('fan-step-chart')),
           matching: find.byType(BarChart),
         ),
       );
-      expect(
-        [
-          for (final group in quietChart.data.barGroups)
-            group.barRods.single.color,
-        ],
-        everyElement(isNot(quietAccent)),
-      );
+      expect([
+        for (final group in quietChart.data.barGroups)
+          group.barRods.single.color,
+      ], everyElement(isNot(quietAccent)));
       expect(tester.takeException(), isNull);
     },
   );
@@ -162,8 +194,30 @@ void main() {
   testWidgets(
     'custom mode shows estimated steps and highlights active bar for speed-only levels',
     (tester) async {
-      const fan1Ladder = [0, 1800, 1900, 2100, 2400, 2800, 2900, 3600, 4100, 4700];
-      const fan2Ladder = [0, 1500, 1700, 2000, 2300, 2700, 2800, 3500, 4000, 4600];
+      const fan1Ladder = [
+        0,
+        1800,
+        1900,
+        2100,
+        2400,
+        2800,
+        2900,
+        3600,
+        4100,
+        4700,
+      ];
+      const fan2Ladder = [
+        0,
+        1500,
+        1700,
+        2000,
+        2300,
+        2700,
+        2800,
+        3500,
+        4000,
+        4600,
+      ];
       const activeCurve = FanCurve(
         name: 'custom',
         schema: FanCurveSchema.speedOnly,
@@ -196,9 +250,9 @@ void main() {
       expect(find.text('Fan speed steps'), findsOneWidget);
       expect(find.text('Step 1 of 2 (estimated)'), findsNWidgets(2));
 
-      final customAccent = Theme.of(
-        tester.element(find.byType(FansPage)),
-      ).colorScheme.primary;
+      final customAccent = Theme.of(tester.element(find.byType(FansPage)))
+          .colorScheme
+          .primary;
       final customChart = tester.widget<BarChart>(
         find.descendant(
           of: find.byKey(const ValueKey('fan-step-chart')),
@@ -247,8 +301,8 @@ void main() {
       find.byType(TelemetryHistoryCard),
     );
     expect(card.options.map((option) => option.label), [
-      'Fan 1 RPM',
-      'Fan 2 RPM',
+      'CPU fan RPM',
+      'GPU fan RPM',
       'CPU temperature',
       'GPU temperature',
     ]);
@@ -268,24 +322,29 @@ void main() {
     await _pumpPage(tester, width: 320);
 
     expect(tester.takeException(), isNull);
-    expect(find.byKey(const ValueKey('fan-channel-toggle')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fan-channel-cpu')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fan-channel-gpu')), findsOneWidget);
     expect(find.text('Fan curve'), findsNothing);
     expect(find.text('Refresh'), findsNothing);
     expect(find.textContaining('profile'), findsNothing);
     expect(find.text('Silent'), findsOneWidget);
     expect(find.text('Aggressive'), findsOneWidget);
-    expect(find.text('Current CPU fan speed'), findsOneWidget);
+    expect(find.text('Point 1 of 10'), findsOneWidget);
   });
 
   testWidgets('full page has no overflow at wide width', (tester) async {
     await _pumpPage(tester, width: 1100, dark: true);
 
     expect(tester.takeException(), isNull);
-    final toggle = tester.widget<ToggleButtons>(
-      find.byKey(const ValueKey('fan-channel-toggle')),
+    expect(find.byKey(const ValueKey('fan-channel-cpu')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fan-channel-gpu')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('fan-editor-channel-pill')),
+        matching: find.text('CPU fan'),
+      ),
+      findsOneWidget,
     );
-    expect(toggle.isSelected, [true, false]);
-    expect(find.text('CPU fan'), findsOneWidget);
     expect(find.text('GPU fan'), findsOneWidget);
   });
 
@@ -304,8 +363,7 @@ void main() {
       );
 
       expect(find.text('Unavailable'), findsNothing);
-      expect(find.text('—'), findsOneWidget);
-      expect(find.text('Temperature unavailable'), findsOneWidget);
+      expect(find.text('—'), findsNWidgets(4));
       expect(find.text('Fan controls'), findsNothing);
     },
   );
@@ -330,11 +388,11 @@ void main() {
     final harness = await _pumpPage(tester, width: 800);
 
     await tester.tap(find.text('Aggressive'));
-    await tester.pumpAndSettle();
+    await _pumpDialog(tester);
     expect(find.text('Apply Aggressive preset'), findsOneWidget);
 
     await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
+    await _pumpDialog(tester);
 
     expect(harness.fansBloc.state.selectedPreset, 'performance-ac');
     verifyNever(() => harness.fansRepository.applyPreset(any()));
@@ -346,9 +404,9 @@ void main() {
     final harness = await _pumpPage(tester, width: 800);
 
     await tester.tap(find.text('Balanced'));
-    await tester.pumpAndSettle();
+    await _pumpDialog(tester);
     await tester.tap(find.text('Apply preset'));
-    await tester.pumpAndSettle();
+    await _pumpDialog(tester);
 
     verify(() => harness.fansRepository.applyPreset('balanced-ac')).called(1);
   });
@@ -426,19 +484,45 @@ void main() {
     expect(custom.checkmarkColor, LegionAccent.custom.color);
   });
 
-  testWidgets('Yaru channel toggle switches the live fan context', (
+  testWidgets('cooling deck channel selector switches the live fan context', (
     tester,
   ) async {
     await _pumpPage(tester, width: 800);
 
-    await tester.tap(find.text('GPU fan'));
+    await tester.tap(find.byKey(const ValueKey('fan-channel-gpu')));
     await tester.pump();
 
-    final toggle = tester.widget<ToggleButtons>(
-      find.byKey(const ValueKey('fan-channel-toggle')),
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('fan-editor-channel-pill')),
+        matching: find.text('GPU fan'),
+      ),
+      findsOneWidget,
     );
-    expect(toggle.isSelected, [false, true]);
-    expect(find.text('Current GPU fan speed'), findsOneWidget);
+  });
+
+  testWidgets('cooling deck uses the visual style from Settings', (
+    tester,
+  ) async {
+    await _pumpPage(tester, width: 900);
+    expect(
+      tester.widget<FanCoolingDeck>(find.byType(FanCoolingDeck)).visualStyle,
+      FanVisualStyle.flat,
+    );
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(FansPage)),
+    );
+    container
+        .read(settingsBlocProvider.bloc)
+        .add(const FanVisualStyleChanged(FanVisualStyle.machined));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      tester.widget<FanCoolingDeck>(find.byType(FanCoolingDeck)).visualStyle,
+      FanVisualStyle.machined,
+    );
   });
 
   testWidgets('missing controller keeps a useful curve workspace', (
@@ -452,13 +536,13 @@ void main() {
 
     expect(find.text('Fan curve editing unavailable'), findsOneWidget);
     expect(
-      find.textContaining('Current fan speed and temperature are shown below'),
+      find.textContaining('Live fan speeds and temperatures appear above'),
       findsOneWidget,
     );
     expect(find.textContaining('Live reading'), findsNothing);
     expect(find.byKey(const ValueKey('fan-curve-chart-plot')), findsNothing);
-    expect(find.text('64°C'), findsWidgets);
-    expect(find.text('2180'), findsOneWidget);
+    expect(find.text('64°C · 44% of max'), findsOneWidget);
+    expect(find.text('2180 RPM'), findsOneWidget);
     expect(find.text('Silent'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -572,6 +656,11 @@ void main() {
       expect(enabledSwitch.onChanged, isNotNull);
     },
   );
+}
+
+Future<void> _pumpDialog(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
 }
 
 Future<_PageHarness> _pumpPage(

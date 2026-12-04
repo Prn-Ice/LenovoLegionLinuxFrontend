@@ -226,7 +226,7 @@ Future<SafeApp> _launch(
 Future<FanCurve> _edit(WidgetTester tester, FanCurve original) async {
   await _tap(tester, find.text('Precise point controls'));
   for (final channel in FanChannel.values) {
-    await _tap(tester, find.text(channel.label));
+    await _tap(tester, find.byKey(ValueKey('fan-channel-${channel.name}')));
     await _tap(tester, find.byKey(const ValueKey('fan-temperature-slider')));
     await _tap(tester, find.byKey(const ValueKey('fan-speed-slider')));
   }
@@ -308,7 +308,7 @@ Future<void> _expectApplied(
   await tester.pumpAndSettle();
   expect(find.text('42°C'), findsOneWidget);
   expect(find.text('16%  ·  1412 RPM'), findsOneWidget);
-  await _tap(tester, find.text(FanChannel.cpu.label));
+  await _tap(tester, find.byKey(const ValueKey('fan-channel-cpu')));
   expect(find.text('40°C'), findsOneWidget);
   expect(find.text('16%  ·  1569 RPM'), findsOneWidget);
   expect(find.text('No unsaved curve changes.'), findsOneWidget);
