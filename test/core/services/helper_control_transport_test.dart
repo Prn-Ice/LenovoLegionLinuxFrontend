@@ -16,6 +16,10 @@ class _Peer extends LegionControlTransport {
   var closes = 0;
   var version = 1;
   Object? metadataFailure;
+  Completer<void>? pendingCall;
+  Completer<void>? callStarted;
+  Completer<void>? pendingClose;
+  Object? closeFailure;
   @override
   Future<ControlCapabilities> getCapabilities() async {
     calls.add('metadata');
@@ -34,11 +38,21 @@ class _Peer extends LegionControlTransport {
   @override
   Future<void> call(String method, List<Object> arguments) async {
     calls.add(method);
+    if (callStarted != null && !callStarted!.isCompleted) {
+      callStarted!.complete();
+    }
+    if (pendingCall != null) {
+      await pendingCall!.future;
+    }
   }
 
   @override
   Future<void> close() async {
     closes++;
+    if (pendingClose != null) {
+      await pendingClose!.future;
+    }
+    if (closeFailure != null) throw closeFailure!;
   }
 }
 
@@ -370,4 +384,473 @@ void main() {
     await owner.close();
     expect(await child!.exitCode, -ProcessSignal.sigkill.signalNumber);
   });
+
+  test(
+    'clean idle expiration closes the expired peer and allows a fresh session',
+    () async {
+      final firstProcess = HelperProcessFixture();
+      final secondProcess = HelperProcessFixture();
+      final firstPeer = _Peer();
+      final secondPeer = _Peer();
+      var starts = 0;
+      var connections = 0;
+      final firstLauncher = ControlLauncher(
+        executable: '/bundle/helper',
+        startProcess: (
+          _,
+          _, {
+          required environment,
+          required workingDirectory,
+          required includeParentEnvironment,
+        }) async {
+          starts++;
+          return firstProcess;
+        },
+      );
+      final secondLauncher = ControlLauncher(
+        executable: '/bundle/helper',
+        startProcess: (
+          _,
+          _, {
+          required environment,
+          required workingDirectory,
+          required includeParentEnvironment,
+        }) async {
+          starts++;
+          return secondProcess;
+        },
+      );
+      client = LegionControlClient(
+        transport: HelperControlTransport(
+          createLauncher: () => starts == 0 ? firstLauncher : secondLauncher,
+          resolveCliPath: () async => helperTestCli,
+          connect: (_) {
+            connections++;
+            return connections == 1 ? firstPeer : secondPeer;
+          },
+        ),
+      );
+
+      final firstWrite = client.setToggle(
+        ControlToggle.batteryConservation,
+        true,
+      );
+      await firstProcess.listening.future;
+      firstProcess.ready();
+      await firstWrite;
+      expect(firstPeer.calls, ['metadata', 'authorize', 'SetToggle']);
+
+      firstProcess.line('CONTROL_IDLE_EXPIRED');
+      firstProcess.finish(0);
+      await firstLauncher.ended;
+      await Future<void>.delayed(Duration.zero);
+      expect(firstPeer.closes, 1);
+
+      final secondWrites = Future.wait([
+        client.setToggle(ControlToggle.batteryConservation, false),
+        client.setToggle(ControlToggle.rapidCharging, true),
+      ]);
+      await secondProcess.listening.future;
+      secondProcess.ready();
+      await secondWrites;
+
+      expect(starts, 2);
+      expect(connections, 2);
+      expect(secondPeer.calls, [
+        'metadata',
+        'authorize',
+        'SetToggle',
+        'SetToggle',
+      ]);
+    },
+  );
+
+  test(
+    'replacement helper waits until expired peer cleanup completes',
+    () async {
+      final firstProcess = HelperProcessFixture();
+      final secondProcess = HelperProcessFixture();
+      final firstPeer = _Peer()..pendingClose = Completer<void>();
+      final secondPeer = _Peer();
+      var starts = 0;
+      var connections = 0;
+      final firstLauncher = ControlLauncher(
+        executable: '/bundle/helper',
+        startProcess: (
+          _,
+          _, {
+          required environment,
+          required workingDirectory,
+          required includeParentEnvironment,
+        }) async {
+          starts++;
+          return firstProcess;
+        },
+      );
+      final secondLauncher = ControlLauncher(
+        executable: '/bundle/helper',
+        startProcess: (
+          _,
+          _, {
+          required environment,
+          required workingDirectory,
+          required includeParentEnvironment,
+        }) async {
+          starts++;
+          return secondProcess;
+        },
+      );
+      client = LegionControlClient(
+        transport: HelperControlTransport(
+          createLauncher: () => starts == 0 ? firstLauncher : secondLauncher,
+          resolveCliPath: () async => helperTestCli,
+          connect: (_) {
+            connections++;
+            return connections == 1 ? firstPeer : secondPeer;
+          },
+        ),
+      );
+
+      final firstWrite = client.setToggle(
+        ControlToggle.batteryConservation,
+        true,
+      );
+      await firstProcess.listening.future;
+      firstProcess.ready();
+      await firstWrite;
+
+      firstProcess.line('CONTROL_IDLE_EXPIRED');
+      firstProcess.finish(0);
+      await firstLauncher.ended;
+      await Future<void>.delayed(Duration.zero);
+
+      final secondWrite = client.setToggle(
+        ControlToggle.batteryConservation,
+        false,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(starts, 1);
+      expect(connections, 1);
+
+      firstPeer.pendingClose!.complete();
+      await secondProcess.listening.future;
+      secondProcess.ready();
+      await secondWrite;
+
+      expect(starts, 2);
+      expect(connections, 2);
+      expect(secondPeer.calls, ['metadata', 'authorize', 'SetToggle']);
+    },
+  );
+
+  test(
+    'failed expired peer cleanup permanently closes control access',
+    () async {
+      final firstProcess = HelperProcessFixture();
+      final firstPeer = _Peer()..closeFailure = StateError('close failed');
+      var starts = 0;
+      var connections = 0;
+      final firstLauncher = ControlLauncher(
+        executable: '/bundle/helper',
+        startProcess: (
+          _,
+          _, {
+          required environment,
+          required workingDirectory,
+          required includeParentEnvironment,
+        }) async {
+          starts++;
+          return firstProcess;
+        },
+      );
+      client = LegionControlClient(
+        transport: HelperControlTransport(
+          createLauncher: () => firstLauncher,
+          resolveCliPath: () async => helperTestCli,
+          connect: (_) {
+            connections++;
+            return firstPeer;
+          },
+        ),
+      );
+
+      final firstWrite = client.setToggle(
+        ControlToggle.batteryConservation,
+        true,
+      );
+      await firstProcess.listening.future;
+      firstProcess.ready();
+      await firstWrite;
+
+      firstProcess.line('CONTROL_IDLE_EXPIRED');
+      firstProcess.finish(0);
+      await firstLauncher.ended;
+      await Future<void>.delayed(Duration.zero);
+
+      await expectLater(
+        client.setToggle(ControlToggle.batteryConservation, false),
+        throwsA(isA<LegionControlUnavailableException>()),
+      );
+      expect(starts, 1);
+      expect(connections, 1);
+    },
+  );
+
+  test(
+    'closing during expired session cleanup prevents a replacement helper',
+    () async {
+      final firstProcess = HelperProcessFixture();
+      final firstPeer = _Peer()..pendingClose = Completer<void>();
+      var starts = 0;
+      var connections = 0;
+      final firstLauncher = ControlLauncher(
+        executable: '/bundle/helper',
+        startProcess: (
+          _,
+          _, {
+          required environment,
+          required workingDirectory,
+          required includeParentEnvironment,
+        }) async {
+          starts++;
+          return firstProcess;
+        },
+      );
+      client = LegionControlClient(
+        transport: HelperControlTransport(
+          createLauncher: () => firstLauncher,
+          resolveCliPath: () async => helperTestCli,
+          connect: (_) {
+            connections++;
+            return firstPeer;
+          },
+        ),
+      );
+
+      final firstWrite = client.setToggle(
+        ControlToggle.batteryConservation,
+        true,
+      );
+      await firstProcess.listening.future;
+      firstProcess.ready();
+      await firstWrite;
+
+      firstProcess.line('CONTROL_IDLE_EXPIRED');
+      firstProcess.finish(0);
+      await firstLauncher.ended;
+      await Future<void>.delayed(Duration.zero);
+
+      final rejected = expectLater(
+        client.setToggle(ControlToggle.batteryConservation, false),
+        throwsA(isA<LegionControlUnavailableException>()),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      var closeDone = false;
+      final closing = client.close().then((_) {
+        closeDone = true;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(closeDone, isFalse);
+      expect(starts, 1);
+
+      firstPeer.pendingClose!.complete();
+      await closing;
+      await rejected;
+      expect(starts, 1);
+      expect(connections, 1);
+    },
+  );
+
+  test(
+    'denied startup after idle expiration can still be retried',
+    () async {
+      final processes = [
+        HelperProcessFixture(),
+        HelperProcessFixture(),
+        HelperProcessFixture(),
+      ];
+      final peers = [_Peer(), _Peer()];
+      var starts = 0;
+      var connections = 0;
+      late ControlLauncher firstLauncher;
+      client = LegionControlClient(
+        transport: HelperControlTransport(
+          createLauncher: () {
+            final process = processes[starts++];
+            final created = ControlLauncher(
+              executable: '/bundle/helper',
+              startProcess: (
+                _,
+                _, {
+                required environment,
+                required workingDirectory,
+                required includeParentEnvironment,
+              }) async => process,
+            );
+            if (starts == 1) firstLauncher = created;
+            return created;
+          },
+          resolveCliPath: () async => helperTestCli,
+          connect: (_) => peers[connections++],
+        ),
+      );
+
+      final firstWrite = client.setToggle(
+        ControlToggle.batteryConservation,
+        true,
+      );
+      await processes[0].listening.future;
+      processes[0].ready();
+      await firstWrite;
+
+      processes[0].line('CONTROL_IDLE_EXPIRED');
+      processes[0].finish(0);
+      await firstLauncher.ended;
+      await Future<void>.delayed(Duration.zero);
+
+      final denied = expectLater(
+        client.setToggle(ControlToggle.batteryConservation, false),
+        throwsA(isA<LegionControlStartupDeniedException>()),
+      );
+      await processes[1].listening.future;
+      processes[1].line(
+        'SNAPSHOT_READY launcher=${processes[1].pid} unit=$helperTestUnit',
+      );
+      processes[1].errors.add(
+        utf8.encode(
+          'GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: cancelled',
+        ),
+      );
+      processes[1].finish(1);
+      await denied;
+
+      final retryWrite = client.setToggle(
+        ControlToggle.batteryConservation,
+        false,
+      );
+      await processes[2].listening.future;
+      processes[2].ready();
+      await retryWrite;
+
+      expect(starts, 3);
+      expect(connections, 2);
+      expect(peers[1].calls, ['metadata', 'authorize', 'SetToggle']);
+    },
+  );
+
+  test(
+    'in-flight write racing with idle expiration fails cleanly and allows retry',
+    () async {
+      final firstProcess = HelperProcessFixture();
+      final secondProcess = HelperProcessFixture();
+      final firstPeer = _Peer();
+      final secondPeer = _Peer();
+      var starts = 0;
+      var connections = 0;
+      final firstLauncher = ControlLauncher(
+        executable: '/bundle/helper',
+        startProcess: (
+          _,
+          _, {
+          required environment,
+          required workingDirectory,
+          required includeParentEnvironment,
+        }) async {
+          starts++;
+          return firstProcess;
+        },
+      );
+      final secondLauncher = ControlLauncher(
+        executable: '/bundle/helper',
+        startProcess: (
+          _,
+          _, {
+          required environment,
+          required workingDirectory,
+          required includeParentEnvironment,
+        }) async {
+          starts++;
+          return secondProcess;
+        },
+      );
+      client = LegionControlClient(
+        transport: HelperControlTransport(
+          createLauncher: () => starts == 0 ? firstLauncher : secondLauncher,
+          resolveCliPath: () async => helperTestCli,
+          connect: (_) {
+            connections++;
+            return connections == 1 ? firstPeer : secondPeer;
+          },
+        ),
+      );
+
+      final firstWrite = client.setToggle(
+        ControlToggle.batteryConservation,
+        true,
+      );
+      await firstProcess.listening.future;
+      firstProcess.ready();
+      await firstWrite;
+
+      firstPeer.callStarted = Completer<void>();
+      firstPeer.pendingCall = Completer<void>();
+      final racingWrite = expectLater(
+        client.setToggle(ControlToggle.batteryConservation, false),
+        throwsA(isA<LegionControlSessionExpiredException>()),
+      );
+      await firstPeer.callStarted!.future;
+
+      firstProcess.line('CONTROL_IDLE_EXPIRED');
+      firstProcess.finish(0);
+      await firstLauncher.ended;
+      await Future<void>.delayed(Duration.zero);
+      expect(firstPeer.closes, 1);
+
+      firstPeer.pendingCall!.completeError(
+        const LegionControlUnavailableException('socket closed'),
+      );
+      await racingWrite;
+      expect(starts, 1);
+
+      final retryWrite = client.setToggle(
+        ControlToggle.batteryConservation,
+        false,
+      );
+      await secondProcess.listening.future;
+      secondProcess.ready();
+      await retryWrite;
+
+      expect(starts, 2);
+      expect(connections, 2);
+      expect(secondPeer.calls, ['metadata', 'authorize', 'SetToggle']);
+    },
+  );
+
+  test(
+    'unexpected exit zero without idle signal still closes permanently',
+    () async {
+      final metadata = client.getCapabilities();
+      await process.listening.future;
+      process.ready();
+      await metadata;
+
+      process.finish(0);
+      await launcher.ended;
+      await Future<void>.delayed(Duration.zero);
+
+      final rejected = expectLater(
+        client.setToggle(ControlToggle.batteryConservation, true),
+        throwsA(
+          isA<LegionControlUnavailableException>().having(
+            (error) => error,
+            'not idle expired',
+            isNot(isA<LegionControlSessionExpiredException>()),
+          ),
+        ),
+      );
+      await rejected;
+      expect(peer.closes, 1);
+    },
+  );
 }

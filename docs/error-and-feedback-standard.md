@@ -82,9 +82,9 @@ different recovery steps.
 
 `AppFailureKind.helperSetup` identifies setup failures in the privileged control
 helper. Use the shared dialog to explain the incomplete action and how to check the installed
-CLI, bundled helper, and desktop authentication agent. A denied startup can be
-retried explicitly in the same app after cleanup. Timeouts, uncertain cleanup,
-and failures after startup acknowledgement require reopening the app.
+CLI, bundled helper, and desktop authentication agent. A denied startup or a clean idle expiration can be retried explicitly in the same
+app after cleanup. Timeouts, uncertain cleanup, and other failures after startup
+acknowledgement require reopening the app.
 
 ### Setup recovery
 

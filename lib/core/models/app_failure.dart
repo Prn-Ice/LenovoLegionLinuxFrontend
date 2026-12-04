@@ -50,6 +50,7 @@ class AppFailure extends Equatable implements Exception {
         LegionBridgeErrorCode.permissionDenied =>
           AppFailureKind.permissionDenied,
         LegionBridgeErrorCode.helperSetup => AppFailureKind.helperSetup,
+        LegionBridgeErrorCode.sessionExpired ||
         LegionBridgeErrorCode.unavailable => AppFailureKind.unavailable,
         LegionBridgeErrorCode.busy => AppFailureKind.busy,
         LegionBridgeErrorCode.timeout => AppFailureKind.timeout,

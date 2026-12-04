@@ -80,6 +80,7 @@ struct Session {
   PeerIdentity *peer = nullptr;
   bool accepted = false;
   bool authorized = false;
+  bool ending = false;
   gint64 activity = g_get_monotonic_time();
   unsigned idle_seconds = 0;
 };
@@ -113,7 +114,8 @@ void HandlePeerMethod(GDBusConnection *, const gchar *, const gchar *,
                       const gchar *, const gchar *method, GVariant *arguments,
                       GDBusMethodInvocation *invocation, gpointer data) {
   auto *session = static_cast<Session *>(data);
-  if (!ProcessAlive() || !ProcessAlive(session->peer->launcher_fd)) {
+  if (session->ending || !ProcessAlive() ||
+      !ProcessAlive(session->peer->launcher_fd)) {
     reply_error(invocation, "Unavailable", "the app session has ended");
     g_main_loop_quit(session->control.loop);
     return;
@@ -359,6 +361,8 @@ int RunControlSession(pid_t client_pid, uid_t client_uid,
       100,
       [](gpointer data) -> gboolean {
         auto *session = static_cast<Session *>(data);
+        if (session->ending)
+          return G_SOURCE_CONTINUE;
         if (session->accepted &&
             session->purpose == SessionPurpose::package_power)
           return G_SOURCE_CONTINUE;
@@ -367,8 +371,16 @@ int RunControlSession(pid_t client_pid, uid_t client_uid,
           session->activity = now;
         else if (now - session->activity >=
                  (session->accepted ? gint64(session->idle_seconds) * 1000000
-                                    : 10000000))
+                                    : 10000000)) {
+          session->ending = true;
+          if (session->accepted &&
+              session->purpose == SessionPurpose::control &&
+              !session->control.cleanup_failed) {
+            printf("CONTROL_IDLE_EXPIRED\n");
+            fflush(stdout);
+          }
           g_main_loop_quit(session->control.loop);
+        }
         return G_SOURCE_CONTINUE;
       },
       &session);

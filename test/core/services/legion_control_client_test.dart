@@ -9,6 +9,7 @@ import 'package:legion_frontend/features/dgpu/models/graphics_mode.dart';
 
 class _FakeTransport extends LegionControlTransport {
   final calls = <(String, List<Object>)>[];
+  final _sessionExpired = StreamController<void>.broadcast(sync: true);
   var authorizationCalls = 0;
   var capabilityCalls = 0;
   var closeCalls = 0;
@@ -22,6 +23,11 @@ class _FakeTransport extends LegionControlTransport {
   Completer<void>? pendingPreparation;
   final preparationStarted = Completer<void>();
   final metadataStarted = Completer<void>();
+
+  @override
+  Stream<void> get onSessionExpired => _sessionExpired.stream;
+
+  void expireSession() => _sessionExpired.add(null);
 
   @override
   Future<void> prepare() async {
@@ -560,6 +566,51 @@ void main() {
       await client.setFeature(ControlFeature.overdrive, '0');
       expect(transport.calls.length, 1);
       expect(transport.authorizationCalls, 2);
+    },
+  );
+
+  test(
+    'session expiration resets preparation, capabilities, and authorization',
+    () async {
+      final transport = _FakeTransport();
+      final client = LegionControlClient(transport: transport);
+      addTearDown(client.close);
+
+      await client.setToggle(ControlToggle.hybridMode, true);
+      expect(transport.capabilityCalls, 1);
+      expect(transport.authorizationCalls, 1);
+
+      transport.expireSession();
+      await client.setToggle(ControlToggle.hybridMode, false);
+
+      expect(transport.capabilityCalls, 2);
+      expect(transport.authorizationCalls, 2);
+      expect(transport.calls, hasLength(2));
+    },
+  );
+
+  test(
+    'session expiration between capability check and authorization rechecks capabilities',
+    () async {
+      final transport = _FakeTransport();
+      final metadata = Completer<ControlCapabilities>();
+      transport.pendingCapabilities = metadata.future;
+      final client = LegionControlClient(transport: transport);
+      addTearDown(client.close);
+
+      final authorizing = client.authorize();
+      await transport.metadataStarted.future;
+      unawaited(
+        metadata.future.then((_) {
+          transport.pendingCapabilities = null;
+          scheduleMicrotask(transport.expireSession);
+        }),
+      );
+      metadata.complete(transport.capabilities);
+      await authorizing;
+
+      expect(transport.capabilityCalls, 2);
+      expect(transport.authorizationCalls, 1);
     },
   );
 }

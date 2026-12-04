@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dbus/dbus.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:legion_frontend/core/models/app_failure.dart';
 import 'package:legion_frontend/core/services/legion_cli_service.dart';
 import 'package:legion_frontend/core/models/control_selectors.dart';
 import 'package:legion_frontend/core/models/control_capabilities.dart';
@@ -12,11 +13,18 @@ import 'package:mocktail/mocktail.dart';
 class _MockCliService extends Mock implements LegionCliService {}
 
 class _Transport extends LegionControlTransport {
+  final _sessionExpired = StreamController<void>.broadcast(sync: true);
   Object? failure;
   Completer<void>? pendingAuthorization;
-  final authorizationStarted = Completer<void>();
+  Completer<void> authorizationStarted = Completer<void>();
+  var authorizations = 0;
   var writes = 0;
   var closes = 0;
+
+  @override
+  Stream<void> get onSessionExpired => _sessionExpired.stream;
+
+  void expireSession() => _sessionExpired.add(null);
 
   @override
   Future<ControlCapabilities> getCapabilities() async => ControlCapabilities(
@@ -26,6 +34,7 @@ class _Transport extends LegionControlTransport {
 
   @override
   Future<void> authorize() async {
+    authorizations++;
     if (!authorizationStarted.isCompleted) authorizationStarted.complete();
     await pendingAuthorization?.future;
   }
@@ -328,6 +337,8 @@ void main() {
     final cases = <Object, LegionBridgeErrorCode>{
       const LegionControlSetupException('setup'):
           LegionBridgeErrorCode.helperSetup,
+      const LegionControlSessionExpiredException('expired'):
+          LegionBridgeErrorCode.sessionExpired,
       const LegionControlUnavailableException('unavailable'):
           LegionBridgeErrorCode.unavailable,
       const LegionControlNotSupportedException('unsupported'):
@@ -506,6 +517,68 @@ void main() {
           ),
         ),
       );
+    },
+  );
+
+  test(
+    'session expiration guidance advises retrying in app and maps to unavailable failure kind',
+    () {
+      const error = LegionBridgeException(
+        code: LegionBridgeErrorCode.sessionExpired,
+        method: 'feature.set',
+        message: 'Administrator access expired while running feature.set.',
+        stderr: 'The hardware control session expired after inactivity.',
+      );
+
+      expect(error.guidance, contains('Try the action again'));
+      expect(error.guidance, isNot(contains('reopen the app')));
+      expect(AppFailure.from(error).kind, AppFailureKind.unavailable);
+    },
+  );
+
+  test(
+    'reauthorizes after idle session expiration before starting command timeout',
+    () async {
+      final transport = _Transport();
+      final client = LegionControlClient(transport: transport);
+      addTearDown(client.close);
+      final bridge = LegionFrontendBridgeService(
+        cliService: _MockCliService(),
+        controlClient: client,
+      );
+
+      await bridge.runControlOperation(
+        method: 'toggle',
+        operation: (client) =>
+            client.setToggle(ControlToggle.hybridMode, true),
+      );
+      expect(transport.authorizations, 1);
+      expect(transport.writes, 1);
+
+      transport.expireSession();
+      transport.pendingAuthorization = Completer<void>();
+      transport.authorizationStarted = Completer<void>();
+
+      var completed = false;
+      final retry = bridge
+          .runControlOperation(
+            method: 'toggle',
+            timeout: Duration.zero,
+            operation: (client) =>
+                client.setToggle(ControlToggle.hybridMode, false),
+          )
+          .then((_) {
+            completed = true;
+          });
+      await transport.authorizationStarted.future;
+      await Future<void>.delayed(Duration.zero);
+      expect(completed, isFalse);
+      expect(transport.writes, 1);
+
+      transport.pendingAuthorization!.complete();
+      await retry;
+      expect(transport.authorizations, 2);
+      expect(transport.writes, 2);
     },
   );
 }

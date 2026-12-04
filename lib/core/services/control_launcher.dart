@@ -64,6 +64,7 @@ class ControlLauncher {
   int? _exitCode;
   int _stdoutBytes = 0;
   bool _acknowledged = false;
+  bool _idleExpired = false;
   bool _closed = false;
 
   /// Completes with the reason the session ended, including explicit close.
@@ -204,7 +205,7 @@ class ControlLauncher {
       } else if (_line.length >= 4096) {
         _fail(
           const LegionControlSetupException(
-            'A app helper readiness line exceeded 4 KiB.',
+            'An app helper readiness line exceeded 4 KiB.',
           ),
         );
         return;
@@ -218,6 +219,13 @@ class ControlLauncher {
     const setupPrefix = 'CONTROL_SETUP_ERROR ';
     if (_endpoint == null && line.startsWith(setupPrefix)) {
       _fail(LegionControlSetupException(line.substring(setupPrefix.length)));
+      return;
+    }
+    if (line == 'CONTROL_IDLE_EXPIRED' &&
+        session == HelperSession.hardwareControl &&
+        _ready.isCompleted &&
+        !_idleExpired) {
+      _idleExpired = true;
       return;
     }
     final snapshot = _snapshot.firstMatch(line);
@@ -291,14 +299,14 @@ class ControlLauncher {
     _exitCode = await process.exitCode;
     if (_closed) return;
     var outputComplete = false;
-    if (!_ready.isCompleted) {
-      try {
-        await Future.wait([_stdoutDone.future, _stderrDone.future])
-            .timeout(const Duration(seconds: 1));
-        outputComplete = true;
-      } on TimeoutException {
-        /* Report exit with diagnostics received so far. */
-      }
+    try {
+      await Future.wait([
+        _stdoutDone.future,
+        _stderrDone.future,
+      ]).timeout(const Duration(seconds: 1));
+      outputComplete = true;
+    } on TimeoutException {
+      /* Report exit with diagnostics received so far. */
     }
     if (_closed) return;
     final startupFailed = !_ready.isCompleted;
@@ -315,6 +323,14 @@ class ControlLauncher {
               _endpoint == null
           ? LegionControlStartupDeniedException(message)
           : LegionControlPermissionDeniedException(message);
+    } else if (!startupFailed &&
+        outputComplete &&
+        _idleExpired &&
+        _exitCode == 0 &&
+        details.isEmpty) {
+      error = const LegionControlSessionExpiredException(
+        'The hardware control session expired after inactivity.',
+      );
     } else {
       error = startupFailed
           ? LegionControlSetupException(message)
