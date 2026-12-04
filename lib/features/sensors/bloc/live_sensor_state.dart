@@ -7,6 +7,7 @@ class LiveSensorState extends Equatable {
   const LiveSensorState({
     required this.snapshot,
     this.isLoading = false,
+    this.isLoadingIgpuProcesses = false,
     this.errorMessage,
   });
 
@@ -15,20 +16,29 @@ class LiveSensorState extends Equatable {
 
   final LiveSensorSnapshot snapshot;
   final bool isLoading;
+  final bool isLoadingIgpuProcesses;
   final AppFailure? errorMessage;
 
   LiveSensorState copyWith({
     LiveSensorSnapshot? snapshot,
     bool? isLoading,
+    bool? isLoadingIgpuProcesses,
     Object? errorMessage,
   }) {
     return LiveSensorState(
       snapshot: snapshot ?? this.snapshot,
       isLoading: isLoading ?? this.isLoading,
+      isLoadingIgpuProcesses:
+          isLoadingIgpuProcesses ?? this.isLoadingIgpuProcesses,
       errorMessage: AppFailure.optional(errorMessage),
     );
   }
 
   @override
-  List<Object?> get props => [snapshot, isLoading, errorMessage];
+  List<Object?> get props => [
+    snapshot,
+    isLoading,
+    isLoadingIgpuProcesses,
+    errorMessage,
+  ];
 }

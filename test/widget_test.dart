@@ -18,6 +18,7 @@ import 'package:legion_frontend/features/sensors/repository/live_sensor_reposito
 import 'package:legion_frontend/features/analytics/models/sensor_record.dart';
 import 'package:legion_frontend/features/analytics/providers/analytics_provider.dart';
 import 'package:legion_frontend/features/analytics/repository/analytics_repository.dart';
+import 'package:legion_frontend/core/models/gpu_process_scan.dart';
 import 'package:legion_frontend/features/about/models/about_snapshot.dart';
 import 'package:legion_frontend/features/about/providers/about_provider.dart';
 import 'package:legion_frontend/features/about/repository/about_repository.dart';
@@ -76,8 +77,12 @@ class _FakeBatteryRepository implements BatteryRepository {
 class _FakeLiveSensorRepository implements LiveSensorRepository {
   @override
   Future<LiveSensorSnapshot> loadSnapshot({
+    LiveSensorSnapshot? baseline,
     void Function(LiveSensorSnapshot)? onReading,
   }) async => LiveSensorSnapshot.initial();
+
+  @override
+  Future<GpuProcessScan?> loadIgpuProcesses() async => null;
 }
 
 class _FakeAboutRepository implements AboutRepository {

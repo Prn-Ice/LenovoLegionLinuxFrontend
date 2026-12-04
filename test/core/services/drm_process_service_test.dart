@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -445,5 +446,71 @@ void main() {
     await proc.delete(recursive: true);
 
     expect(await service.readProcesses('0000:05:00.0'), isNull);
+  });
+
+  test('cache expiration starts when a scan completes', () async {
+    var now = DateTime(2026, 1, 1);
+    final pendingOwnerLookup = Completer<Map<int, String>>();
+    final scanStarted = Completer<void>();
+    var ownerLookups = 0;
+
+    final service = DrmProcessService(
+      procPath: proc.path,
+      pciPath: '${proc.path}/pci',
+      devicePath: devicePath,
+      minimumInterval: const Duration(seconds: 10),
+      clock: () => now,
+      readOwners: (_) {
+        ownerLookups++;
+        if (!scanStarted.isCompleted) scanStarted.complete();
+        return pendingOwnerLookup.future;
+      },
+    );
+    await process(42, name: 'first', fdinfo: ['drm-pdev:\t0000:05:00.0\n']);
+
+    final scanFuture = service.readProcesses('0000:05:00.0');
+    await scanStarted.future;
+
+    // Simulate a slow scan whose runtime exceeds minimumInterval before finishing.
+    now = now.add(const Duration(seconds: 12));
+    pendingOwnerLookup.complete({});
+    final first = await scanFuture;
+    expect(first?.processes.single.name, 'first');
+
+    // Immediately after completion, a follow-up read reuses the fresh cache.
+    await process(43, name: 'second', fdinfo: ['drm-pdev:\t0000:05:00.0\n']);
+    now = now.add(const Duration(seconds: 5));
+    final cached = await service.readProcesses('0000:05:00.0');
+    expect(cached?.processes.map((process) => process.name), ['first']);
+    expect(ownerLookups, 1);
+  });
+
+  test('concurrent calls share a single in-flight scan', () async {
+    final pendingOwnerLookup = Completer<Map<int, String>>();
+    final scanStarted = Completer<void>();
+    var ownerLookups = 0;
+
+    final service = DrmProcessService(
+      procPath: proc.path,
+      pciPath: '${proc.path}/pci',
+      devicePath: devicePath,
+      readOwners: (_) {
+        ownerLookups++;
+        if (!scanStarted.isCompleted) scanStarted.complete();
+        return pendingOwnerLookup.future;
+      },
+    );
+    await process(42, name: 'browser', fdinfo: ['drm-pdev:\t0000:05:00.0\n']);
+
+    final firstFuture = service.readProcesses('0000:05:00.0');
+    await scanStarted.future;
+    final secondFuture = service.readProcesses('0000:05:00.0');
+
+    pendingOwnerLookup.complete({42: 'Browser Session'});
+    final results = await Future.wait([firstFuture, secondFuture]);
+
+    expect(ownerLookups, 1);
+    expect(results[0]?.processes.single.owner, 'Browser Session');
+    expect(results[1], equals(results[0]));
   });
 }

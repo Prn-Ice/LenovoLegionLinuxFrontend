@@ -8,6 +8,7 @@ import 'package:legion_frontend/core/services/igpu_sysfs_service.dart';
 import 'package:legion_frontend/core/services/legion_sysfs_service.dart';
 import 'package:legion_frontend/core/services/nvidia_smi_service.dart';
 import 'package:legion_frontend/core/services/package_power_telemetry_service.dart';
+import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -81,27 +82,97 @@ void main() {
     verify(packagePower.readPackagePowerWatts).called(1);
   });
 
-  test(
-    'publishes CPU temperature while the GPU process scan is pending',
-    () async {
-      final pendingProcesses = Completer<GpuProcessScan?>();
-      final temperature = Completer<double>();
-      when(nvidia.readSnapshot).thenAnswer((_) async => null);
-      when(igpu.readProcesses).thenAnswer((_) => pendingProcesses.future);
-      final readings = repository.loadSnapshot(
-        onReading: (snapshot) {
-          final cpuTemp = snapshot.cpuTempC;
-          if (cpuTemp != null && !temperature.isCompleted) {
-            temperature.complete(cpuTemp);
-          }
-        },
-      );
+  test('publishes CPU temperature while NVIDIA telemetry is pending', () async {
+    final pendingNvidia = Completer<GpuReading?>();
+    final temperature = Completer<double>();
+    when(nvidia.readSnapshot).thenAnswer((_) => pendingNvidia.future);
+    final readings = repository.loadSnapshot(
+      onReading: (snapshot) {
+        final cpuTemp = snapshot.cpuTempC;
+        if (cpuTemp != null && !temperature.isCompleted) {
+          temperature.complete(cpuTemp);
+        }
+      },
+    );
 
-      expect(await temperature.future, 62);
-      pendingProcesses.complete(GpuProcessScan.noClients);
-      expect((await readings).igpuProcesses, GpuProcessScan.noClients);
-    },
-  );
+    expect(await temperature.future, 62);
+    pendingNvidia.complete(const GpuReading(usagePercent: 40, tempC: 59));
+    expect((await readings).dgpu?.tempC, 59);
+  });
+
+  test('loadSnapshot skips integrated GPU process scans; loadIgpuProcesses reads them', () async {
+    when(nvidia.readSnapshot).thenAnswer((_) async => null);
+    when(igpu.readProcesses).thenAnswer(
+      (_) async => const GpuProcessScan(
+        processes: [GpuProcess(pid: 77, name: 'browser', usedMemoryMib: 96)],
+        reporting: GpuProcessReporting.reported,
+      ),
+    );
+
+    final snapshot = await repository.loadSnapshot();
+    expect(snapshot.igpuProcesses, isNull);
+    verifyNever(igpu.readProcesses);
+
+    final scan = await repository.loadIgpuProcesses();
+    expect(scan?.processes.single.pid, 77);
+    expect(scan?.reporting, GpuProcessReporting.reported);
+    verify(igpu.readProcesses).called(1);
+  });
+
+  test('publishes fast fan and temperature updates against baseline while NVIDIA is pending', () async {
+    const priorDgpu = GpuReading(usagePercent: 30, tempC: 55);
+    const priorProcesses = GpuProcessScan(
+      processes: [GpuProcess(pid: 77, name: 'browser')],
+      reporting: GpuProcessReporting.reported,
+    );
+    final baseline = LiveSensorSnapshot(
+      cpuName: 'Baseline CPU',
+      cpuTempC: 48,
+      cpuUtilPercent: 10,
+      cpuClockGhz: 2.5,
+      cpuPackagePowerW: 18,
+      fan1Rpm: 1900,
+      fan2Rpm: 1800,
+      dgpu: priorDgpu,
+      igpuProcesses: priorProcesses,
+      motherboardTempC: null,
+      batteryPercent: null,
+      batteryCharging: null,
+      batteryPowerDrawW: null,
+      diskTempC: null,
+    );
+
+    when(sysfs.readFan1Rpm).thenAnswer((_) async => 2600);
+    when(sysfs.readFan2Rpm).thenAnswer((_) async => 2500);
+    when(sysfs.readCpuTempC).thenAnswer((_) async => 64);
+
+    final pendingNvidia = Completer<GpuReading?>();
+    final fastUpdate = Completer<LiveSensorSnapshot>();
+    when(nvidia.readSnapshot).thenAnswer((_) => pendingNvidia.future);
+
+    final readings = repository.loadSnapshot(
+      baseline: baseline,
+      onReading: (snapshot) {
+        if (snapshot.fan1Rpm == 2600 && !fastUpdate.isCompleted) {
+          fastUpdate.complete(snapshot);
+        }
+      },
+    );
+
+    final progressive = await fastUpdate.future;
+    expect(progressive.cpuName, 'Baseline CPU');
+    expect(progressive.fan1Rpm, 2600);
+    expect(progressive.fan2Rpm, 2500);
+    expect(progressive.cpuTempC, 64);
+    expect(progressive.dgpu, priorDgpu);
+    expect(progressive.igpuProcesses, priorProcesses);
+    verifyNever(sysfs.readCpuName);
+
+    pendingNvidia.complete(const GpuReading(usagePercent: 52, tempC: 61));
+    final completed = await readings;
+    expect(completed.dgpu?.tempC, 61);
+    expect(completed.igpuProcesses, priorProcesses);
+  });
 
   test(
     'propagates optional third fan telemetry without inventing a value',
@@ -128,22 +199,6 @@ void main() {
     expect(snapshot.igpu?.usagePercent, 12);
     verifyNever(sysfs.readGpuTempC);
     verify(packagePower.readPackagePowerWatts).called(1);
-  });
-
-  test('propagates integrated GPU process use from the same scan', () async {
-    when(nvidia.readSnapshot).thenAnswer((_) async => null);
-    when(igpu.readProcesses).thenAnswer(
-      (_) async => const GpuProcessScan(
-        processes: [GpuProcess(pid: 77, name: 'browser', usedMemoryMib: 96)],
-        reporting: GpuProcessReporting.reported,
-      ),
-    );
-
-    final snapshot = await repository.loadSnapshot();
-
-    expect(snapshot.igpuProcesses?.processes.single.pid, 77);
-    expect(snapshot.igpuProcesses?.reporting, GpuProcessReporting.reported);
-    verify(igpu.readProcesses).called(1);
   });
 
   test('missing iGPU does not hide or replace discrete GPU readings', () async {

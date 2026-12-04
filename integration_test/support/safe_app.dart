@@ -13,6 +13,7 @@ import 'package:legion_frontend/core/providers/system_services_provider.dart';
 import 'package:legion_frontend/core/services/cpu_activity_service.dart';
 import 'package:legion_frontend/core/services/legion_cli_service.dart';
 import 'package:legion_frontend/core/models/control_capabilities.dart';
+import 'package:legion_frontend/core/models/gpu_process_scan.dart';
 import 'package:legion_frontend/core/services/legion_control_client.dart';
 import 'package:legion_frontend/core/services/legion_sysfs_service.dart';
 import 'package:legion_frontend/core/services/nvidia_smi_service.dart';
@@ -668,6 +669,10 @@ class _NoPackagePower implements PackagePowerTelemetryClient {
 class _NoLiveSensors implements LiveSensorRepository {
   @override
   Future<LiveSensorSnapshot> loadSnapshot({
+    LiveSensorSnapshot? baseline,
     void Function(LiveSensorSnapshot)? onReading,
   }) async => LiveSensorSnapshot.initial();
+
+  @override
+  Future<GpuProcessScan?> loadIgpuProcesses() async => null;
 }
