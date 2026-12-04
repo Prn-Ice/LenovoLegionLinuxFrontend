@@ -38,19 +38,31 @@ void main() {
       for (var i = 1; i < functionRow.length; i++) {
         final previous = key(functionRow[i - 1]);
         final next = key(functionRow[i]);
-        expect(next.topLeft, previous.topRight);
+        expect(next.topLeft, within(distance: 1e-9, from: previous.topRight));
       }
-      expect(key('Backspace').topRight, key('Num Lock').topLeft);
-      expect(key('Up Arrow').top, key('Space').top);
-      expect(key('Down Arrow').topCenter, key('Up Arrow').bottomCenter);
-      expect(key('Left Arrow').topRight, key('Down Arrow').topLeft);
-      expect(key('Right Arrow').topLeft, key('Down Arrow').topRight);
+      expect(
+        key('Backspace').topRight,
+        within(distance: 1e-9, from: key('Num Lock').topLeft),
+      );
+      expect(key('Up Arrow').top, closeTo(key('Space').top, 1e-9));
+      expect(
+        key('Down Arrow').topCenter,
+        within(distance: 1e-9, from: key('Up Arrow').bottomCenter),
+      );
+      expect(
+        key('Left Arrow').topRight,
+        within(distance: 1e-9, from: key('Down Arrow').topLeft),
+      );
+      expect(
+        key('Right Arrow').topLeft,
+        within(distance: 1e-9, from: key('Down Arrow').topRight),
+      );
       final plus = key('Number Pad +');
       final enter = key('Number Pad Enter');
-      expect(plus.top, key('Number Pad 9').top);
-      expect(plus.bottom, key('Number Pad 6').bottom);
-      expect(enter.top, key('Number Pad 3').top);
-      expect(enter.bottom, key('Number Pad .').bottom);
+      expect(plus.top, closeTo(key('Number Pad 9').top, 1e-9));
+      expect(plus.bottom, closeTo(key('Number Pad 6').bottom, 1e-9));
+      expect(enter.top, closeTo(key('Number Pad 3').top, 1e-9));
+      expect(enter.bottom, closeTo(key('Number Pad .').bottom, 1e-9));
       for (final cap in [plus, enter]) {
         await tester.tapAt(cap.topCenter + const Offset(0, 4));
         await tester.tapAt(cap.bottomCenter - const Offset(0, 4));
@@ -119,4 +131,83 @@ void main() {
         });
     expect(whiteFills, isNotEmpty);
   });
+
+  testWidgets(
+    'fills available desktop card width instead of stopping at a narrow cap',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 960,
+                child: KeyboardPreview(
+                  leds: const [],
+                  keyColors: const [],
+                  enabled: true,
+                  onPaint: (_) {},
+                  onErase: (_) {},
+                  onPick: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final escapeRect = tester.getRect(
+        find.byKey(const ValueKey('Key: Escape')),
+      );
+      final pageDownRect = tester.getRect(
+        find.byKey(const ValueKey('Key: Page Down')),
+      );
+      expect(escapeRect.left, closeTo(0.0, 0.01));
+      expect(pageDownRect.right, closeTo(960.0, 0.01));
+    },
+  );
+
+  testWidgets(
+    'centers and caps key size when container exceeds max keyboard width',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 1600,
+                child: KeyboardPreview(
+                  leds: const [],
+                  keyColors: const [],
+                  enabled: true,
+                  onPaint: (_) {},
+                  onErase: (_) {},
+                  onPick: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final escapeRect = tester.getRect(
+        find.byKey(const ValueKey('Key: Escape')),
+      );
+      final pageDownRect = tester.getRect(
+        find.byKey(const ValueKey('Key: Page Down')),
+      );
+      expect(escapeRect.left, closeTo(208.0, 0.01));
+      expect(pageDownRect.right, closeTo(1392.0, 0.01));
+      expect(pageDownRect.right - escapeRect.left, closeTo(1184.0, 0.01));
+    },
+  );
 }

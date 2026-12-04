@@ -38,6 +38,10 @@ class KeyboardPreview extends StatefulWidget {
 }
 
 class _KeyboardPreviewState extends State<KeyboardPreview> {
+  /// Caps key size so narrower layouts stay compact while letting the full
+  /// 18.5-unit Legion layout (1184 px) fill AppPageBody's 1168 px card width.
+  static const double _maxUnit = 64.0;
+
   bool _painting = false;
 
   int _indexOf(String led) {
@@ -71,8 +75,9 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
         builder: (context, constraints) {
           final unit = (constraints.maxWidth / layout.totalUnits).clamp(
             0.0,
-            34.0,
+            _maxUnit,
           );
+          final keyboardWidth = layout.totalUnits * unit;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -86,11 +91,22 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
                   ),
                 ),
               ),
-              if (layout.neonLeds.isNotEmpty) ...[
-                SizedBox(width: layout.totalUnits * unit, child: _neonStrip()),
-                const SizedBox(height: 12),
-              ],
-              _keyboard(layout, unit),
+              Center(
+                child: SizedBox(
+                  width: keyboardWidth,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (layout.neonLeds.isNotEmpty) ...[
+                        _neonStrip(),
+                        const SizedBox(height: 12),
+                      ],
+                      _keyboard(layout, unit),
+                    ],
+                  ),
+                ),
+              ),
             ],
           );
         },
@@ -106,32 +122,37 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
         (row.main, 0.0),
         (row.numpad, layout.mainUnits),
       ]) {
-        var left = start * unit;
+        var column = start;
         for (final cap in caps) {
+          final nextColumn = column + cap.width;
           if (!cap.isGap) {
+            final left = column * unit;
+            final right = nextColumn * unit;
+            final rowTop = top * unit;
+            final rowBottom = (top + cap.height * row.height) * unit;
             keys.add(
               Positioned(
                 left: left,
-                top: top,
-                width: cap.width * unit,
-                height: cap.height * row.height * unit,
-                child: _keyTile(cap),
+                top: rowTop,
+                width: right - left,
+                height: rowBottom - rowTop,
+                child: _keyTile(cap, unit),
               ),
             );
           }
-          left += cap.width * unit;
+          column = nextColumn;
         }
       }
-      top += row.height * unit;
+      top += row.height;
     }
     return SizedBox(
       width: layout.totalUnits * unit,
-      height: top,
+      height: top * unit,
       child: Stack(children: keys),
     );
   }
 
-  Widget _keyTile(KeyCap cap) {
+  Widget _keyTile(KeyCap cap, double unit) {
     final scheme = Theme.of(context).colorScheme;
     final index = _indexOf(cap.led);
     final mapped = index >= 0;
@@ -139,10 +160,13 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
     final off = _isOff(color);
     final inScope = widget.highlighted.contains(index);
     final dimmed = widget.highlighted.isNotEmpty && !inScope;
+    final gap = (unit * 0.05).clamp(1.5, 2.5);
+    final radius = (unit * 0.12).clamp(4.0, 7.0);
+    final fontSize = (unit * 0.24).clamp(8.0, 12.0);
 
     return Padding(
       key: ValueKey(cap.led),
-      padding: const EdgeInsets.all(1.5),
+      padding: EdgeInsets.all(gap),
       child: Opacity(
         opacity: dimmed ? 0.3 : 1,
         child: MouseRegion(
@@ -156,9 +180,10 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
             onPointerDown: (_) => _apply(index, isDrag: false),
             child: Container(
               alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 2),
               decoration: BoxDecoration(
                 color: off ? scheme.surfaceContainerHighest : color!,
-                borderRadius: BorderRadius.circular(4),
+                borderRadius: BorderRadius.circular(radius),
                 border: Border.all(
                   color: inScope
                       ? scheme.primary
@@ -172,7 +197,7 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
                   cap.label,
                   maxLines: 1,
                   style: TextStyle(
-                    fontSize: 8,
+                    fontSize: fontSize,
                     color: off
                         ? scheme.onSurface.withValues(alpha: 0.55)
                         : _contrast(color!),
