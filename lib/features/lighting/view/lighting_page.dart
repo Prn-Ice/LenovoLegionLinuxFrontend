@@ -1085,30 +1085,30 @@ class BacklightSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final tiles = <Widget>[
       if (state.whiteKeyboardBacklightSupported)
-        _toggle(
-          context,
+        _BacklightToggleRow(
           icon: YaruIcons.keyboard,
           title: 'Keyboard backlight',
           enabled: state.whiteKeyboardBacklightEnabled,
+          isApplying: state.isApplying,
           confirmTitle: 'Toggle keyboard backlight',
           onApply: (v) => bloc.add(WhiteKeyboardBacklightSetRequested(v)),
           writable: state.whiteKeyboardBacklightWriteSupported,
         ),
       if (state.yLogoLightSupported)
-        _toggle(
-          context,
+        _BacklightToggleRow(
           icon: YaruIcons.color_select,
           title: 'Y-logo light',
           enabled: state.yLogoLightEnabled,
+          isApplying: state.isApplying,
           confirmTitle: 'Toggle Y-logo light',
           onApply: (v) => bloc.add(YLogoLightSetRequested(v)),
         ),
       if (state.ioPortLightSupported)
-        _toggle(
-          context,
+        _BacklightToggleRow(
           icon: YaruIcons.thunderbolt,
           title: 'IO-port light',
           enabled: state.ioPortLightEnabled,
+          isApplying: state.isApplying,
           confirmTitle: 'Toggle IO-port light',
           onApply: (v) => bloc.add(IoPortLightSetRequested(v)),
         ),
@@ -1126,18 +1126,31 @@ class BacklightSection extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _toggle(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required bool? enabled,
-    required String confirmTitle,
-    required void Function(bool) onApply,
-    bool writable = true,
-  }) {
+class _BacklightToggleRow extends StatelessWidget {
+  const _BacklightToggleRow({
+    required this.icon,
+    required this.title,
+    required this.enabled,
+    required this.isApplying,
+    required this.confirmTitle,
+    required this.onApply,
+    this.writable = true,
+  });
+
+  final IconData icon;
+  final String title;
+  final bool? enabled;
+  final bool isApplying;
+  final String confirmTitle;
+  final void Function(bool) onApply;
+  final bool writable;
+
+  @override
+  Widget build(BuildContext context) {
     final on = enabled ?? false;
-    final canToggle = writable && !state.isApplying;
+    final canToggle = writable && !isApplying;
 
     return _LightingSwitchRow(
       icon: icon,

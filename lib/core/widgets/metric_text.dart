@@ -23,22 +23,27 @@ const TextStyle monoStatValueStyle = TextStyle(
 /// Large gauge number, sized ~0.23× the [gaugeSize] with tabular figures so it
 /// doesn't jitter as digits change. [color] is passed so a critical reading can
 /// flip to the error color.
-TextStyle monoGaugeStyle(double gaugeSize, Color color) => TextStyle(
-  fontFamily: kMonoFontFamily,
-  package: kMonoFontPackage,
-  fontSize: gaugeSize * 0.23,
-  fontWeight: FontWeight.w700,
-  height: 1,
-  fontFeatures: const [FontFeature.tabularFigures()],
-  color: color,
-);
+TextStyle monoGaugeStyle(double gaugeSize, Color color, {double? fontSize}) =>
+    TextStyle(
+      fontFamily: kMonoFontFamily,
+      package: kMonoFontPackage,
+      fontSize: fontSize ?? gaugeSize * 0.23,
+      fontWeight: FontWeight.w700,
+      height: 1,
+      fontFeatures: const [FontFeature.tabularFigures()],
+      color: color,
+    );
 
 /// Usage-bar value (12px medium, tabular). [color] flips to error when critical.
-TextStyle monoBarStyle(Color color) => TextStyle(
+TextStyle monoBarStyle(
+  Color color, {
+  double fontSize = 12,
+  FontWeight fontWeight = FontWeight.w500,
+}) => TextStyle(
   fontFamily: kMonoFontFamily,
   package: kMonoFontPackage,
-  fontSize: 12,
-  fontWeight: FontWeight.w500,
+  fontSize: fontSize,
+  fontWeight: fontWeight,
   fontFeatures: const [FontFeature.tabularFigures()],
   color: color,
 );
@@ -63,17 +68,27 @@ TextStyle monoUnitStyle(ColorScheme scheme) => TextStyle(
 );
 
 /// Device product / BIOS / CPU meta line (12px, 56% muted).
-TextStyle monoMetaStyle(ColorScheme scheme) => TextStyle(
+TextStyle monoMetaStyle(
+  ColorScheme scheme, {
+  Color? color,
+  FontWeight? fontWeight,
+}) => TextStyle(
   fontFamily: kMonoFontFamily,
   package: kMonoFontPackage,
   fontSize: 12,
-  color: scheme.onSurface.withValues(alpha: 0.56),
+  fontWeight: fontWeight,
+  color: color ?? scheme.onSurface.withValues(alpha: 0.56),
 );
 
 /// Mode-banner facts line, e.g. the active power limits (13px, 70% muted).
-TextStyle monoFactStyle(ColorScheme scheme) => TextStyle(
+TextStyle monoFactStyle(
+  ColorScheme scheme, {
+  Color? color,
+  FontWeight? fontWeight,
+}) => TextStyle(
   fontFamily: kMonoFontFamily,
   package: kMonoFontPackage,
   fontSize: 13,
-  color: scheme.onSurface.withValues(alpha: 0.7),
+  fontWeight: fontWeight,
+  color: color ?? scheme.onSurface.withValues(alpha: 0.7),
 );
