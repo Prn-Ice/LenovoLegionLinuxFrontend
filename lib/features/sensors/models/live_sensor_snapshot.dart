@@ -70,6 +70,30 @@ class LiveSensorSnapshot extends Equatable {
   final double? batteryPowerDrawW;
   final double? diskTempC;
 
+  /// Returns a copy with [igpuProcesses] updated.
+  LiveSensorSnapshot withIgpuProcesses(GpuProcessScan? igpuProcesses) =>
+      LiveSensorSnapshot(
+        cpuName: cpuName,
+        cpuTempC: cpuTempC,
+        cpuUtilPercent: cpuUtilPercent,
+        cpuClockGhz: cpuClockGhz,
+        cpuPackagePowerW: cpuPackagePowerW,
+        fan1Rpm: fan1Rpm,
+        fan1MaxRpm: fan1MaxRpm,
+        fan2Rpm: fan2Rpm,
+        fan2MaxRpm: fan2MaxRpm,
+        fan3Rpm: fan3Rpm,
+        fan3MaxRpm: fan3MaxRpm,
+        igpu: igpu,
+        igpuProcesses: igpuProcesses,
+        dgpu: dgpu,
+        motherboardTempC: motherboardTempC,
+        batteryPercent: batteryPercent,
+        batteryCharging: batteryCharging,
+        batteryPowerDrawW: batteryPowerDrawW,
+        diskTempC: diskTempC,
+      );
+
   @override
   List<Object?> get props => [
     cpuName,

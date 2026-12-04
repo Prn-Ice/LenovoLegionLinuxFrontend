@@ -38,6 +38,8 @@ import '../../power/providers/power_provider.dart';
 import '../../power/view/power_page.dart';
 import '../../analytics/bloc/analytics_event.dart';
 import '../../analytics/providers/analytics_provider.dart';
+import '../../sensors/bloc/live_sensor_event.dart';
+import '../../sensors/providers/live_sensor_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../settings/view/settings_page.dart';
 import '../bloc/navigation_event.dart';
@@ -227,10 +229,16 @@ class _SectionRefreshButton extends ConsumerWidget {
         () => ref
             .read(batteryBlocProvider.bloc)
             .add(const BatteryRefreshRequested()),
-      AppSection.fans =>
-        () => ref.read(fansBlocProvider.bloc).add(const FansRefreshRequested()),
-      AppSection.dgpu =>
-        () => ref.read(dgpuBlocProvider.bloc).add(const DgpuRefreshRequested()),
+      AppSection.fans => () {
+        ref.read(fansBlocProvider.bloc).add(const FansRefreshRequested());
+        ref.read(liveSensorBlocProvider.bloc).add(const LiveSensorTicked());
+      },
+      AppSection.dgpu => () {
+        ref.read(dgpuBlocProvider.bloc).add(const DgpuRefreshRequested());
+        ref.read(liveSensorBlocProvider.bloc)
+          ..add(const LiveSensorTicked())
+          ..add(const LiveSensorIgpuProcessesRequested());
+      },
       _ => null,
     };
     if (onRefresh == null) return const SizedBox.shrink();

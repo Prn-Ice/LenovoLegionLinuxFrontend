@@ -13,3 +13,13 @@ final class LiveSensorStarted extends LiveSensorEvent {
 final class LiveSensorTicked extends LiveSensorEvent {
   const LiveSensorTicked();
 }
+
+/// Starts or refreshes background scanning of processes using the integrated GPU.
+final class LiveSensorIgpuProcessesRequested extends LiveSensorEvent {
+  const LiveSensorIgpuProcessesRequested();
+}
+
+/// Stops periodic integrated GPU process scans when no GPU view is open.
+final class LiveSensorIgpuProcessesPaused extends LiveSensorEvent {
+  const LiveSensorIgpuProcessesPaused();
+}

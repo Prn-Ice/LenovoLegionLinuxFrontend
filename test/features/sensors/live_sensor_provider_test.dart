@@ -17,8 +17,12 @@ void main() {
       (tester) async {
         final repository = _MockLiveSensorRepository();
         final load = Completer<LiveSensorSnapshot>();
-        when(() => repository.loadSnapshot(onReading: any(named: 'onReading')))
-            .thenAnswer((_) => load.future);
+        when(
+          () => repository.loadSnapshot(
+            baseline: any(named: 'baseline'),
+            onReading: any(named: 'onReading'),
+          ),
+        ).thenAnswer((_) => load.future);
         final container = ProviderContainer(
           overrides: [
             liveSensorRepositoryProvider.overrideWithValue(repository),
@@ -31,7 +35,10 @@ void main() {
         bloc.add(const LiveSensorStarted());
         await tester.pump();
         verify(
-          () => repository.loadSnapshot(onReading: any(named: 'onReading')),
+          () => repository.loadSnapshot(
+            baseline: any(named: 'baseline'),
+            onReading: any(named: 'onReading'),
+          ),
         ).called(1);
         expect(bloc.state.isLoading, isTrue);
 
@@ -49,7 +56,10 @@ void main() {
         await tester.pump(const Duration(seconds: 6));
 
         verifyNever(
-          () => repository.loadSnapshot(onReading: any(named: 'onReading')),
+          () => repository.loadSnapshot(
+            baseline: any(named: 'baseline'),
+            onReading: any(named: 'onReading'),
+          ),
         );
         expect(tester.takeException(), isNull);
       },

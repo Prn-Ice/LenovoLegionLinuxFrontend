@@ -20,6 +20,7 @@ import '../../analytics/providers/analytics_provider.dart';
 import '../../analytics/view/widgets/telemetry_history_card.dart';
 import '../../power/bloc/power_event.dart';
 import '../../power/providers/power_provider.dart';
+import '../../sensors/bloc/live_sensor_bloc.dart';
 import '../../sensors/bloc/live_sensor_event.dart';
 import '../../sensors/models/live_sensor_snapshot.dart';
 import '../../sensors/providers/live_sensor_provider.dart';
@@ -41,14 +42,28 @@ class DgpuPage extends ConsumerStatefulWidget {
 
 class _DgpuPageState extends ConsumerState<DgpuPage> {
   _GpuChannel _channel = _GpuChannel.discrete;
+  LiveSensorBloc? _sensorBloc;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(liveSensorBlocProvider.bloc).add(const LiveSensorStarted());
+      if (!mounted) return;
+      final sensorBloc = ref.read(liveSensorBlocProvider.bloc);
+      _sensorBloc = sensorBloc;
+      sensorBloc
+        ..add(const LiveSensorStarted())
+        ..add(const LiveSensorIgpuProcessesRequested());
       ref.read(analyticsBlocProvider.bloc).add(const AnalyticsStarted());
     });
+  }
+
+  @override
+  void dispose() {
+    if (_sensorBloc case final bloc? when !bloc.isClosed) {
+      bloc.add(const LiveSensorIgpuProcessesPaused());
+    }
+    super.dispose();
   }
 
   @override
@@ -166,7 +181,10 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
             key: const ValueKey('gpu-processes-integrated'),
             title: 'Processes on the integrated GPU',
             processes: integratedProcesses?.processes ?? const [],
-            loadingMessage: integratedProcesses == null && sensorState.isLoading
+            loadingMessage:
+                integratedProcesses == null &&
+                    (sensorState.isLoading ||
+                        sensorState.isLoadingIgpuProcesses)
                 ? 'Checking integrated GPU processes…'
                 : null,
             countLabel: _integratedProcessCount(integratedProcesses),

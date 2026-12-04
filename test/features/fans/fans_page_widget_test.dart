@@ -682,8 +682,12 @@ Future<_PageHarness> _pumpPage(
   when(fansRepository.loadSnapshot)
       .thenAnswer((_) async => snapshot ?? _fansSnapshot());
   when(() => fansRepository.applyPreset(any())).thenAnswer((_) async {});
-  when(() => sensorRepository.loadSnapshot(onReading: any(named: 'onReading')))
-      .thenAnswer((_) async => sensors ?? _sensorSnapshot());
+  when(
+    () => sensorRepository.loadSnapshot(
+      baseline: any(named: 'baseline'),
+      onReading: any(named: 'onReading'),
+    ),
+  ).thenAnswer((_) async => sensors ?? _sensorSnapshot());
 
   final fansBloc = FansBloc(
     repository: fansRepository,

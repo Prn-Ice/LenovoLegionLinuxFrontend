@@ -582,8 +582,14 @@ void main() {
     expect(find.text('Processes with NVIDIA devices open'), findsOneWidget);
     expect(find.text('kwin_wayland'), findsOneWidget);
     expect(find.text('Example desktop session'), findsOneWidget);
-    expect(find.textContaining('Disconnect the display on card0-DP-2'), findsOneWidget);
-    expect(find.text('Display (card0), HDMI audio control (controlC7)'), findsOneWidget);
+    expect(
+      find.textContaining('Disconnect the display on card0-DP-2'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Display (card0), HDMI audio control (controlC7)'),
+      findsOneWidget,
+    );
     expect(find.text('blender'), findsOneWidget);
     expect(
       find.text('Render (renderD128), NVIDIA driver (nvidia0)'),
@@ -1038,16 +1044,25 @@ Future<_MockDgpuRepository> _pumpPage(
   await dgpuLoaded;
 
   final sensorRepository = _MockLiveSensorRepository();
-  when(() => sensorRepository.loadSnapshot(onReading: any(named: 'onReading')))
-      .thenAnswer((_) async {
-        if (pendingSensors != null) return pendingSensors;
-        return _liveSensorSnapshot(
-          gpuName,
-          dgpuReading: dgpuAvailable && (dgpuActive ?? true),
-          igpu: igpu,
-          igpuProcesses: igpuProcesses,
-        );
-      });
+  when(
+    () => sensorRepository.loadSnapshot(
+      baseline: any(named: 'baseline'),
+      onReading: any(named: 'onReading'),
+    ),
+  ).thenAnswer((_) async {
+    if (pendingSensors != null) return pendingSensors;
+    return _liveSensorSnapshot(
+      gpuName,
+      dgpuReading: dgpuAvailable && (dgpuActive ?? true),
+      igpu: igpu,
+      igpuProcesses: igpuProcesses,
+    );
+  });
+  when(sensorRepository.loadIgpuProcesses).thenAnswer(
+    (_) async => pendingSensors != null
+        ? (await pendingSensors).igpuProcesses
+        : igpuProcesses,
+  );
   final sensorBloc = LiveSensorBloc(
     repository: sensorRepository,
     pollInterval: const Duration(days: 1),

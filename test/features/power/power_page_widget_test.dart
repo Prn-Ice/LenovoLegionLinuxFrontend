@@ -57,7 +57,10 @@ void main() {
     expect(find.text('yakuake'), findsOneWidget);
     expect(find.text('make → gcc → cc1'), findsOneWidget);
     expect(find.text('70.0%'), findsOneWidget);
-    expect(find.textContaining('5.0% of total CPU was outside'), findsOneWidget);
+    expect(
+      find.textContaining('5.0% of total CPU was outside'),
+      findsOneWidget,
+    );
     expect(find.text('renderer'), findsOneWidget);
     expect(find.text('PID 123'), findsOneWidget);
     expect(find.text('42.5%'), findsOneWidget);
@@ -105,19 +108,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a small interrupt share cannot explain a saturated CPU', (tester) async {
-    await _pumpPage(tester, width: 820, activity: const CpuActivity(
-      busyPercent: 100,
-      processes: [(pid: 60324, name: 'Legion', percent: 0.8)],
-      interruptPercent: 1.1,
-      busiestInterrupt: (irq: 118, handlers: 'mt7921e', count: 334),
-    ));
-    expect(find.text('Most CPU time is outside the visible readings'), findsOneWidget);
+  testWidgets('a small interrupt share cannot explain a saturated CPU', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      width: 820,
+      activity: const CpuActivity(
+        busyPercent: 100,
+        processes: [(pid: 60324, name: 'Legion', percent: 0.8)],
+        interruptPercent: 1.1,
+        busiestInterrupt: (irq: 118, handlers: 'mt7921e', count: 334),
+      ),
+    );
+    expect(
+      find.text('Most CPU time is outside the visible readings'),
+      findsOneWidget,
+    );
     await tester.ensureVisible(find.text('CPU activity'));
     await tester.tap(find.text('CPU activity'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('99.2% of total CPU was outside'), findsOneWidget);
-    expect(find.text('Handling interrupts used 1.1% of total CPU.'), findsOneWidget);
+    expect(
+      find.textContaining('99.2% of total CPU was outside'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Handling interrupts used 1.1% of total CPU.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Power page has no overflow at wide dark layout', (tester) async {
@@ -583,11 +601,13 @@ Future<_PowerHarness> _pumpPage(
   CpuActivity activity = const CpuActivity(
     busyPercent: 75,
     processes: [(pid: 123, name: 'renderer', percent: 42.5)],
-    workloads: [(
-      group: '/app-org.kde.yakuake-2643.scope',
-      commands: ['make', 'gcc', 'cc1'],
-      percent: 70,
-    )],
+    workloads: [
+      (
+        group: '/app-org.kde.yakuake-2643.scope',
+        commands: ['make', 'gcc', 'cc1'],
+        percent: 70,
+      ),
+    ],
     busiestInterrupt: (irq: 7, handlers: 'xhci_hcd', count: 18),
   ),
 }) async {
@@ -609,8 +629,12 @@ Future<_PowerHarness> _pumpPage(
   when(() => repository.setGpuOverclock(any())).thenAnswer((_) async {});
   final sensorRepository = _MockLiveSensorRepository();
   final resolvedSensorSnapshot = sensorSnapshot ?? _liveSensorSnapshot;
-  when(() => sensorRepository.loadSnapshot(onReading: any(named: 'onReading')))
-      .thenAnswer((_) async => resolvedSensorSnapshot);
+  when(
+    () => sensorRepository.loadSnapshot(
+      baseline: any(named: 'baseline'),
+      onReading: any(named: 'onReading'),
+    ),
+  ).thenAnswer((_) async => resolvedSensorSnapshot);
 
   final bloc = PowerBloc(
     repository: repository,

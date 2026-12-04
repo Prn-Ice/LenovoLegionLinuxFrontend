@@ -64,8 +64,12 @@ Future<ProviderContainer> mountDashboard(
   final sensorsRepository = _MockLiveSensorRepository();
   when(dashboardRepository.loadSnapshot)
       .thenAnswer((_) async => DashboardSnapshot.initial());
-  when(() => sensorsRepository.loadSnapshot(onReading: any(named: 'onReading')))
-      .thenAnswer((_) async => LiveSensorSnapshot.initial());
+  when(
+    () => sensorsRepository.loadSnapshot(
+      baseline: any(named: 'baseline'),
+      onReading: any(named: 'onReading'),
+    ),
+  ).thenAnswer((_) async => LiveSensorSnapshot.initial());
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -116,7 +120,10 @@ void main() {
     when(dashboardRepository.loadSnapshot)
         .thenAnswer((_) => pendingDashboard.future);
     when(
-      () => sensorsRepository.loadSnapshot(onReading: any(named: 'onReading')),
+      () => sensorsRepository.loadSnapshot(
+        baseline: any(named: 'baseline'),
+        onReading: any(named: 'onReading'),
+      ),
     ).thenAnswer((invocation) {
       showReading =
           invocation.namedArguments[#onReading]
