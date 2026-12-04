@@ -10,6 +10,7 @@ import 'package:legion_frontend/features/settings/bloc/settings_bloc.dart';
 import 'package:legion_frontend/features/settings/bloc/settings_event.dart';
 import 'package:legion_frontend/features/settings/bloc/settings_state.dart';
 import 'package:legion_frontend/features/settings/models/appearance_theme.dart';
+import 'package:legion_frontend/features/settings/models/fan_visual_style.dart';
 import 'package:legion_frontend/features/settings/repository/appearance_store.dart';
 import 'package:legion_frontend/features/settings/providers/settings_provider.dart';
 import 'package:mocktail/mocktail.dart';
@@ -36,6 +37,7 @@ void main() {
       final saved = SettingsState.initial().copyWith(
         themeMode: ThemeMode.dark,
         yaruVariant: YaruVariant.blue,
+        fanVisualStyle: FanVisualStyle.machined,
         accentFollowsPowerMode: true,
       );
       await AppearanceStore(box).save(saved);
@@ -97,6 +99,7 @@ void main() {
         await box.put(AppearanceStore.key, {
           'themeMode': 'future-theme',
           'yaruVariant': 42,
+          'fanVisualStyle': 'hologram',
           'accentFollowsPowerMode': 'true',
         });
         expect(AppearanceStore(box).load(), SettingsState.initial());
@@ -107,6 +110,7 @@ void main() {
         final migrated = AppearanceStore(box).load();
         expect(migrated.themeMode, ThemeMode.light);
         expect(migrated.yaruVariant, YaruVariant.purple);
+        expect(migrated.fanVisualStyle, FanVisualStyle.flat);
         expect(migrated.accentFollowsPowerMode, isFalse);
       },
     );
@@ -158,8 +162,14 @@ void main() {
       final restored = bloc.stream.firstWhere((s) => !s.accentFollowsPowerMode);
       bloc.add(const AccentFollowsPowerModeChanged(false));
       await restored;
+      final machined = bloc.stream.firstWhere(
+        (s) => s.fanVisualStyle == FanVisualStyle.machined,
+      );
+      bloc.add(const FanVisualStyleChanged(FanVisualStyle.machined));
+      await machined;
       expect(bloc.state.yaruVariant, YaruVariant.blue);
       expect(bloc.state.themeMode, ThemeMode.dark);
+      expect(bloc.state.fanVisualStyle, FanVisualStyle.machined);
     },
   );
 

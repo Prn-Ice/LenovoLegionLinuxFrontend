@@ -12,6 +12,7 @@ void main() {
       final styles = <TextStyle>[
         monoStatValueStyle,
         monoGaugeStyle(116, scheme.onSurface),
+        monoReadoutStyle(scheme.onSurface),
         monoBarStyle(scheme.onSurface),
         monoUnitStyle(scheme),
         monoMetaStyle(scheme),

@@ -27,6 +27,7 @@ import 'package:legion_frontend/features/display/models/display_snapshot.dart';
 import 'package:legion_frontend/features/display/providers/display_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/package_power_preferences.dart';
 import 'package:legion_frontend/features/display/repository/display_repository.dart';
+import 'package:legion_frontend/features/settings/models/fan_visual_style.dart';
 import 'package:legion_frontend/features/settings/providers/settings_provider.dart';
 import 'package:legion_frontend/features/settings/repository/login_start_store.dart';
 import 'package:legion_frontend/features/settings/view/settings_page.dart';
@@ -265,6 +266,10 @@ void main() {
           container.read(dashboardReadingsProvider).hidden,
           contains(DashboardMetric.systemTemperature),
         );
+        await tester.ensureVisible(find.text('Dashboard readings'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Dashboard readings'));
+        await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('System temperature'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('System temperature'));
@@ -292,6 +297,7 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       } else if (scenario == 'appearance') {
+        expect(find.text('Fans visual style'), findsOneWidget);
         expect(find.text('Accent follows power mode'), findsOneWidget);
         await tester.tap(find.text('Dark'));
         await tester.pumpAndSettle();
@@ -301,6 +307,34 @@ void main() {
         expect(
           container.read(settingsBlocProvider).themeMode,
           ThemeMode.system,
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('fan-visual-style-selector')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Machined'));
+        await tester.pumpAndSettle();
+        expect(
+          container.read(settingsBlocProvider).fanVisualStyle,
+          FanVisualStyle.machined,
+        );
+        await tester.tap(find.text('Flat'));
+        await tester.pumpAndSettle();
+        expect(
+          container.read(settingsBlocProvider).fanVisualStyle,
+          FanVisualStyle.flat,
+        );
+        final telemetryTile = find.widgetWithText(
+          YaruSwitchListTile,
+          'Record telemetry in the background',
+        );
+        await tester.ensureVisible(telemetryTile);
+        await tester.pumpAndSettle();
+        await tester.tap(telemetryTile);
+        await tester.pumpAndSettle();
+        expect(
+          container.read(settingsBlocProvider).backgroundTelemetry,
+          isTrue,
         );
       } else if (scenario == 'boot logo') {
         await tester.ensureVisible(find.text('Browse...'));

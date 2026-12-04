@@ -3,6 +3,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:yaru/yaru.dart';
 
 import '../bloc/settings_state.dart';
+import '../models/fan_visual_style.dart';
 
 /// Primitive, named values remain readable when enum order or defaults change.
 class AppearanceStore {
@@ -18,9 +19,13 @@ class AppearanceStore {
     final variant = YaruVariant.values.where(
       (v) => v.name == raw['yaruVariant'],
     );
+    final fanVisualStyle = FanVisualStyle.values.where(
+      (v) => v.name == raw['fanVisualStyle'],
+    );
     return SettingsState.initial().copyWith(
       themeMode: theme.firstOrNull ?? ThemeMode.system,
       yaruVariant: variant.firstOrNull,
+      fanVisualStyle: fanVisualStyle.firstOrNull ?? FanVisualStyle.flat,
       accentFollowsPowerMode: raw['accentFollowsPowerMode'] == true,
     );
   }
@@ -28,6 +33,7 @@ class AppearanceStore {
   Future<void> save(SettingsState state) => _box.put(key, {
     'themeMode': state.themeMode.name,
     'yaruVariant': state.yaruVariant?.name,
+    'fanVisualStyle': state.fanVisualStyle.name,
     'accentFollowsPowerMode': state.accentFollowsPowerMode,
   });
 }

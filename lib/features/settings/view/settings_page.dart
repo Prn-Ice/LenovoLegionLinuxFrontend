@@ -4,24 +4,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yaru/yaru.dart';
 
 import '../../../core/widgets/app_shell_components.dart';
-import '../../../core/widgets/privileged_action_notice.dart';
-import '../../../core/widgets/responsive_card_grid.dart';
-import '../../../core/widgets/surface_card.dart';
 import '../../../core/widgets/legion_mark.dart';
+import '../../../core/widgets/metric_text.dart';
+import '../../../core/widgets/privileged_action_notice.dart';
+import '../../../core/widgets/surface_card.dart';
 import '../../about/providers/about_provider.dart';
+import '../../boot_logo/providers/boot_logo_provider.dart';
+import '../../boot_logo/view/boot_logo_controls.dart';
 import '../../dashboard/bloc/dashboard_readings_bloc.dart';
 import '../../dashboard/models/dashboard_metric.dart';
 import '../../dashboard/providers/dashboard_readings_provider.dart';
 import '../../devices/bloc/devices_event.dart';
 import '../../devices/providers/devices_provider.dart';
+import '../../diagnostics/view/diagnostics_page.dart';
 import '../../display/bloc/display_event.dart';
 import '../../display/providers/display_provider.dart';
-import '../../diagnostics/view/diagnostics_page.dart';
-import '../../boot_logo/providers/boot_logo_provider.dart';
-import '../../boot_logo/view/boot_logo_controls.dart';
 import '../../sensors/bloc/package_power_cubit.dart';
 import '../../sensors/view/package_power_access.dart';
 import '../bloc/settings_event.dart';
+import '../models/fan_visual_style.dart';
 import '../providers/settings_provider.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -37,35 +38,90 @@ class SettingsPage extends ConsumerWidget {
     final readings = ref.watch(dashboardReadingsProvider);
     final packagePower = ref.watch(packagePowerProvider);
 
-    final textTheme = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final visibleReadingsCount = DashboardMetric.values
+        .where((metric) => !readings.hidden.contains(metric))
+        .length;
 
-    final appearance = _SettingsSection(
+    final appearance = _PreferenceGroup(
       title: 'Appearance',
-      children: [
-        Text('Theme', style: textTheme.titleSmall),
-        const SizedBox(height: 12),
-        _AppearanceSelector(
-          selected: state.themeMode,
-          onChanged: (mode) =>
-              ref.read(settingsBlocProvider.bloc).add(ThemeModeChanged(mode)),
+      rows: [
+        _PreferenceControlRow(
+          title: 'Theme',
+          control: _AppearanceSelector(
+            selected: state.themeMode,
+            onChanged: (mode) =>
+                ref.read(settingsBlocProvider.bloc).add(ThemeModeChanged(mode)),
+          ),
         ),
-        const Divider(height: 32),
-        Text('Accent follows power mode', style: textTheme.titleSmall),
-        const SizedBox(height: 4),
-        Text(
-          'Quiet, Balanced, Performance, or Custom sets the accent '
-          'throughout the app.',
-          style: textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurface
-                .withValues(alpha: 0.56),
+        _PreferenceControlRow(
+          title: 'Fans visual style',
+          subtitle: 'Flat Yaru schematic or shaded hardware view.',
+          control: _FanVisualStyleSelector(
+            selected: state.fanVisualStyle,
+            onChanged: (style) => ref
+                .read(settingsBlocProvider.bloc)
+                .add(FanVisualStyleChanged(style)),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              LegionMark(color: scheme.primary, size: 20),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Accent follows power mode',
+                      style: textTheme.bodyLarge,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Quiet, Balanced, Performance, or Custom sets the accent '
+                      'throughout the app.',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurface.withValues(alpha: 0.56),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ],
     );
-    final backend = _SettingsSection(
-      title: 'Hardware control',
-      children: [
-        AppSwitchTile(
+
+    final general = _PreferenceGroup(
+      title: 'General',
+      rows: [
+        _SettingsSwitchTile(
+          title: 'Start at login',
+          value: state.startAtLogin ?? false,
+          subtitle: state.startAtLogin == null
+              ? ref.watch(loginStartStoreProvider)?.unavailableReason ??
+                    'Open the installed app to manage login startup.'
+              : 'Start in the tray when you sign in. If the tray is unavailable, the window opens.',
+          onChanged: state.startAtLogin == null
+              ? null
+              : (enabled) => ref
+                    .read(settingsBlocProvider.bloc)
+                    .add(LoginStartChanged(enabled)),
+        ),
+        _SettingsSwitchTile(
+          title: 'Record telemetry in the background',
+          subtitle: 'Log fan speeds and temperatures every 30 seconds while Legion is minimized or in the tray. Recording uses extra power.',
+          value: state.backgroundTelemetry,
+          onChanged: (enabled) => ref
+              .read(settingsBlocProvider.bloc)
+              .add(BackgroundTelemetryChanged(enabled)),
+        ),
+        _SettingsSwitchTile(
           title: 'CPU power readings',
           subtitle: switch (packagePower) {
             PackagePowerState.enabling => 'Requesting access…',
@@ -80,51 +136,57 @@ class SettingsPage extends ConsumerWidget {
             _ => (enabled) => _changePackagePower(context, ref, enabled),
           },
         ),
-        const Divider(height: 16),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Kernel driver version'),
-          subtitle: Text(about.snapshot?.moduleVersion ?? 'Unavailable'),
-        ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('LenovoLegionLinux command-line tool'),
-          subtitle: SelectableText(switch (about.snapshot) {
-            final snapshot? =>
-              '${snapshot.cliPath ?? 'Unavailable'}\n${snapshot.cliHealthSummary}',
-            null => 'Unavailable',
-          }),
-        ),
-      ],
-    );
-    final dashboardReadings = _SettingsSection(
-      title: 'Dashboard readings',
-      description:
-          'Choose which readings appear on the dashboard. '
-          'Unavailable readings stay hidden.',
-      children: [
-        for (final metric in DashboardMetric.values)
-          AppSwitchTile(
-            title: metric.label,
-            value: !readings.hidden.contains(metric),
-            onChanged: (visible) => ref
-                .read(dashboardReadingsProvider.bloc)
-                .add(DashboardReadingChanged(metric, visible: visible)),
+        YaruExpandable(
+          key: const ValueKey('dashboard-readings-expandable'),
+          isExpanded: false,
+          expandButtonPosition: YaruExpandableButtonPosition.end,
+          header: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Dashboard readings', style: textTheme.bodyLarge),
+                const SizedBox(height: 2),
+                Text(
+                  '$visibleReadingsCount of ${DashboardMetric.values.length} shown · Unavailable readings stay hidden.',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurface.withValues(alpha: 0.56),
+                  ),
+                ),
+              ],
+            ),
           ),
+          child: _HairlineColumn(
+            children: [
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: scheme.onSurface.withValues(alpha: 0.06),
+              ),
+              for (final metric in DashboardMetric.values)
+                _SettingsSwitchTile(
+                  title: metric.label,
+                  value: !readings.hidden.contains(metric),
+                  onChanged: (visible) => ref
+                      .read(dashboardReadingsProvider.bloc)
+                      .add(DashboardReadingChanged(metric, visible: visible)),
+                ),
+            ],
+          ),
+        ),
       ],
     );
-    final bootLogo = _SettingsSection(
-      title: 'Boot Logo',
-      description: 'Set a custom logo shown during boot, or restore the stock Lenovo logo.',
-      children: const [BootLogoControls()],
-    );
-    final deviceControls = _SettingsSection(
-      title: 'Devices',
-      children: [
+
+    final devicesAndDisplay = _PreferenceGroup(
+      title: 'Devices & display',
+      rows: [
         if (devices.isLoading && !devices.hasLoaded)
-          const Center(child: YaruCircularProgressIndicator())
+          const Padding(
+            padding: EdgeInsets.all(20),
+            child: Center(child: YaruCircularProgressIndicator()),
+          )
         else ...[
-          AppSwitchTile(
+          _SettingsSwitchTile(
             title: 'Win Key',
             value: devices.winKeyEnabled ?? false,
             subtitle: devices.winKeySupported
@@ -148,8 +210,7 @@ class SettingsPage extends ConsumerWidget {
                   }
                 : null,
           ),
-          const Divider(height: 16),
-          AppSwitchTile(
+          _SettingsSwitchTile(
             title: 'Camera',
             value: devices.cameraEnabled ?? false,
             subtitle: devices.cameraSupported
@@ -160,15 +221,13 @@ class SettingsPage extends ConsumerWidget {
             onChanged: null,
           ),
         ],
-      ],
-    );
-    final displayControls = _SettingsSection(
-      title: 'Display',
-      children: [
         if (display.isLoading && !display.hasLoaded)
-          const Center(child: YaruCircularProgressIndicator())
+          const Padding(
+            padding: EdgeInsets.all(20),
+            child: Center(child: YaruCircularProgressIndicator()),
+          )
         else ...[
-          AppSwitchTile(
+          _SettingsSwitchTile(
             title: 'Overdrive',
             value: display.overdriveEnabled ?? false,
             subtitle: display.overdriveSupported
@@ -192,57 +251,91 @@ class SettingsPage extends ConsumerWidget {
                   }
                 : null,
           ),
-          const Divider(height: 24),
-          Text('Refresh Rate', style: textTheme.labelMedium),
-          const SizedBox(height: 8),
-          if (display.availableRefreshRates == null ||
-              display.availableRefreshRates!.isEmpty)
-            const Text(
-              'Unavailable — xrandr is not accessible in this session.',
-            )
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final rate in display.availableRefreshRates!)
-                  _SettingsChoiceChip(
-                    label: '${rate.round()} Hz',
-                    selected: rate == display.currentRefreshRate,
-                    onSelected: display.isApplying
-                        ? null
-                        : () => ref
-                              .read(displayBlocProvider.bloc)
-                              .add(RefreshRateSetRequested(rate)),
+                Text('Refresh Rate', style: textTheme.bodyLarge),
+                const SizedBox(height: 8),
+                if (display.availableRefreshRates == null ||
+                    display.availableRefreshRates!.isEmpty)
+                  Text(
+                    'Unavailable — xrandr is not accessible in this session.',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurface.withValues(alpha: 0.56),
+                    ),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final rate in display.availableRefreshRates!)
+                        _SettingsChoiceChip(
+                          label: '${rate.round()} Hz',
+                          selected: rate == display.currentRefreshRate,
+                          onSelected: display.isApplying
+                              ? null
+                              : () => ref
+                                    .read(displayBlocProvider.bloc)
+                                    .add(RefreshRateSetRequested(rate)),
+                        ),
+                    ],
                   ),
               ],
             ),
-          const SizedBox(height: 8),
+          ),
         ],
       ],
     );
-    final aboutSection = _SettingsSection(
-      title: 'About',
-      children: [
-        Row(
-          children: [
-            LegionMark(color: Theme.of(context).colorScheme.primary, size: 32),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Lenovo Legion Linux Frontend',
-                style: textTheme.titleMedium,
-              ),
-            ),
-          ],
+
+    final bootLogo = _PreferenceGroup(
+      title: 'Boot Logo',
+      description: 'Set a custom logo shown during boot, or restore the stock Lenovo logo.',
+      rows: const [
+        Padding(padding: EdgeInsets.all(16), child: BootLogoControls()),
+      ],
+    );
+
+    final hardwareControl = _PreferenceGroup(
+      title: 'Hardware control',
+      rows: [
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 2,
+          ),
+          title: const Text('Kernel driver version'),
+          trailing: Text(
+            about.snapshot?.moduleVersion ?? 'Unavailable',
+            style: monoMetaStyle(scheme),
+          ),
         ),
-        const SizedBox(height: 8),
-        Text(about.snapshot?.hardwareModel ?? 'Device identity unavailable'),
-        Text('Kernel: ${about.snapshot?.kernelVersion ?? 'Unknown'}'),
-        const _AboutLinks(),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          onPressed: () => Navigator.of(context).push(
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 4,
+          ),
+          title: const Text('LenovoLegionLinux command-line tool'),
+          subtitle: SelectableText(switch (about.snapshot) {
+            final snapshot? =>
+              '${snapshot.cliPath ?? 'Unavailable'}\n${snapshot.cliHealthSummary}',
+            null => 'Unavailable',
+          }, style: monoMetaStyle(scheme)),
+        ),
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 4,
+          ),
+          leading: const Icon(YaruIcons.document, size: 18),
+          title: const Text('Diagnostics and export'),
+          subtitle: const Text(
+            'Inspect system probes and copy a redacted support report.',
+          ),
+          trailing: const Icon(YaruIcons.go_next, size: 16),
+          onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => const Scaffold(
                 appBar: _DiagnosticsTitleBar(),
@@ -250,8 +343,46 @@ class SettingsPage extends ConsumerWidget {
               ),
             ),
           ),
-          icon: const Icon(YaruIcons.document),
-          label: const Text('Diagnostics and export'),
+        ),
+      ],
+    );
+
+    final aboutGroup = _PreferenceGroup(
+      title: 'About',
+      rows: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              LegionMark(color: scheme.primary, size: 30),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Lenovo Legion Linux Frontend',
+                      style: textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      about.snapshot?.hardwareModel ??
+                          'Device identity unavailable',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurface.withValues(alpha: 0.7),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: _AboutDetails(
+            kernelVersion: about.snapshot?.kernelVersion ?? 'Unknown',
+          ),
         ),
       ],
     );
@@ -267,69 +398,26 @@ class SettingsPage extends ConsumerWidget {
           devices.errorMessage ??
           display.errorMessage,
       children: [
-        ResponsiveCardGrid(
-          minCardWidth: 360,
-          children: [
-            Column(
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 appearance,
-                const SizedBox(height: 24),
-                _SettingsSection(
-                  title: 'Startup',
-                  children: [
-                    AppSwitchTile(
-                      title: 'Start at login',
-                      value: state.startAtLogin ?? false,
-                      subtitle: state.startAtLogin == null
-                          ? ref
-                                    .watch(loginStartStoreProvider)
-                                    ?.unavailableReason ??
-                                'Open the installed app to manage login startup.'
-                          : 'Start in the tray when you sign in. If the tray is unavailable, the window opens.',
-                      onChanged: state.startAtLogin == null
-                          ? null
-                          : (enabled) => ref
-                                .read(settingsBlocProvider.bloc)
-                                .add(LoginStartChanged(enabled)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                _SettingsSection(
-                  title: "Telemetry",
-                  children: [
-                    YaruSwitchButton(
-                      title: const Text("Record telemetry in the background"),
-                      subtitle: const Text(
-                        "Log fan speeds and temperatures every 30 seconds while Legion is minimized or in the tray. Recording uses extra power.",
-                      ),
-                      value: state.backgroundTelemetry,
-                      onChanged: (enabled) => ref
-                          .read(settingsBlocProvider.bloc)
-                          .add(BackgroundTelemetryChanged(enabled)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                deviceControls,
-                const SizedBox(height: 24),
-                displayControls,
-                const SizedBox(height: 24),
-                dashboardReadings,
-              ],
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                backend,
-                const SizedBox(height: 24),
+                const SizedBox(height: 22),
+                general,
+                const SizedBox(height: 22),
+                devicesAndDisplay,
+                const SizedBox(height: 22),
                 bootLogo,
-                const SizedBox(height: 24),
-                aboutSection,
+                const SizedBox(height: 22),
+                hardwareControl,
+                const SizedBox(height: 22),
+                aboutGroup,
               ],
             ),
-          ],
+          ),
         ),
       ],
     );
@@ -351,6 +439,168 @@ Future<void> _changePackagePower(
     if (!confirmed || !context.mounted) return;
   }
   await setPackagePowerEnabled(context, ref, enabled);
+}
+
+class _PreferenceGroup extends StatelessWidget {
+  const _PreferenceGroup({
+    required this.title,
+    this.description,
+    required this.rows,
+  });
+
+  final String title;
+  final String? description;
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(
+            left: 4,
+            bottom: description == null ? 8 : 3,
+          ),
+          child: Text(
+            title,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: scheme.onSurface.withValues(alpha: 0.85),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        if (description != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 10),
+            child: Text(
+              description!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurface.withValues(alpha: 0.56),
+              ),
+            ),
+          ),
+        SurfaceCard(
+          padding: EdgeInsets.zero,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: _HairlineColumn(
+              children: [
+                for (var i = 0; i < rows.length; i++) ...[
+                  rows[i],
+                  if (i != rows.length - 1)
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: scheme.onSurface.withValues(alpha: 0.06),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HairlineColumn extends StatelessWidget {
+  const _HairlineColumn({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: children,
+    );
+  }
+}
+
+class _PreferenceControlRow extends StatelessWidget {
+  const _PreferenceControlRow({
+    required this.title,
+    this.subtitle,
+    required this.control,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget control;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final label = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(title, style: theme.textTheme.bodyLarge),
+        if (subtitle != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            subtitle!,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurface.withValues(alpha: 0.56),
+            ),
+          ),
+        ],
+      ],
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 500) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [label, const SizedBox(height: 10), control],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: label),
+              const SizedBox(width: 16),
+              control,
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SettingsSwitchTile extends StatelessWidget {
+  const _SettingsSwitchTile({
+    required this.title,
+    required this.value,
+    this.subtitle,
+    this.onChanged,
+  });
+
+  final String title;
+  final bool value;
+  final String? subtitle;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppSwitchTile(
+      title: title,
+      subtitle: subtitle,
+      value: value,
+      onChanged: onChanged,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    );
+  }
 }
 
 class _AppearanceSelector extends StatelessWidget {
@@ -397,6 +647,48 @@ class _AppearanceSelector extends StatelessWidget {
   );
 }
 
+class _FanVisualStyleSelector extends StatelessWidget {
+  const _FanVisualStyleSelector({
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final FanVisualStyle selected;
+  final ValueChanged<FanVisualStyle> onChanged;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.maxWidth <
+          300 * MediaQuery.textScalerOf(context).scale(1)) {
+        return DropdownButtonFormField<FanVisualStyle>(
+          initialValue: selected,
+          key: const ValueKey('fan-visual-style-selector'),
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Fans visual style'),
+          items: [
+            for (final style in FanVisualStyle.values)
+              DropdownMenuItem(value: style, child: Text(style.label)),
+          ],
+          onChanged: (style) {
+            if (style != null) onChanged(style);
+          },
+        );
+      }
+      return SegmentedButton<FanVisualStyle>(
+        key: const ValueKey('fan-visual-style-selector'),
+        showSelectedIcon: false,
+        segments: [
+          for (final style in FanVisualStyle.values)
+            ButtonSegment(value: style, label: Text(style.label)),
+        ],
+        selected: {selected},
+        onSelectionChanged: (styles) => onChanged(styles.single),
+      );
+    },
+  );
+}
+
 class _SettingsChoiceChip extends StatelessWidget {
   const _SettingsChoiceChip({
     required this.label,
@@ -421,57 +713,16 @@ class _SettingsChoiceChip extends StatelessWidget {
   }
 }
 
-class _SettingsSection extends StatelessWidget {
-  const _SettingsSection({
-    required this.title,
-    this.description,
-    required this.children,
-  });
-  final String title;
-  final String? description;
-  final List<Widget> children;
+class _AboutDetails extends StatefulWidget {
+  const _AboutDetails({required this.kernelVersion});
+
+  final String kernelVersion;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.56);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 10),
-          child: Text(
-            title,
-            style: theme.textTheme.titleSmall?.copyWith(color: muted),
-          ),
-        ),
-        SurfaceCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (description != null) ...[
-                Text(
-                  description!,
-                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                ),
-                const SizedBox(height: 12),
-              ],
-              ...children,
-            ],
-          ),
-        ),
-      ],
-    );
-  }
+  State<_AboutDetails> createState() => _AboutDetailsState();
 }
 
-class _AboutLinks extends StatefulWidget {
-  const _AboutLinks();
-  @override
-  State<_AboutLinks> createState() => _AboutLinksState();
-}
-
-class _AboutLinksState extends State<_AboutLinks> {
+class _AboutDetailsState extends State<_AboutDetails> {
   String? copied;
   late Future<String> manifest;
 
@@ -495,55 +746,68 @@ class _AboutLinksState extends State<_AboutLinks> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      FutureBuilder<String>(
-        future: manifest,
-        builder: (context, snapshot) {
-          final version = RegExp(
-            r'^version:\s*(\S+)',
-            multiLine: true,
-          ).firstMatch(snapshot.data ?? '')?.group(1);
-          return Text(
-            'Manifest version: ${version ?? (snapshot.connectionState == ConnectionState.done ? 'Unavailable' : 'Loading…')}',
-          );
-        },
-      ),
-      const SizedBox(height: 8),
-      const Text('Copy a link to open it in your browser.'),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          OutlinedButton.icon(
-            onPressed: () => copyLink(
-              'GitHub',
-              'https://github.com/Prn-Ice/LenovoLegionLinuxFrontend',
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Kernel: ${widget.kernelVersion}', style: monoMetaStyle(scheme)),
+        const SizedBox(height: 4),
+        FutureBuilder<String>(
+          future: manifest,
+          builder: (context, snapshot) {
+            final version = RegExp(
+              r'^version:\s*(\S+)',
+              multiLine: true,
+            ).firstMatch(snapshot.data ?? '')?.group(1);
+            return Text(
+              'Manifest version: ${version ?? (snapshot.connectionState == ConnectionState.done ? 'Unavailable' : 'Loading…')}',
+              style: monoMetaStyle(scheme),
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Copy a link to open it in your browser.',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: scheme.onSurface.withValues(alpha: 0.7)),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => copyLink(
+                'GitHub',
+                'https://github.com/Prn-Ice/LenovoLegionLinuxFrontend',
+              ),
+              icon: Icon(
+                copied == 'GitHub'
+                    ? YaruIcons.checkbox_checked
+                    : YaruIcons.copy,
+              ),
+              label: Text(
+                copied == 'GitHub' ? 'Copied GitHub link' : 'Copy GitHub link',
+              ),
             ),
-            icon: Icon(
-              copied == 'GitHub' ? YaruIcons.checkbox_checked : YaruIcons.copy,
+            OutlinedButton.icon(
+              onPressed: () => copyLink(
+                'issue',
+                'https://github.com/Prn-Ice/LenovoLegionLinuxFrontend/issues/new',
+              ),
+              icon: Icon(
+                copied == 'issue' ? YaruIcons.checkbox_checked : YaruIcons.copy,
+              ),
+              label: Text(
+                copied == 'issue' ? 'Copied issue link' : 'Copy issue link',
+              ),
             ),
-            label: Text(
-              copied == 'GitHub' ? 'Copied GitHub link' : 'Copy GitHub link',
-            ),
-          ),
-          OutlinedButton.icon(
-            onPressed: () => copyLink(
-              'issue',
-              'https://github.com/Prn-Ice/LenovoLegionLinuxFrontend/issues/new',
-            ),
-            icon: Icon(
-              copied == 'issue' ? YaruIcons.checkbox_checked : YaruIcons.copy,
-            ),
-            label: Text(
-              copied == 'issue' ? 'Copied issue link' : 'Copy issue link',
-            ),
-          ),
-        ],
-      ),
-    ],
-  );
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 class _DiagnosticsTitleBar extends StatelessWidget

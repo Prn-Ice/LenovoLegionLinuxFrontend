@@ -33,7 +33,8 @@ void main() {
     await _pumpEditor(tester, width: 320, dirty: true);
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Current CPU fan speed'), findsOneWidget);
+    expect(find.text('Selected point'), findsWidgets);
+    expect(find.text('Point 1 of 10'), findsOneWidget);
     await _expandPreciseControls(tester);
     expect(find.byKey(const ValueKey('fan-point-selector')), findsOneWidget);
   });
@@ -208,7 +209,7 @@ void main() {
     final editsAtBoundary = edits;
     expect(editsAtBoundary, greaterThan(0));
     final save = tester.widget(find.byKey(const ValueKey('fan-curve-save')));
-    final summary = tester.widget(find.text('Current CPU fan speed'));
+    final summary = tester.widget(find.text('Point 1 of 10'));
     final slider = tester.widget(
       find.byKey(const ValueKey('fan-speed-slider')),
     );
@@ -220,7 +221,7 @@ void main() {
       tester.widget(find.byKey(const ValueKey('fan-curve-save'))),
       same(save),
     );
-    expect(tester.widget(find.text('Current CPU fan speed')), same(summary));
+    expect(tester.widget(find.text('Point 1 of 10')), same(summary));
     expect(
       tester.widget(find.byKey(const ValueKey('fan-speed-slider'))),
       same(slider),

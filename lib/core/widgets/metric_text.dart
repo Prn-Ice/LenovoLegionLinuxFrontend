@@ -43,6 +43,17 @@ TextStyle monoBarStyle(Color color) => TextStyle(
   color: color,
 );
 
+/// Compact hero readout figure (16px semibold, tabular).
+TextStyle monoReadoutStyle(Color color) => TextStyle(
+  fontFamily: kMonoFontFamily,
+  package: kMonoFontPackage,
+  fontSize: 16,
+  fontWeight: FontWeight.w600,
+  height: 1.1,
+  fontFeatures: const [FontFeature.tabularFigures()],
+  color: color,
+);
+
 /// Unit suffix trailing a usage-bar value (12px, 50% muted).
 TextStyle monoUnitStyle(ColorScheme scheme) => TextStyle(
   fontFamily: kMonoFontFamily,

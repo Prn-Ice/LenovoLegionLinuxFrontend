@@ -93,6 +93,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     final next = switch (event) {
       ThemeModeChanged() => state.copyWith(themeMode: event.themeMode),
       YaruVariantChanged() => state.copyWith(yaruVariant: event.variant),
+      FanVisualStyleChanged() => state.copyWith(fanVisualStyle: event.style),
       AccentFollowsPowerModeChanged() => state.copyWith(
         accentFollowsPowerMode: event.enabled,
       ),
