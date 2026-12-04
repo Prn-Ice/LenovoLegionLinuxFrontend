@@ -19,6 +19,7 @@ class DgpuState extends Equatable {
     required this.name,
     this.isLoadingProcesses = false,
     this.hasLoadedGraphicsMode = false,
+    this.errorDismissed = false,
   });
 
   factory DgpuState.initial() => const DgpuState(
@@ -47,7 +48,13 @@ class DgpuState extends Equatable {
   final bool hasCheckedPci;
   final bool hasLoadedGraphicsMode;
   final AppFailure? errorMessage;
+
+  /// Hides the error dialog while keeping [errorMessage] for page retry controls
+  /// such as "Try again now".
+  final bool errorDismissed;
   final String? noticeMessage;
+
+  AppFailure? get visibleErrorMessage => errorDismissed ? null : errorMessage;
 
   final GraphicsModeStatus? graphicsModeStatus;
   final GraphicsMode? applyingGraphicsMode;
@@ -66,6 +73,7 @@ class DgpuState extends Equatable {
     bool? hasCheckedPci,
     bool? hasLoadedGraphicsMode,
     Object? errorMessage = _unset,
+    bool? errorDismissed,
     Object? noticeMessage = _unset,
     Object? graphicsModeStatus = _unset,
     Object? applyingGraphicsMode = _unset,
@@ -88,6 +96,9 @@ class DgpuState extends Equatable {
       errorMessage: errorMessage == _unset
           ? this.errorMessage
           : AppFailure.optional(errorMessage),
+      errorDismissed:
+          errorDismissed ??
+          (errorMessage == _unset ? this.errorDismissed : false),
       noticeMessage: noticeMessage == _unset
           ? this.noticeMessage
           : noticeMessage as String?,
@@ -112,6 +123,7 @@ class DgpuState extends Equatable {
     hasCheckedPci,
     hasLoadedGraphicsMode,
     errorMessage,
+    errorDismissed,
     noticeMessage,
     graphicsModeStatus,
     applyingGraphicsMode,

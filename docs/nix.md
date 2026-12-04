@@ -66,7 +66,8 @@ that unit. With a driver that supports live switching,
 choose **Integrated graphics only** on the **GPU** page. The Nix package
 supplies `lsof` to the helper, including when you launch with `nix run .`.
 If NVIDIA stays in use, close the listed apps and choose **Try again now**.
-With startup support enabled, you can also restart to finish a scheduled switch.
+If your desktop session still holds NVIDIA open, restart with startup support
+enabled to finish a scheduled switch, or sign out and switch from a text console.
 
 For a desktop trial, launch from a regular desktop terminal. Change one
 reversible setting, such as Conservation mode, and approve the desktop password

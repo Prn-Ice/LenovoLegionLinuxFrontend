@@ -4,9 +4,11 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:legion_frontend/core/models/app_failure.dart';
 import 'package:legion_frontend/core/models/gpu_process.dart';
 import 'package:legion_frontend/core/models/gpu_process_scan.dart';
 import 'package:legion_frontend/core/models/gpu_reading.dart';
+import 'package:legion_frontend/core/widgets/app_shell_components.dart';
 import 'package:legion_frontend/features/analytics/bloc/analytics_bloc.dart';
 import 'package:legion_frontend/features/analytics/models/sensor_record.dart';
 import 'package:legion_frontend/features/analytics/providers/analytics_provider.dart';
@@ -965,6 +967,91 @@ void main() {
       expect(find.text('blender'), findsOneWidget);
       expect(find.text('1 visible'), findsOneWidget);
       expect(find.textContaining('Linux blocked access'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'blocked live switch keeps error dialog, Try again now, and immediate retry across polls',
+    (tester) async {
+      final repository = await _pumpPage(
+        tester,
+        width: 900,
+        processes: const [],
+        graphicsModeStatus: const GraphicsModeStatus(
+          selectedMode: GraphicsMode.hybrid,
+          effectiveState: DgpuTopology.attached,
+          expectedState: DgpuTopology.attached,
+          reconciliation: GraphicsReconciliation.settled,
+          clientInspectionComplete: false,
+          activeClients: [],
+          availableModes: GraphicsMode.values,
+          reconciliationAttempts: null,
+          supportsLiveSwitch: true,
+        ),
+      );
+      when(
+        () => repository.setGraphicsMode(
+          GraphicsMode.hybridIgpuOnly,
+          tryLive: true,
+        ),
+      ).thenThrow(
+        const DgpuRepositoryException(
+          'Close apps using NVIDIA graphics or HDMI audio and disconnect '
+          'displays driven by NVIDIA, then choose Try again now. '
+          'If your desktop session still holds NVIDIA open, switch '
+          'at restart or sign out and switch from a text console.',
+          kind: AppFailureKind.graphicsBlocked,
+          details: 'kwin_wayland open handle',
+        ),
+      );
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DgpuPage)),
+      );
+      final bloc = container.read(dgpuBlocProvider.bloc);
+
+      final action = find.byKey(
+        const ValueKey('set-graphics-hybrid-igpu-only'),
+      );
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Switch mode'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppErrorDialog), findsOneWidget);
+      expect(find.textContaining('text console'), findsOneWidget);
+
+      // A poll tick while the dialog is still open must not dismiss it.
+      bloc.add(const DgpuTicked());
+      await tester.pumpAndSettle();
+      expect(find.byType(AppErrorDialog), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppErrorDialog), findsNothing);
+
+      // A poll tick after closing must not reopen the dialog or hide Try again now.
+      bloc.add(const DgpuTicked());
+      await tester.pumpAndSettle();
+      expect(find.byType(AppErrorDialog), findsNothing);
+      final retry = find.widgetWithText(TextButton, 'Try again now');
+      expect(retry, findsOneWidget);
+
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Switch mode'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppErrorDialog), findsOneWidget);
+      verify(
+        () => repository.setGraphicsMode(
+          GraphicsMode.hybridIgpuOnly,
+          tryLive: true,
+        ),
+      ).called(2);
+      expect(tester.takeException(), isNull);
     },
   );
 }
