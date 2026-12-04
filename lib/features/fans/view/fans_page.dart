@@ -83,7 +83,11 @@ class _FansPageState extends ConsumerState<FansPage> {
         ),
         if (state.fanCurve?.schema == FanCurveSchema.speedOnly) ...[
           const SizedBox(height: 12),
-          _LiveFanReadings(sensors: sensors, curve: state.fanCurve!),
+          _LiveFanReadings(
+            sensors: sensors,
+            curve: state.fanCurve!,
+            platformProfile: state.platformProfile,
+          ),
         ],
         if (sensors.fan3Rpm case final fan3Rpm?) ...[
           const SizedBox(height: 12),
@@ -119,6 +123,7 @@ class _FansPageState extends ConsumerState<FansPage> {
             currentTemperature: currentTemperature,
             currentRpm: currentRpm,
             accent: accent,
+            platformProfile: state.platformProfile,
             enabled:
                 !state.isApplying &&
                 state.fanCurve!.canEdit &&
@@ -382,14 +387,22 @@ class _FanWorkspaceToolbar extends StatelessWidget {
 }
 
 class _LiveFanReadings extends StatelessWidget {
-  const _LiveFanReadings({required this.sensors, required this.curve});
+  const _LiveFanReadings({
+    required this.sensors,
+    required this.curve,
+    required this.platformProfile,
+  });
 
   final LiveSensorSnapshot sensors;
   final FanCurve curve;
+  final String? platformProfile;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final showEstimatedStep = !curve.isInactiveCustomTable(
+      platformProfile: platformProfile,
+    );
     return SurfaceCard(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -403,6 +416,7 @@ class _LiveFanReadings extends StatelessWidget {
             rpm: sensors.fan1Rpm,
             maxRpm: sensors.fan1MaxRpm,
             curve: curve,
+            showEstimatedStep: showEstimatedStep,
           ),
           const SizedBox(height: 10),
           _LiveFanReading(
@@ -411,6 +425,7 @@ class _LiveFanReadings extends StatelessWidget {
             rpm: sensors.fan2Rpm,
             maxRpm: sensors.fan2MaxRpm,
             curve: curve,
+            showEstimatedStep: showEstimatedStep,
           ),
         ],
       ),
@@ -425,6 +440,7 @@ class _LiveFanReading extends StatelessWidget {
     required this.rpm,
     required this.maxRpm,
     required this.curve,
+    required this.showEstimatedStep,
   });
 
   final FanChannel channel;
@@ -432,6 +448,7 @@ class _LiveFanReading extends StatelessWidget {
   final int? rpm;
   final int? maxRpm;
   final FanCurve curve;
+  final bool showEstimatedStep;
 
   @override
   Widget build(BuildContext context) {
@@ -445,7 +462,9 @@ class _LiveFanReading extends StatelessWidget {
         : percent == null
         ? '$rpm RPM'
         : '$rpm RPM ($percent% of max)';
-    final step = nearestStepIndex(curve, channel, rpm);
+    final step = showEstimatedStep
+        ? nearestStepIndex(curve, channel, rpm)
+        : null;
     final temperatureLabel = temperature == null
         ? '—'
         : '${temperature!.round()}°C';

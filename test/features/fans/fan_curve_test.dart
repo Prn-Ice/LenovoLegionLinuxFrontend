@@ -154,4 +154,71 @@ void main() {
       expect(nearestStepIndex(curve, FanChannel.gpu, 1800), 1);
     });
   });
+
+  group('isInactiveCustomTable', () {
+    const speedOnlyCurve = FanCurve(
+      name: 'shared-levels',
+      schema: FanCurveSchema.speedOnly,
+      speedUnit: FanSpeedUnit.level,
+      writeStatus: FanCurveWriteStatus.requiresCustom,
+      points: [FanCurvePoint(fan1Level: 2, fan1Rpm: 1800, fan2Rpm: 1500)],
+    );
+
+    test('returns true for speed-only requiresCustom regardless of profile', () {
+      expect(speedOnlyCurve.isInactiveCustomTable(), isTrue);
+      expect(
+        speedOnlyCurve.isInactiveCustomTable(platformProfile: 'low-power'),
+        isTrue,
+      );
+      expect(
+        speedOnlyCurve.isInactiveCustomTable(platformProfile: 'balanced'),
+        isTrue,
+      );
+      expect(
+        speedOnlyCurve.isInactiveCustomTable(platformProfile: 'custom'),
+        isTrue,
+      );
+    });
+
+    test('returns true for speed-only requiresAc in non-Custom modes', () {
+      final acCurve = speedOnlyCurve.copyWith(
+        writeStatus: FanCurveWriteStatus.requiresAc,
+      );
+
+      expect(acCurve.isInactiveCustomTable(platformProfile: 'low-power'), isTrue);
+      expect(acCurve.isInactiveCustomTable(platformProfile: 'custom'), isFalse);
+      expect(
+        acCurve.isInactiveCustomTable(platformProfile: 'balanced-performance'),
+        isFalse,
+      );
+      expect(acCurve.isInactiveCustomTable(), isFalse);
+    });
+
+    test('returns false for other speed-only write statuses and full curves', () {
+      for (final status in const [
+        FanCurveWriteStatus.supported,
+        FanCurveWriteStatus.unsupported,
+        FanCurveWriteStatus.unvalidated,
+        FanCurveWriteStatus.readOnly,
+      ]) {
+        expect(
+          speedOnlyCurve
+              .copyWith(writeStatus: status)
+              .isInactiveCustomTable(platformProfile: 'low-power'),
+          isFalse,
+        );
+      }
+
+      const fullCurve = FanCurve(
+        name: 'full',
+        schema: FanCurveSchema.full,
+        writeStatus: FanCurveWriteStatus.requiresCustom,
+        points: [FanCurvePoint(fan1Rpm: 1800, fan2Rpm: 1700)],
+      );
+      expect(
+        fullCurve.isInactiveCustomTable(platformProfile: 'low-power'),
+        isFalse,
+      );
+    });
+  });
 }
