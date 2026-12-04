@@ -1,3 +1,4 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -396,8 +397,96 @@ void main() {
       curve: curve.copyWith(writeStatus: FanCurveWriteStatus.requiresCustom),
     );
     expect(find.byKey(const ValueKey('fan-level-value')), findsNothing);
-    expect(find.textContaining('Select Custom mode'), findsOneWidget);
+    expect(find.text('Saved Custom fan speed steps'), findsOneWidget);
+    expect(
+      find.text(
+        'These saved levels apply only in Custom mode. Select Custom mode on the Power page to use or edit them.',
+      ),
+      findsOneWidget,
+    );
   });
+
+  testWidgets(
+    'inactive custom table clarifies active mode and suppresses bar highlight',
+    (tester) async {
+      const accent = Color(0xFF8056D6);
+      const curve = FanCurve(
+        name: 'shared-levels',
+        schema: FanCurveSchema.speedOnly,
+        speedUnit: FanSpeedUnit.level,
+        writeStatus: FanCurveWriteStatus.requiresCustom,
+        points: [
+          FanCurvePoint(fan1Level: 1, fan1Rpm: 0, fan2Rpm: 0),
+          FanCurvePoint(fan1Level: 2, fan1Rpm: 1800, fan2Rpm: 1500),
+        ],
+      );
+
+      List<Color?> barColors() {
+        final chart = tester.widget<BarChart>(
+          find.descendant(
+            of: find.byKey(const ValueKey('fan-step-chart')),
+            matching: find.byType(BarChart),
+          ),
+        );
+        return [
+          for (final group in chart.data.barGroups) group.barRods.single.color,
+        ];
+      }
+
+      await _pumpEditor(tester, width: 420, curve: curve, currentRpm: 1800);
+      expect(find.text('Saved Custom fan speed steps'), findsOneWidget);
+      expect(
+        find.text(
+          'These saved levels apply only in Custom mode. Select Custom mode on the Power page to use or edit them.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('fan-level-value')), findsNothing);
+      expect(barColors(), everyElement(isNot(accent)));
+
+      await _pumpEditor(
+        tester,
+        width: 420,
+        curve: curve,
+        platformProfile: 'low-power',
+        currentRpm: 0,
+      );
+      expect(find.text('Saved Custom fan speed steps'), findsOneWidget);
+      expect(
+        find.text(
+          'Quiet mode controls the fans now. Select Custom mode on the Power page to use or edit these saved levels.',
+        ),
+        findsOneWidget,
+      );
+      expect(barColors(), everyElement(isNot(accent)));
+
+      await _pumpEditor(
+        tester,
+        width: 420,
+        curve: curve.copyWith(writeStatus: FanCurveWriteStatus.requiresAc),
+        platformProfile: 'low-power',
+        currentRpm: 0,
+      );
+      expect(find.text('Saved Custom fan speed steps'), findsOneWidget);
+      expect(
+        find.text(
+          'Quiet mode controls the fans now. Connect AC power and select Custom mode on the Power page to use or edit these saved levels.',
+        ),
+        findsOneWidget,
+      );
+      expect(barColors(), everyElement(isNot(accent)));
+
+      await _pumpEditor(
+        tester,
+        width: 420,
+        curve: curve.copyWith(writeStatus: FanCurveWriteStatus.supported),
+        platformProfile: 'custom',
+        currentRpm: 1800,
+      );
+      expect(find.text('Fan speed steps'), findsOneWidget);
+      expect(barColors(), [isNot(accent), accent]);
+    },
+  );
 
   testWidgets('save is enabled only while dirty and not applying', (
     tester,
@@ -446,6 +535,8 @@ Future<void> _pumpEditor(
   bool dirty = false,
   bool isApplying = false,
   FanChannel channel = FanChannel.cpu,
+  String? platformProfile,
+  int? currentRpm,
   void Function(int index, FanCurvePoint point)? onPointChanged,
   VoidCallback? onSave,
 }) async {
@@ -467,6 +558,8 @@ Future<void> _pumpEditor(
               dirty: dirty,
               isApplying: isApplying,
               channel: channel,
+              platformProfile: platformProfile,
+              currentRpm: currentRpm,
               onPointChanged: onPointChanged,
               onSave: onSave,
             ),
@@ -484,6 +577,8 @@ class _EditorHarness extends StatefulWidget {
     required this.dirty,
     required this.isApplying,
     required this.channel,
+    this.platformProfile,
+    this.currentRpm,
     this.onPointChanged,
     this.onSave,
   });
@@ -492,6 +587,8 @@ class _EditorHarness extends StatefulWidget {
   final bool dirty;
   final bool isApplying;
   final FanChannel channel;
+  final String? platformProfile;
+  final int? currentRpm;
   final void Function(int index, FanCurvePoint point)? onPointChanged;
   final VoidCallback? onSave;
 
@@ -503,13 +600,23 @@ class _EditorHarnessState extends State<_EditorHarness> {
   late FanCurve _curve = widget.curve;
 
   @override
+  void didUpdateWidget(covariant _EditorHarness oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.curve != oldWidget.curve) {
+      _curve = widget.curve;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return FanCurveEditor(
       curve: _curve,
       channel: widget.channel,
       currentTemperature: widget.channel == FanChannel.cpu ? 64 : 58,
-      currentRpm: widget.channel == FanChannel.cpu ? 2180 : 1940,
+      currentRpm:
+          widget.currentRpm ?? (widget.channel == FanChannel.cpu ? 2180 : 1940),
       accent: const Color(0xFF8056D6),
+      platformProfile: widget.platformProfile,
       enabled: true,
       dirty: widget.dirty,
       isApplying: widget.isApplying,

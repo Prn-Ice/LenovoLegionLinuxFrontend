@@ -1,3 +1,4 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/core/models/app_failure.dart';
@@ -90,6 +91,127 @@ void main() {
         find.byKey(const ValueKey('fan-channel-toggle')),
       );
       expect(toggle.isSelected, [false, true]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'quiet mode hides estimated steps and highlights for saved Custom levels',
+    (tester) async {
+      const fan1Ladder = [0, 1800, 1900, 2100, 2400, 2800, 2900, 3600, 4100, 4700];
+      const fan2Ladder = [0, 1500, 1700, 2000, 2300, 2700, 2800, 3500, 4000, 4600];
+      const savedCurve = FanCurve(
+        name: 'custom',
+        schema: FanCurveSchema.speedOnly,
+        speedUnit: FanSpeedUnit.level,
+        writeStatus: FanCurveWriteStatus.requiresCustom,
+        fan1LevelRpmTable: fan1Ladder,
+        fan2LevelRpmTable: fan2Ladder,
+        points: [
+          FanCurvePoint(fan1Level: 2, fan1Rpm: 1800, fan2Rpm: 1500),
+          FanCurvePoint(fan1Level: 4, fan1Rpm: 2100, fan2Rpm: 2000),
+        ],
+      );
+
+      await _pumpPage(
+        tester,
+        width: 800,
+        snapshot: const FansSnapshot(
+          platformProfile: 'low-power',
+          onPowerSupply: true,
+          recommendedPreset: null,
+          availablePresets: [],
+          miniFanCurveEnabled: null,
+          lockFanControllerEnabled: null,
+          maximumFanSpeedEnabled: false,
+          fanCurve: savedCurve,
+        ),
+        sensors: _sensorSnapshot(fan1Rpm: 0, fan2Rpm: 0),
+      );
+
+      expect(find.text('Saved Custom fan speed steps'), findsOneWidget);
+      expect(
+        find.text(
+          'Quiet mode controls the fans now. Select Custom mode on the Power page to use or edit these saved levels.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('(estimated)'), findsNothing);
+      expect(find.text('0 RPM (0% of max)'), findsNWidgets(2));
+
+      final quietAccent = Theme.of(
+        tester.element(find.byType(FansPage)),
+      ).colorScheme.primary;
+      final quietChart = tester.widget<BarChart>(
+        find.descendant(
+          of: find.byKey(const ValueKey('fan-step-chart')),
+          matching: find.byType(BarChart),
+        ),
+      );
+      expect(
+        [
+          for (final group in quietChart.data.barGroups)
+            group.barRods.single.color,
+        ],
+        everyElement(isNot(quietAccent)),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'custom mode shows estimated steps and highlights active bar for speed-only levels',
+    (tester) async {
+      const fan1Ladder = [0, 1800, 1900, 2100, 2400, 2800, 2900, 3600, 4100, 4700];
+      const fan2Ladder = [0, 1500, 1700, 2000, 2300, 2700, 2800, 3500, 4000, 4600];
+      const activeCurve = FanCurve(
+        name: 'custom',
+        schema: FanCurveSchema.speedOnly,
+        speedUnit: FanSpeedUnit.level,
+        writeStatus: FanCurveWriteStatus.supported,
+        fan1LevelRpmTable: fan1Ladder,
+        fan2LevelRpmTable: fan2Ladder,
+        points: [
+          FanCurvePoint(fan1Level: 2, fan1Rpm: 1800, fan2Rpm: 1500),
+          FanCurvePoint(fan1Level: 4, fan1Rpm: 2100, fan2Rpm: 2000),
+        ],
+      );
+
+      await _pumpPage(
+        tester,
+        width: 800,
+        snapshot: const FansSnapshot(
+          platformProfile: 'custom',
+          onPowerSupply: true,
+          recommendedPreset: null,
+          availablePresets: [],
+          miniFanCurveEnabled: null,
+          lockFanControllerEnabled: null,
+          maximumFanSpeedEnabled: false,
+          fanCurve: activeCurve,
+        ),
+        sensors: _sensorSnapshot(fan1Rpm: 1800, fan2Rpm: 1500),
+      );
+
+      expect(find.text('Fan speed steps'), findsOneWidget);
+      expect(find.text('Step 1 of 2 (estimated)'), findsNWidgets(2));
+
+      final customAccent = Theme.of(
+        tester.element(find.byType(FansPage)),
+      ).colorScheme.primary;
+      final customChart = tester.widget<BarChart>(
+        find.descendant(
+          of: find.byKey(const ValueKey('fan-step-chart')),
+          matching: find.byType(BarChart),
+        ),
+      );
+      expect(
+        [
+          for (final group in customChart.data.barGroups)
+            group.barRods.single.color,
+        ],
+        [customAccent, isNot(customAccent)],
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -598,6 +720,8 @@ LiveSensorSnapshot _sensorSnapshot({
     powerDrawW: 40,
   ),
   GpuReading? igpu,
+  int fan1Rpm = 2180,
+  int fan2Rpm = 1940,
   int? fan1MaxRpm = 5000,
   int? fan2MaxRpm = 5000,
 }) => LiveSensorSnapshot(
@@ -606,9 +730,9 @@ LiveSensorSnapshot _sensorSnapshot({
   cpuUtilPercent: 35,
   cpuClockGhz: 4.1,
   cpuPackagePowerW: 24.5,
-  fan1Rpm: 2180,
+  fan1Rpm: fan1Rpm,
   fan1MaxRpm: fan1MaxRpm,
-  fan2Rpm: 1940,
+  fan2Rpm: fan2Rpm,
   fan2MaxRpm: fan2MaxRpm,
   igpu: igpu,
   dgpu: dgpu,

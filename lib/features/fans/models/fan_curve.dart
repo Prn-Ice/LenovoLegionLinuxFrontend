@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../../power/models/power_mode.dart';
+
 enum FanSpeedUnit { rpm, percent, level, unknown }
 
 enum FanChannel {
@@ -150,6 +152,25 @@ class FanCurve extends Equatable {
   bool get canEdit =>
       writeStatus == FanCurveWriteStatus.supported &&
       (schema == FanCurveSchema.full || _hasWritableLevels);
+
+  /// Returns whether this speed-only table is a saved Custom-mode table that
+  /// is not currently driving the fans.
+  ///
+  /// The `legion_laptop` WMI driver exposes only the Custom-mode level table
+  /// through `pwm1_auto_point*_pwm`, even after switching to another power mode.
+  /// When the driver reports [FanCurveWriteStatus.requiresCustom], or reports
+  /// [FanCurveWriteStatus.requiresAc] while a known non-Custom
+  /// [platformProfile] is active, the saved table is inactive.
+  bool isInactiveCustomTable({String? platformProfile}) {
+    if (schema != FanCurveSchema.speedOnly) return false;
+    if (writeStatus == FanCurveWriteStatus.requiresCustom) return true;
+    if (writeStatus == FanCurveWriteStatus.requiresAc &&
+        platformProfile != null) {
+      final mode = PowerMode.fromRaw(platformProfile);
+      return mode.value.isNotEmpty && !mode.isCustom;
+    }
+    return false;
+  }
 
   // The driver's per-point minimums leave higher speeds available at high temperatures.
   static const _minimumLevels = [1, 1, 1, 1, 1, 1, 1, 1, 3, 5];

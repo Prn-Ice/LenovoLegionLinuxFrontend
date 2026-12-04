@@ -4,6 +4,7 @@ import 'package:yaru/yaru.dart';
 
 import '../../../core/widgets/metric_text.dart';
 import '../../../core/widgets/surface_card.dart';
+import '../../power/models/power_mode.dart';
 import '../models/fan_curve.dart';
 
 class FanCurveEditor extends StatefulWidget {
@@ -19,6 +20,7 @@ class FanCurveEditor extends StatefulWidget {
     required this.isApplying,
     required this.onPointChanged,
     required this.onSave,
+    this.platformProfile,
   });
 
   final FanCurve curve;
@@ -31,6 +33,7 @@ class FanCurveEditor extends StatefulWidget {
   final bool isApplying;
   final void Function(int index, FanCurvePoint point) onPointChanged;
   final VoidCallback? onSave;
+  final String? platformProfile;
 
   @override
   State<FanCurveEditor> createState() => _FanCurveEditorState();
@@ -197,6 +200,7 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
                     channel: widget.channel,
                     currentRpm: widget.currentRpm,
                     accent: widget.accent,
+                    platformProfile: widget.platformProfile,
                   )
                 : widget.curve.points.isEmpty
                 ? const SizedBox(
@@ -343,6 +347,7 @@ class _FanStepChart extends StatelessWidget {
     required this.channel,
     required this.currentRpm,
     required this.accent,
+    this.platformProfile,
   });
 
   static const _compatibleModelsUrl =
@@ -352,6 +357,7 @@ class _FanStepChart extends StatelessWidget {
   final FanChannel channel;
   final int? currentRpm;
   final Color accent;
+  final String? platformProfile;
 
   @override
   Widget build(BuildContext context) {
@@ -367,21 +373,36 @@ class _FanStepChart extends StatelessWidget {
     );
     final axisStep = highestRpm >= 2000 ? 1000.0 : 500.0;
     final chartMaxY = ((highestRpm * 1.15) / axisStep).ceil() * axisStep;
-    final estimatedIndex = nearestStepIndex(curve, channel, currentRpm);
+    final inactiveCustom = curve.isInactiveCustomTable(
+      platformProfile: platformProfile,
+    );
+    final activeModeLabel = _nonCustomModeLabel(platformProfile);
+    final estimatedIndex = inactiveCustom
+        ? null
+        : nearestStepIndex(curve, channel, currentRpm);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Fan speed steps', style: theme.textTheme.titleSmall),
+        Text(
+          inactiveCustom ? 'Saved Custom fan speed steps' : 'Fan speed steps',
+          style: theme.textTheme.titleSmall,
+        ),
         const SizedBox(height: 4),
         Text(
           switch (curve.writeStatus) {
             FanCurveWriteStatus.supported =>
-              curve.canEdit ? 'Each point sets one speed level for both fans.' : 'Editing requires a complete RPM table with distinct speed levels.',
+              curve.canEdit
+                  ? 'Each point sets one speed level for both fans.'
+                  : 'Editing requires a complete RPM table with distinct speed levels.',
             FanCurveWriteStatus.requiresAc =>
-              'Connect AC power to edit the fan levels.',
+              inactiveCustom && activeModeLabel != null
+                  ? '$activeModeLabel mode controls the fans now. Connect AC power and select Custom mode on the Power page to use or edit these saved levels.'
+                  : 'Connect AC power to edit the fan levels.',
             FanCurveWriteStatus.requiresCustom =>
-              'Select Custom mode on the Power page to edit the fan levels.',
+              activeModeLabel != null
+                  ? '$activeModeLabel mode controls the fans now. Select Custom mode on the Power page to use or edit these saved levels.'
+                  : 'These saved levels apply only in Custom mode. Select Custom mode on the Power page to use or edit them.',
             FanCurveWriteStatus.readOnly =>
               'The driver is running in read-only mode.',
             FanCurveWriteStatus.unvalidated =>
@@ -414,7 +435,7 @@ class _FanStepChart extends StatelessWidget {
           )
         else
           Semantics(
-            label: _stepsDescription(steps),
+            label: _stepsDescription(steps, inactiveCustom: inactiveCustom),
             container: true,
             child: SizedBox(
               key: const ValueKey('fan-step-chart'),
@@ -502,12 +523,22 @@ class _FanStepChart extends StatelessWidget {
     );
   }
 
-  String _stepsDescription(List<int?> steps) {
+  static String? _nonCustomModeLabel(String? platformProfile) {
+    if (platformProfile == null) return null;
+    final mode = PowerMode.fromRaw(platformProfile);
+    if (mode.value.isEmpty || mode.isCustom) return null;
+    return mode.label;
+  }
+
+  String _stepsDescription(List<int?> steps, {required bool inactiveCustom}) {
     final values = [
       for (var index = 0; index < steps.length; index++)
         'step ${index + 1}: ${steps[index] == null ? 'unknown' : '${steps[index]} RPM'}',
     ];
-    return '${channel.label} fan speed steps. ${values.join(', ')}.';
+    final prefix = inactiveCustom
+        ? '${channel.label} saved Custom fan speed steps (inactive).'
+        : '${channel.label} fan speed steps.';
+    return '$prefix ${values.join(', ')}.';
   }
 }
 
