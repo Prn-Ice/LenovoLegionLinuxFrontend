@@ -29,9 +29,12 @@ void main() {
       final max = fanVisualRadiansPerSecond(5000, 5000);
       final fallbackMax = fanVisualRadiansPerSecond(2500, null);
 
-      expect(low, greaterThan(0.9));
-      expect(mid, greaterThan(low));
-      expect(max, closeTo(7.5, 0.001));
+      expect(low, greaterThan(0.18));
+      expect(low, lessThan(0.75));
+      expect(mid, greaterThan(low * 2.5));
+      expect(mid, lessThan(2.5));
+      expect(max, closeTo(9.0, 0.001));
+      expect(max, greaterThan(low * 10));
       expect(fallbackMax, closeTo(mid, 0.001));
     },
   );
@@ -125,13 +128,29 @@ void main() {
                   as FanRotorPainter)
               .angle;
 
-      // Active non-zero RPM advances both rotors.
+      // Active non-zero RPM advances both rotors and counter-rotates GPU.
       await _pumpDeck(
         tester,
         width: 900,
         animationsActive: true,
         sensors: _sensors(fan1Rpm: 2100, fan2Rpm: 2100),
       );
+      final cpuPainter =
+          tester
+                  .widget<CustomPaint>(
+                    find.byKey(const ValueKey('fan-rotor-cpu')),
+                  )
+                  .painter!
+              as FanRotorPainter;
+      final gpuPainter =
+          tester
+                  .widget<CustomPaint>(
+                    find.byKey(const ValueKey('fan-rotor-gpu')),
+                  )
+                  .painter!
+              as FanRotorPainter;
+      expect(cpuPainter.mirrored, isFalse);
+      expect(gpuPainter.mirrored, isTrue);
       final initialCpu = cpuAngle();
       final initialGpu = gpuAngle();
       await tester.pump(const Duration(milliseconds: 50));

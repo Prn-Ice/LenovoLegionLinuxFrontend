@@ -18,13 +18,14 @@ int? fanSpeedPercent(int? rpm, int? maxRpm) {
 
 /// Maps live fan [rpm] to a smooth visual angular velocity in radians/second.
 ///
-/// Stops completely at `0 RPM` or missing readings, and caps the top speed so
-/// 60 Hz displays do not produce stroboscopic blade aliasing.
+/// Stops completely at `0 RPM` or missing readings, exaggerates slowness at
+/// lower RPMs so speed scaling reads clearly, and caps top speed to avoid
+/// 60 Hz stroboscopic aliasing.
 double fanVisualRadiansPerSecond(int? rpm, int? maxRpm) {
   if (rpm == null || rpm <= 0) return 0.0;
   final effectiveMax = maxRpm != null && maxRpm > 0 ? maxRpm : 5000;
   final fraction = (rpm / effectiveMax).clamp(0.0, 1.0);
-  return 0.9 + 6.6 * math.pow(fraction, 0.85);
+  return 0.18 + 8.82 * math.pow(fraction, 2.2);
 }
 
 /// Interactive dual-fan cooling assembly header for the Fans page.
@@ -322,9 +323,9 @@ class _WideCoolingDeck extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final assemblyWidth = (width - 360).clamp(250.0, 326.0);
+    final assemblyWidth = (width - 340).clamp(280.0, 470.0);
     final assemblyHeight = assemblyWidth * _CoolingAssembly.aspectInverse;
-    final deckHeight = math.max(166.0, assemblyHeight + 22);
+    final deckHeight = math.max(198.0, assemblyHeight + 28);
 
     return SizedBox(
       height: deckHeight,
@@ -379,7 +380,7 @@ class _WideCoolingDeck extends StatelessWidget {
                     selected: selectedChannel == FanChannel.cpu,
                     accent: accent,
                     alignEnd: false,
-                    padding: const EdgeInsets.fromLTRB(18, 16, 12, 16),
+                    padding: const EdgeInsets.fromLTRB(22, 18, 12, 18),
                     onTap: onChannelSelected == null
                         ? null
                         : () => onChannelSelected!(FanChannel.cpu),
@@ -392,7 +393,7 @@ class _WideCoolingDeck extends StatelessWidget {
                     selected: selectedChannel == FanChannel.gpu,
                     accent: accent,
                     alignEnd: true,
-                    padding: const EdgeInsets.fromLTRB(12, 16, 18, 16),
+                    padding: const EdgeInsets.fromLTRB(12, 18, 22, 18),
                     onTap: onChannelSelected == null
                         ? null
                         : () => onChannelSelected!(FanChannel.gpu),
@@ -435,7 +436,7 @@ class _NarrowCoolingDeck extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final assemblyWidth = math.min(width - 24, 300.0);
+    final assemblyWidth = math.min(width - 20, 340.0);
     final stackVertically = width < 380;
 
     return Column(
@@ -569,23 +570,36 @@ class _NarrowChannelBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fill = selected && visualStyle == FanVisualStyle.flat
+    final showHighlight = selected && visualStyle == FanVisualStyle.flat;
+    final fill = showHighlight
         ? Color.alphaBlend(
-            accent.withValues(alpha: isDark ? 0.09 : 0.07),
+            accent.withValues(alpha: isDark ? 0.11 : 0.08),
             cardFill,
           )
         : Colors.transparent;
 
-    return ColoredBox(
-      color: fill,
-      child: _ChannelTarget(
-        targetKey: targetKey,
-        info: info,
-        selected: selected,
-        accent: accent,
-        alignEnd: false,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        onTap: onTap,
+    return Padding(
+      padding: showHighlight ? const EdgeInsets.all(4) : EdgeInsets.zero,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: showHighlight ? BorderRadius.circular(9) : null,
+          border: showHighlight
+              ? Border.all(color: accent.withValues(alpha: 0.28))
+              : null,
+        ),
+        child: _ChannelTarget(
+          targetKey: targetKey,
+          info: info,
+          selected: selected,
+          accent: accent,
+          alignEnd: false,
+          padding: EdgeInsets.symmetric(
+            horizontal: showHighlight ? 10 : 14,
+            vertical: showHighlight ? 8 : 12,
+          ),
+          onTap: onTap,
+        ),
       ),
     );
   }
@@ -612,21 +626,19 @@ class _HalfHighlight extends StatelessWidget {
       return const SizedBox.expand();
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final borderColor = accent.withValues(alpha: 0.35);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(
-          accent.withValues(alpha: isDark ? 0.09 : 0.07),
-          cardFill,
+    return Padding(
+      padding: EdgeInsets.fromLTRB(isLeft ? 5 : 2, 5, isLeft ? 2 : 5, 5),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Color.alphaBlend(
+            accent.withValues(alpha: isDark ? 0.11 : 0.08),
+            cardFill,
+          ),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: accent.withValues(alpha: 0.28)),
         ),
-        border: Border(
-          left: isLeft ? BorderSide(color: borderColor) : BorderSide.none,
-          right: !isLeft ? BorderSide(color: borderColor) : BorderSide.none,
-          top: BorderSide(color: borderColor),
-          bottom: BorderSide(color: borderColor),
-        ),
+        child: const SizedBox.expand(),
       ),
-      child: const SizedBox.expand(),
     );
   }
 }
@@ -874,6 +886,8 @@ class _CoolingAssembly extends StatelessWidget {
                   angleListenable: cpuAngle,
                   visualStyle: visualStyle,
                   selected: selectedChannel == FanChannel.cpu,
+                  speedFraction: cpuFraction,
+                  mirrored: false,
                   scheme: scheme,
                   isDark: isDark,
                 ),
@@ -892,6 +906,8 @@ class _CoolingAssembly extends StatelessWidget {
                   angleListenable: gpuAngle,
                   visualStyle: visualStyle,
                   selected: selectedChannel == FanChannel.gpu,
+                  speedFraction: gpuFraction,
+                  mirrored: true,
                   scheme: scheme,
                   isDark: isDark,
                 ),
@@ -1489,6 +1505,8 @@ class FanRotorPainter extends CustomPainter {
     required this.angleListenable,
     required this.visualStyle,
     required this.selected,
+    required this.speedFraction,
+    this.mirrored = false,
     required this.scheme,
     required this.isDark,
   }) : super(repaint: angleListenable);
@@ -1496,6 +1514,8 @@ class FanRotorPainter extends CustomPainter {
   final ValueNotifier<double> angleListenable;
   final FanVisualStyle visualStyle;
   final bool selected;
+  final double speedFraction;
+  final bool mirrored;
   final ColorScheme scheme;
   final bool isDark;
 
@@ -1505,46 +1525,109 @@ class FanRotorPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.width / 2;
+    final direction = mirrored ? -1.0 : 1.0;
 
     canvas.save();
     canvas.translate(center.dx, center.dy);
-    canvas.rotate(angleListenable.value);
 
-    final bladeCount = visualStyle == FanVisualStyle.flat ? 24 : 28;
     final innerR = radius * 0.34;
-    final outerR = radius * 0.94;
+    final outerR = radius * 0.92;
+    final clampedSpeed = speedFraction.clamp(0.0, 1.0);
 
-    final bladePaint = Paint()
+    // Subtle concentric airflow sweep ring at high speeds.
+    if (clampedSpeed > 0.55) {
+      final blurAlpha = ((clampedSpeed - 0.55) / 0.45 * 0.15).clamp(0.0, 0.15);
+      canvas.drawCircle(
+        Offset.zero,
+        radius * 0.68,
+        Paint()
+          ..color = scheme.onSurface.withValues(alpha: blurAlpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = radius * 0.42,
+      );
+    }
+
+    canvas.rotate(angleListenable.value * direction);
+
+    const bladeCount = 19;
+    final bladeFillColor = visualStyle == FanVisualStyle.flat
+        ? scheme.onSurface.withValues(
+            alpha: selected ? (isDark ? 0.32 : 0.25) : (isDark ? 0.23 : 0.18),
+          )
+        : isDark
+        ? const Color(0xFF47494F)
+        : const Color(0xFF9C9DA3);
+
+    final bladeFill = Paint()..color = bladeFillColor;
+    final leadingEdgePaint = Paint()
       ..color = visualStyle == FanVisualStyle.flat
           ? scheme.onSurface.withValues(
-              alpha: selected ? (isDark ? 0.34 : 0.28) : (isDark ? 0.24 : 0.20),
+              alpha: selected ? (isDark ? 0.42 : 0.34) : (isDark ? 0.30 : 0.24),
             )
           : isDark
-          ? const Color(0xFF4A4B50)
-          : const Color(0xFF9E9FA4)
+          ? Colors.white.withValues(alpha: 0.16)
+          : Colors.white.withValues(alpha: 0.45)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = (radius * 0.065).clamp(1.0, 2.2)
+      ..strokeWidth = (radius * 0.025).clamp(0.6, 1.1)
       ..strokeCap = StrokeCap.round;
 
     for (var i = 0; i < bladeCount; i++) {
       final theta = i * (2 * math.pi / bladeCount);
-      final p0 = Offset(math.cos(theta) * innerR, math.sin(theta) * innerR);
-      final ctrl = Offset(
-        math.cos(theta + 0.16) * (radius * 0.68),
-        math.sin(theta + 0.16) * (radius * 0.68),
+      final rootLead = Offset(
+        math.cos(theta - 0.04 * direction) * innerR,
+        math.sin(theta - 0.04 * direction) * innerR,
       );
-      final p1 = Offset(
-        math.cos(theta + 0.36) * outerR,
-        math.sin(theta + 0.36) * outerR,
+      final rootTrail = Offset(
+        math.cos(theta + 0.08 * direction) * innerR,
+        math.sin(theta + 0.08 * direction) * innerR,
       );
-      final path = Path()
-        ..moveTo(p0.dx, p0.dy)
-        ..quadraticBezierTo(ctrl.dx, ctrl.dy, p1.dx, p1.dy);
-      canvas.drawPath(path, bladePaint);
+      final midLead = Offset(
+        math.cos(theta + 0.12 * direction) * (radius * 0.64),
+        math.sin(theta + 0.12 * direction) * (radius * 0.64),
+      );
+      final midTrail = Offset(
+        math.cos(theta + 0.25 * direction) * (radius * 0.64),
+        math.sin(theta + 0.25 * direction) * (radius * 0.64),
+      );
+      final tip = Offset(
+        math.cos(theta + 0.38 * direction) * outerR,
+        math.sin(theta + 0.38 * direction) * outerR,
+      );
+
+      final blade = Path()
+        ..moveTo(rootLead.dx, rootLead.dy)
+        ..quadraticBezierTo(midLead.dx, midLead.dy, tip.dx, tip.dy)
+        ..quadraticBezierTo(
+          midTrail.dx,
+          midTrail.dy,
+          rootTrail.dx,
+          rootTrail.dy,
+        )
+        ..close();
+      canvas.drawPath(blade, bladeFill);
+
+      final leadingEdge = Path()
+        ..moveTo(rootLead.dx, rootLead.dy)
+        ..quadraticBezierTo(midLead.dx, midLead.dy, tip.dx, tip.dy);
+      canvas.drawPath(leadingEdge, leadingEdgePaint);
     }
 
-    // Center motor hub.
-    final hubRadius = radius * 0.33;
+    // Outer impeller shroud ring linking blade tips.
+    canvas.drawCircle(
+      Offset.zero,
+      outerR,
+      Paint()
+        ..color = visualStyle == FanVisualStyle.flat
+            ? scheme.onSurface.withValues(alpha: isDark ? 0.22 : 0.18)
+            : isDark
+            ? Colors.white.withValues(alpha: 0.12)
+            : Colors.black.withValues(alpha: 0.18)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = (radius * 0.032).clamp(0.8, 1.4),
+    );
+
+    // Center motor hub with 3 subtle index ticks so slow drift reads clearly.
+    final hubRadius = radius * 0.34;
     if (visualStyle == FanVisualStyle.flat) {
       canvas.drawCircle(
         Offset.zero,
@@ -1563,9 +1646,14 @@ class FanRotorPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.0,
       );
+      _drawHubTicks(
+        canvas,
+        hubRadius,
+        scheme.onSurface.withValues(alpha: isDark ? 0.28 : 0.24),
+      );
       canvas.drawCircle(
         Offset.zero,
-        hubRadius * 0.32,
+        hubRadius * 0.30,
         Paint()
           ..color = scheme.onSurface.withValues(alpha: isDark ? 0.24 : 0.18),
       );
@@ -1590,6 +1678,13 @@ class FanRotorPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.0,
       );
+      _drawHubTicks(
+        canvas,
+        hubRadius,
+        isDark
+            ? Colors.white.withValues(alpha: 0.22)
+            : Colors.black.withValues(alpha: 0.24),
+      );
       canvas.drawCircle(
         Offset.zero,
         hubRadius * 0.28,
@@ -1603,11 +1698,34 @@ class FanRotorPainter extends CustomPainter {
     canvas.restore();
   }
 
+  void _drawHubTicks(Canvas canvas, double hubRadius, Color color) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = (hubRadius * 0.10).clamp(0.8, 1.3)
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 3; i++) {
+      final theta = i * (2 * math.pi / 3);
+      canvas.drawLine(
+        Offset(
+          math.cos(theta) * hubRadius * 0.48,
+          math.sin(theta) * hubRadius * 0.48,
+        ),
+        Offset(
+          math.cos(theta) * hubRadius * 0.78,
+          math.sin(theta) * hubRadius * 0.78,
+        ),
+        paint,
+      );
+    }
+  }
+
   @override
   bool shouldRepaint(FanRotorPainter oldDelegate) =>
       oldDelegate.angleListenable != angleListenable ||
       oldDelegate.visualStyle != visualStyle ||
       oldDelegate.selected != selected ||
+      oldDelegate.speedFraction != speedFraction ||
+      oldDelegate.mirrored != mirrored ||
       oldDelegate.scheme != scheme ||
       oldDelegate.isDark != isDark;
 }
