@@ -225,7 +225,8 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
     GraphicsMode mode,
   ) async {
     final bootSupport = state.graphicsModeStatus?.bootSupport;
-    final tryLive = mode == GraphicsMode.hybridIgpuOnly &&
+    final tryLive =
+        mode == GraphicsMode.hybridIgpuOnly &&
         state.graphicsModeStatus?.canTryLiveSwitch == true;
     final message = switch (mode) {
       GraphicsMode.hybrid =>
@@ -608,10 +609,7 @@ class _GpuMetric extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          value,
-          style: monoGaugeStyle(82, scheme.onSurface).copyWith(fontSize: 20),
-        ),
+        Text(value, style: monoGaugeStyle(82, scheme.onSurface, fontSize: 20)),
         Text(
           label,
           style: Theme.of(context).textTheme.labelSmall
@@ -939,7 +937,8 @@ class _GraphicsModeCard extends StatelessWidget {
                         const SizedBox(height: 6),
                         Text(
                           mode == GraphicsMode.hybridIgpuOnly &&
-                                  bootSupport != null && !status.canTryLiveSwitch
+                                  bootSupport != null &&
+                                  !status.canTryLiveSwitch
                               ? 'Switching to this mode requires a restart. '
                                     'It reduces power use and may disable displays '
                                     'connected through NVIDIA.'

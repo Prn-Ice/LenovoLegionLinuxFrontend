@@ -169,16 +169,14 @@ class _BatteryOverview extends StatelessWidget {
               children: [
                 Text(
                   state.chargeStateLabel,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   _statusDescription(state),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
             ),
@@ -216,15 +214,11 @@ class _OverviewMetric extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          value,
-          style: monoGaugeStyle(82, scheme.onSurface).copyWith(fontSize: 20),
-        ),
+        Text(value, style: monoGaugeStyle(82, scheme.onSurface, fontSize: 20)),
         Text(
           label,
-          style: Theme.of(
-            context,
-          ).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: scheme.onSurfaceVariant),
         ),
       ],
     );
@@ -276,9 +270,8 @@ class _HistoryCollectionCard extends StatelessWidget {
                     ),
                     Text(
                       'Sample sensors every 30 seconds and keep 30 days.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -430,7 +423,8 @@ class _DetailCard extends StatelessWidget {
                       rows[index].$2,
                       textAlign: TextAlign.end,
                       overflow: TextOverflow.ellipsis,
-                      style: monoFactStyle(scheme).copyWith(
+                      style: monoFactStyle(
+                        scheme,
                         color: scheme.onSurface,
                         fontWeight: FontWeight.w500,
                       ),
@@ -548,9 +542,8 @@ class _ControlTile extends StatelessWidget {
                   subtitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
             ),

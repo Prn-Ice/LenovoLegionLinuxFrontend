@@ -12,6 +12,7 @@ void main() {
       final styles = <TextStyle>[
         monoStatValueStyle,
         monoGaugeStyle(116, scheme.onSurface),
+        monoGaugeStyle(82, scheme.onSurface, fontSize: 20),
         monoReadoutStyle(scheme.onSurface),
         monoBarStyle(scheme.onSurface),
         monoBarStyle(
@@ -27,6 +28,11 @@ void main() {
           fontWeight: FontWeight.w700,
         ),
         monoFactStyle(scheme),
+        monoFactStyle(
+          scheme,
+          color: scheme.onSurface,
+          fontWeight: FontWeight.w500,
+        ),
       ];
 
       for (final style in styles) {
