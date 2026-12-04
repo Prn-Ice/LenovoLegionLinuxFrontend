@@ -44,11 +44,6 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
 
   bool _painting = false;
 
-  int _indexOf(String led) {
-    final index = widget.leds.indexOf(led);
-    return (index >= 0 && index < widget.keyColors.length) ? index : -1;
-  }
-
   /// Routes a key interaction by held modifier: Shift = erase, Alt = eyedrop
   /// (pick, only on a deliberate press, not a drag), otherwise paint.
   void _apply(int index, {required bool isDrag}) {
@@ -63,14 +58,20 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
     }
   }
 
+  void _handleKeyPressed(int index) => _apply(index, isDrag: false);
+
+  void _handleKeyEntered(int index) {
+    if (_painting) _apply(index, isDrag: true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final layout = widget.layout;
     return Listener(
-      onPointerDown: (_) => setState(() => _painting = true),
-      onPointerUp: (_) => setState(() => _painting = false),
-      onPointerCancel: (_) => setState(() => _painting = false),
+      onPointerDown: (_) => _painting = true,
+      onPointerUp: (_) => _painting = false,
+      onPointerCancel: (_) => _painting = false,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final unit = (constraints.maxWidth / layout.totalUnits).clamp(
@@ -99,10 +100,25 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (layout.neonLeds.isNotEmpty) ...[
-                        _neonStrip(),
+                        _NeonStrip(
+                          neonLeds: layout.neonLeds,
+                          leds: widget.leds,
+                          keyColors: widget.keyColors,
+                          onKeyPressed: _handleKeyPressed,
+                          onKeyEntered: _handleKeyEntered,
+                        ),
                         const SizedBox(height: 12),
                       ],
-                      _keyboard(layout, unit),
+                      _KeyboardGrid(
+                        layout: layout,
+                        unit: unit,
+                        leds: widget.leds,
+                        keyColors: widget.keyColors,
+                        enabled: widget.enabled,
+                        highlighted: widget.highlighted,
+                        onKeyPressed: _handleKeyPressed,
+                        onKeyEntered: _handleKeyEntered,
+                      ),
                     ],
                   ),
                 ),
@@ -113,8 +129,31 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
       ),
     );
   }
+}
 
-  Widget _keyboard(KeyboardLayout layout, double unit) {
+class _KeyboardGrid extends StatelessWidget {
+  const _KeyboardGrid({
+    required this.layout,
+    required this.unit,
+    required this.leds,
+    required this.keyColors,
+    required this.enabled,
+    required this.highlighted,
+    required this.onKeyPressed,
+    required this.onKeyEntered,
+  });
+
+  final KeyboardLayout layout;
+  final double unit;
+  final List<String> leds;
+  final List<Color> keyColors;
+  final bool enabled;
+  final Set<int> highlighted;
+  final ValueChanged<int> onKeyPressed;
+  final ValueChanged<int> onKeyEntered;
+
+  @override
+  Widget build(BuildContext context) {
     final keys = <Widget>[];
     var top = 0.0;
     for (final row in layout.rows) {
@@ -130,13 +169,25 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
             final right = nextColumn * unit;
             final rowTop = top * unit;
             final rowBottom = (top + cap.height * row.height) * unit;
+            final index = _ledIndex(leds, keyColors, cap.led);
             keys.add(
               Positioned(
                 left: left,
                 top: rowTop,
                 width: right - left,
                 height: rowBottom - rowTop,
-                child: _keyTile(cap, unit),
+                child: _KeyTile(
+                  key: ValueKey(cap.led),
+                  cap: cap,
+                  unit: unit,
+                  index: index,
+                  color: index >= 0 ? keyColors[index] : null,
+                  enabled: enabled,
+                  inScope: highlighted.contains(index),
+                  hasHighlights: highlighted.isNotEmpty,
+                  onPressed: () => onKeyPressed(index),
+                  onEntered: () => onKeyEntered(index),
+                ),
               ),
             );
           }
@@ -151,33 +202,53 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
       child: Stack(children: keys),
     );
   }
+}
 
-  Widget _keyTile(KeyCap cap, double unit) {
+class _KeyTile extends StatelessWidget {
+  const _KeyTile({
+    super.key,
+    required this.cap,
+    required this.unit,
+    required this.index,
+    required this.color,
+    required this.enabled,
+    required this.inScope,
+    required this.hasHighlights,
+    required this.onPressed,
+    required this.onEntered,
+  });
+
+  final KeyCap cap;
+  final double unit;
+  final int index;
+  final Color? color;
+  final bool enabled;
+  final bool inScope;
+  final bool hasHighlights;
+  final VoidCallback onPressed;
+  final VoidCallback onEntered;
+
+  @override
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final index = _indexOf(cap.led);
     final mapped = index >= 0;
-    final color = mapped ? widget.keyColors[index] : null;
     final off = _isOff(color);
-    final inScope = widget.highlighted.contains(index);
-    final dimmed = widget.highlighted.isNotEmpty && !inScope;
+    final dimmed = hasHighlights && !inScope;
     final gap = (unit * 0.05).clamp(1.5, 2.5);
     final radius = (unit * 0.12).clamp(4.0, 7.0);
     final fontSize = (unit * 0.24).clamp(8.0, 12.0);
 
     return Padding(
-      key: ValueKey(cap.led),
       padding: EdgeInsets.all(gap),
       child: Opacity(
         opacity: dimmed ? 0.3 : 1,
         child: MouseRegion(
-          cursor: (widget.enabled && mapped)
+          cursor: (enabled && mapped)
               ? SystemMouseCursors.click
               : MouseCursor.defer,
-          onEnter: (_) {
-            if (_painting) _apply(index, isDrag: true);
-          },
+          onEnter: (_) => onEntered(),
           child: Listener(
-            onPointerDown: (_) => _apply(index, isDrag: false),
+            onPointerDown: (_) => onPressed(),
             child: Container(
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -210,41 +281,78 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
       ),
     );
   }
+}
 
-  Widget _neonStrip() {
-    final scheme = Theme.of(context).colorScheme;
+class _NeonStrip extends StatelessWidget {
+  const _NeonStrip({
+    required this.neonLeds,
+    required this.leds,
+    required this.keyColors,
+    required this.onKeyPressed,
+    required this.onKeyEntered,
+  });
+
+  final List<String> neonLeds;
+  final List<String> leds;
+  final List<Color> keyColors;
+  final ValueChanged<int> onKeyPressed;
+  final ValueChanged<int> onKeyEntered;
+
+  @override
+  Widget build(BuildContext context) {
     return Row(
       children: [
-        for (final name in widget.layout.neonLeds)
+        for (final name in neonLeds)
           Expanded(
-            child: Builder(
-              builder: (context) {
-                final index = _indexOf(name);
-                final color = index >= 0 ? widget.keyColors[index] : null;
-                return MouseRegion(
-                  onEnter: (_) {
-                    if (_painting) _apply(index, isDrag: true);
-                  },
-                  child: Listener(
-                    onPointerDown: (_) => _apply(index, isDrag: false),
-                    child: Container(
-                      height: 8,
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      decoration: BoxDecoration(
-                        color: _isOff(color)
-                            ? scheme.surfaceContainerHighest
-                            : color!,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                );
-              },
+            child: _NeonSegment(
+              index: _ledIndex(leds, keyColors, name),
+              keyColors: keyColors,
+              onKeyPressed: onKeyPressed,
+              onKeyEntered: onKeyEntered,
             ),
           ),
       ],
     );
   }
+}
+
+class _NeonSegment extends StatelessWidget {
+  const _NeonSegment({
+    required this.index,
+    required this.keyColors,
+    required this.onKeyPressed,
+    required this.onKeyEntered,
+  });
+
+  final int index;
+  final List<Color> keyColors;
+  final ValueChanged<int> onKeyPressed;
+  final ValueChanged<int> onKeyEntered;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = index >= 0 ? keyColors[index] : null;
+    return MouseRegion(
+      onEnter: (_) => onKeyEntered(index),
+      child: Listener(
+        onPointerDown: (_) => onKeyPressed(index),
+        child: Container(
+          height: 8,
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          decoration: BoxDecoration(
+            color: _isOff(color) ? scheme.surfaceContainerHighest : color!,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+int _ledIndex(List<String> leds, List<Color> keyColors, String led) {
+  final index = leds.indexOf(led);
+  return (index >= 0 && index < keyColors.length) ? index : -1;
 }
 
 bool _isOff(Color? color) =>

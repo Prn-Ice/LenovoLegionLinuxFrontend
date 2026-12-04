@@ -170,6 +170,12 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
     widget.onPointChanged(index, point);
   }
 
+  void _selectSharedLevel(FanCurve curve, int index, int level) {
+    if (_canEdit && curve == widget.curve) {
+      _changePoint(index, curve.pointAtLevel(index, level));
+    }
+  }
+
   @override
   void didUpdateWidget(covariant FanCurveEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -262,7 +268,15 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
             const SizedBox(height: 12),
             SurfaceCard(
               padding: const EdgeInsets.all(16),
-              child: _sharedLevelControls(),
+              child: _SharedLevelControls(
+                curve: widget.curve,
+                channel: widget.channel,
+                selectedIndex: _selectedIndex,
+                enabled: _canEdit,
+                onPointSelected: _selectPoint,
+                onLevelSelected: (level) =>
+                    _selectSharedLevel(widget.curve, _selectedIndex, level),
+              ),
             ),
           ],
           if ((!sharedCurve && widget.curve.points.isNotEmpty) ||
@@ -288,17 +302,33 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
       ),
     );
   }
+}
 
-  Widget _sharedLevelControls() {
-    final curve = widget.curve;
-    final index = _selectedIndex;
-    final selectedLevel = curve.points[index].fan1Level!;
+class _SharedLevelControls extends StatelessWidget {
+  const _SharedLevelControls({
+    required this.curve,
+    required this.channel,
+    required this.selectedIndex,
+    required this.enabled,
+    required this.onPointSelected,
+    required this.onLevelSelected,
+  });
 
-    String levelLabel(int level) {
-      final rpm = curve.rpmAtLevel(level, widget.channel);
-      return rpm == null ? 'Level $level' : 'Level $level · $rpm RPM';
-    }
+  final FanCurve curve;
+  final FanChannel channel;
+  final int selectedIndex;
+  final bool enabled;
+  final ValueChanged<int> onPointSelected;
+  final ValueChanged<int> onLevelSelected;
 
+  String _levelLabel(int level) {
+    final rpm = curve.rpmAtLevel(level, channel);
+    return rpm == null ? 'Level $level' : 'Level $level · $rpm RPM';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedLevel = curve.points[selectedIndex].fan1Level!;
     return Wrap(
       spacing: 12,
       runSpacing: 8,
@@ -306,34 +336,30 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
       children: [
         YaruPopupMenuButton<int>(
           key: const ValueKey('fan-level-point'),
-          initialValue: index,
-          enabled: _canEdit,
+          initialValue: selectedIndex,
+          enabled: enabled,
           tooltip: 'Choose a fan point',
           itemBuilder: (_) => [
             for (var point = 0; point < curve.points.length; point++)
               YaruCheckedPopupMenuItem(
                 value: point,
-                checked: point == index,
+                checked: point == selectedIndex,
                 child: Text('Point ${point + 1}'),
               ),
           ],
-          onSelected: _selectPoint,
-          child: Text('Point ${index + 1}'),
+          onSelected: onPointSelected,
+          child: Text('Point ${selectedIndex + 1}'),
         ),
         YaruPopupMenuButton<int>(
           key: const ValueKey('fan-level-value'),
           initialValue: selectedLevel,
-          enabled: _canEdit,
+          enabled: enabled,
           tooltip: 'Choose a shared fan speed level',
           itemBuilder: (_) => [
-            for (final level in curve.levelChoices(index))
-              PopupMenuItem(value: level, child: Text(levelLabel(level))),
+            for (final level in curve.levelChoices(selectedIndex))
+              PopupMenuItem(value: level, child: Text(_levelLabel(level))),
           ],
-          onSelected: (level) {
-            if (_canEdit && curve == widget.curve) {
-              _changePoint(index, curve.pointAtLevel(index, level));
-            }
-          },
+          onSelected: onLevelSelected,
           child: Text('Level $selectedLevel'),
         ),
       ],
@@ -392,9 +418,7 @@ class _FanStepChart extends StatelessWidget {
         Text(
           switch (curve.writeStatus) {
             FanCurveWriteStatus.supported =>
-              curve.canEdit
-                  ? 'Each point sets one speed level for both fans.'
-                  : 'Editing requires a complete RPM table with distinct speed levels.',
+              curve.canEdit ? 'Each point sets one speed level for both fans.' : 'Editing requires a complete RPM table with distinct speed levels.',
             FanCurveWriteStatus.requiresAc =>
               inactiveCustom && activeModeLabel != null
                   ? '$activeModeLabel mode controls the fans now. Connect AC power and select Custom mode on the Power page to use or edit these saved levels.'
