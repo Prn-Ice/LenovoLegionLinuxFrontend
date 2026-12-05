@@ -16,30 +16,13 @@ import '../widgets/sensor_strip.dart';
 import '../../devices/bloc/devices_event.dart';
 import '../../devices/bloc/devices_state.dart';
 import '../../devices/providers/devices_provider.dart';
-import '../../sensors/bloc/live_sensor_event.dart';
-import '../../sensors/models/live_sensor_scope.dart';
 import '../../sensors/providers/live_sensor_provider.dart';
 
-class DashboardPage extends ConsumerStatefulWidget {
+class DashboardPage extends ConsumerWidget {
   const DashboardPage({super.key});
 
   @override
-  ConsumerState<DashboardPage> createState() => _DashboardPageState();
-}
-
-class _DashboardPageState extends ConsumerState<DashboardPage> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref
-          .read(liveSensorBlocProvider.bloc)
-          .add(const LiveSensorStarted(scope: LiveSensorScope.full));
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(dashboardBlocProvider);
     final sensorState = ref.watch(liveSensorBlocProvider);
     final devicesState = ref.watch(devicesBlocProvider);
@@ -90,12 +73,13 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           isLoading: sensorState.isLoading,
         ),
         const SizedBox(height: 16),
-        _buildQuickControls(batteryState, devicesState, accent),
+        _buildQuickControls(ref, batteryState, devicesState, accent),
       ],
     );
   }
 
   Widget _buildQuickControls(
+    WidgetRef ref,
     BatteryState batteryState,
     DevicesState devicesState,
     Color accent,

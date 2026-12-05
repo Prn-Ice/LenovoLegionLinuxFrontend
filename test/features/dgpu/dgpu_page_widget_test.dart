@@ -28,6 +28,7 @@ import 'package:legion_frontend/features/power/models/power_snapshot.dart';
 import 'package:legion_frontend/features/power/providers/power_provider.dart';
 import 'package:legion_frontend/features/power/repository/power_repository.dart';
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_bloc.dart';
+import 'package:legion_frontend/features/sensors/bloc/live_sensor_event.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
@@ -1267,7 +1268,7 @@ Future<_MockDgpuRepository> _pumpPage(
   final sensorBloc = LiveSensorBloc(
     repository: sensorRepository,
     pollInterval: const Duration(days: 1),
-  );
+  )..add(const LiveSensorStarted(scope: LiveSensorScope.gpu));
   if (powerRepository == null) {
     final repository = _MockPowerRepository();
     when(repository.loadSnapshot).thenAnswer((_) async => _powerSnapshot);
