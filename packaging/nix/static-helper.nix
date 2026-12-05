@@ -5,7 +5,7 @@
   ninja,
   pkg-config,
   glib,
-  util-linux,
+  util-linuxMinimal,
 }:
 stdenv.mkDerivation {
   pname = "legion-control-helper-static";
@@ -21,7 +21,8 @@ stdenv.mkDerivation {
   ];
   buildInputs = [
     glib
-    util-linux
+    # Match GLib's libmount dependency without pulling in shadow or libbsd.
+    util-linuxMinimal
   ];
   cmakeDir = "../control";
   cmakeFlags = [
