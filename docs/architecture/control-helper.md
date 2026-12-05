@@ -35,13 +35,16 @@ Nix on another distribution can supply the desktop package. Driver setup and
 helper integration need testing on that host.
 
 The AppImage runs the UI as the current user. Readable sysfs data stays
-unprivileged. When a write needs authorization, the flow is:
+unprivileged. Routine, reversible hardware toggles dispatch directly; risky,
+disruptive, or launch-time changes confirm first in the app. When a write needs
+authorization and no helper session is active, the flow is:
 
-1. Explain that administrator access lasts for this app session.
-2. Ask the host's Polkit agent to authorize the fixed control helper.
-3. Connect this app instance to that helper over a private D-Bus connection.
-4. Send the existing typed `LegionControl1` operations.
-5. End the helper and its backend processes when the connection ends.
+1. Ask the host's Polkit agent to authorize the fixed control helper for this
+   app session.
+2. Connect this app instance to that helper over a private D-Bus connection.
+3. Send the existing typed `LegionControl1` operations (reusing the active
+   helper until the app closes or the session expires).
+4. End the helper and its backend processes when the connection ends.
 
 A denied request, incompatible helper, or failed backend command must not
 trigger a second privilege mechanism automatically.

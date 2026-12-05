@@ -6,6 +6,7 @@ import '../../../core/models/app_failure.dart';
 import '../../../core/providers/window_polling.dart';
 import '../../../core/models/gpu_process_scan.dart';
 import '../models/graphics_mode.dart';
+import '../models/graphics_switch_failure.dart';
 import '../repository/dgpu_repository.dart';
 import 'dgpu_event.dart';
 import 'dgpu_state.dart';
@@ -150,6 +151,12 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
       emit,
       showLoading: false,
       actionErrorMessage: actionErrorMessage,
+      resolveActionError: (error, status) => resolveGraphicsSwitchFailure(
+        failure: error,
+        requestedMode: event.mode,
+        triedLive: event.tryLive,
+        status: status,
+      ),
       requireGraphicsModeStatus: true,
       force: true,
       clearApplying: true,
@@ -226,6 +233,8 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
     required bool showLoading,
     String? noticeMessage,
     AppFailure? actionErrorMessage,
+    AppFailure Function(AppFailure error, GraphicsModeStatus? status)?
+    resolveActionError,
     bool requireGraphicsModeStatus = false,
     bool force = false,
     bool preserveError = false,
@@ -247,6 +256,13 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
         _reloadGraphicsMode(emit, afterWrite: requireGraphicsModeStatus),
       ]);
       if (isClosed || emit.isDone) return;
+      final resolvedError = actionErrorMessage == null
+          ? null
+          : resolveActionError?.call(
+                  actionErrorMessage,
+                  state.graphicsModeStatus,
+                ) ??
+                actionErrorMessage;
       final updated = state.copyWith(
         isLoading: false,
         isApplying: clearApplying ? false : state.isApplying,
@@ -254,9 +270,7 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
         noticeMessage: noticeMessage,
       );
       emit(
-        preserveError
-            ? updated
-            : updated.copyWith(errorMessage: actionErrorMessage),
+        preserveError ? updated : updated.copyWith(errorMessage: resolvedError),
       );
     } catch (error) {
       if (isClosed || emit.isDone) return;

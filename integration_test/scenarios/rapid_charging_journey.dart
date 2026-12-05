@@ -16,22 +16,11 @@ import '../support/journey.dart';
 import '../support/safe_app.dart';
 
 void main() {
-  testWidgets('rapid charging cancels, applies, and refreshes across pages', (
+  testWidgets('rapid charging applies and refreshes across pages', (
     tester,
   ) async {
     // On battery, this is a saved preference, not a claim that charging started.
     final app = await _launch(tester);
-    await _openConfirmation(tester, enabled: true);
-    expect(app.authorizations, 0);
-    expect(app.rapidChargingRequests, isEmpty);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(_switch(tester).value, isFalse);
-    expect(app.authorizations, 0);
-    expect(app.rapidChargingRequests, isEmpty);
-    expect(app.rapidChargingWrites, isEmpty);
-    expect(await app.rapidChargingFile.readAsString(), '0\n');
-
     await _apply(tester, enabled: true);
     await _waitForReadback(tester, enabled: true);
     expect(app.rapidChargingRequests, [true]);
@@ -208,33 +197,24 @@ Future<void> _navigate(WidgetTester tester, String label, Type page) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _openConfirmation(
-  WidgetTester tester, {
-  required bool enabled,
-}) async {
+Future<void> _apply(WidgetTester tester, {required bool enabled}) async {
   final control = switchInCard('Rapid charge');
   await tester.ensureVisible(control);
   await tester.pumpAndSettle();
   expect(_switch(tester).value, !enabled);
   await tester.tap(control);
-  await tester.pumpAndSettle();
-  expect(
-    find.text('Set rapid charging'),
-    findsOneWidget,
-  );
-}
-
-Future<void> _apply(WidgetTester tester, {required bool enabled}) async {
-  await _openConfirmation(tester, enabled: enabled);
-  await tester.tap(find.text('Apply'));
   await tester.pump();
+  expect(find.text('Set rapid charging'), findsNothing);
 }
 
 Future<void> _waitForReadback(WidgetTester tester, {required bool enabled}) =>
     waitFor(
       tester,
       () =>
-          !_container(tester, DashboardPage).read(batteryBlocProvider).isApplying &&
+          !_container(
+            tester,
+            DashboardPage,
+          ).read(batteryBlocProvider).isApplying &&
           _switch(tester).value == enabled,
       description: 'confirmed rapid-charging readback on the Dashboard',
     );

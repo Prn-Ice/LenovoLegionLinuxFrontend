@@ -10,7 +10,13 @@ import '../models/dgpu_snapshot.dart';
 import '../models/graphics_mode.dart';
 
 class DgpuRepositoryException extends AppFailure {
-  const DgpuRepositoryException(super.message, {super.kind, super.details});
+  const DgpuRepositoryException(
+    super.message, {
+    super.kind,
+    super.facts,
+    super.sections,
+    super.details,
+  });
 }
 
 class DgpuRepository extends PrivilegedRepository {
@@ -147,47 +153,185 @@ class DgpuRepository extends PrivilegedRepository {
         timeout: Duration(seconds: tryLive ? 115 : 45),
       );
     } on LegionBridgeException catch (error) {
+      final diagnostics = error.rawOutput.isNotEmpty
+          ? error.rawOutput
+          : error.details;
       switch (error.code) {
         case LegionBridgeErrorCode.graphicsBlocked:
           throw DgpuRepositoryException(
             tryLive
-                ? 'Close apps using NVIDIA graphics or HDMI audio and disconnect '
-                      'displays driven by NVIDIA, then choose Try again now. '
-                      'If your desktop session still holds NVIDIA open, switch '
-                      'at restart or sign out and switch from a text console.'
-                : '${mode.label} was not applied. Close applications using NVIDIA '
-                      'graphics and disconnect external displays, then try again. '
-                      'If the desktop is using NVIDIA graphics, log out and switch '
-                      'modes from a text console.',
+                ? 'The NVIDIA GPU is still in use, so Legion could not disconnect it.'
+                : '${mode.label} was not applied because apps or displays are still using NVIDIA graphics.',
             kind: AppFailureKind.graphicsBlocked,
-            details: error.details,
+            sections: [
+              AppFailureSection(
+                heading: 'What you can do',
+                steps: tryLive
+                    ? const [
+                        AppFailureStep(
+                          lead: 'Try again now',
+                          text: 'Close apps using NVIDIA graphics or HDMI audio, disconnect displays plugged into NVIDIA, then choose Try again now.',
+                        ),
+                        AppFailureStep(
+                          lead: 'Switch at restart or sign out',
+                          text: 'If your desktop session still holds NVIDIA open, switch at restart or sign out and switch from a text console.',
+                        ),
+                      ]
+                    : const [
+                        AppFailureStep(
+                          lead: 'Close NVIDIA apps and displays',
+                          text: 'Close applications using NVIDIA graphics and disconnect external displays, then try again.',
+                        ),
+                        AppFailureStep(
+                          lead: 'Use a text console',
+                          text: 'If your desktop session is using NVIDIA graphics, sign out and switch modes from a text console.',
+                        ),
+                      ],
+              ),
+            ],
+            details: diagnostics,
           );
         case LegionBridgeErrorCode.graphicsPending:
           throw DgpuRepositoryException(
             tryLive
-                ? 'The live switch did not finish. Refresh to check the graphics mode and NVIDIA status.'
-                : 'The setting for ${mode.label} was saved, but the switch did not '
-                      'finish. Save your work and restart the laptop before trying another '
-                      'mode. If the problem continues, restore Hybrid/Switchable graphics '
-                      'in BIOS.',
+                ? 'The live switch did not finish.'
+                : 'The setting for ${mode.label} was saved, but the switch did not finish.',
             kind: AppFailureKind.graphicsPending,
-            details: error.details,
+            sections: [
+              AppFailureSection(
+                heading: 'What you can do',
+                steps: tryLive
+                    ? const [
+                        AppFailureStep(
+                          lead: 'Check current status',
+                          text: 'Use Refresh to check the graphics mode and NVIDIA GPU status.',
+                        ),
+                        AppFailureStep(
+                          lead: 'Restart if needed',
+                          text: 'If the GPU state still does not match, save your work and restart the laptop.',
+                        ),
+                      ]
+                    : const [
+                        AppFailureStep(
+                          lead: 'Restart the laptop',
+                          text: 'Save your work and restart the laptop before trying another mode.',
+                        ),
+                        AppFailureStep(
+                          lead: 'BIOS recovery',
+                          text: 'If the problem continues, restore Hybrid/Switchable graphics in BIOS.',
+                        ),
+                      ],
+              ),
+            ],
+            details: diagnostics,
           );
-        case _:
+        case LegionBridgeErrorCode.startupDenied:
           throw DgpuRepositoryException(
-            switch (error.code) {
-              LegionBridgeErrorCode.timeout =>
-                'Switching to ${mode.label} timed out. Use Refresh to check '
-                    'the current mode, then close and reopen the app before trying again.',
-              LegionBridgeErrorCode.busy =>
-                'Another hardware change is running. Wait for it to finish, '
-                    'then try switching to ${mode.label} again.',
-              _ =>
-                'Could not switch to ${mode.label}. Use Refresh to check '
-                    'the current mode before trying again.',
-            },
-            kind: AppFailure.from(error).kind,
-            details: error.details,
+            'Administrator approval was cancelled or denied, so ${mode.label} was not applied.',
+            kind: AppFailureKind.permissionDenied,
+            sections: const [
+              AppFailureSection(
+                heading: 'What you can do',
+                steps: [
+                  AppFailureStep(
+                    text: 'Try switching again and approve the administrator prompt.',
+                  ),
+                ],
+              ),
+            ],
+            details: diagnostics,
+          );
+        case LegionBridgeErrorCode.permissionDenied:
+          throw DgpuRepositoryException(
+            'Permission was denied, so ${mode.label} was not applied.',
+            kind: AppFailureKind.permissionDenied,
+            sections: const [
+              AppFailureSection(
+                heading: 'What you can do',
+                steps: [
+                  AppFailureStep(
+                    text: 'Check that a Polkit authentication agent is running, then reopen Legion before trying again.',
+                  ),
+                ],
+              ),
+            ],
+            details: diagnostics,
+          );
+        case LegionBridgeErrorCode.sessionExpired:
+          throw DgpuRepositoryException(
+            'Administrator access expired after inactivity before the switch ran.',
+            kind: AppFailureKind.unavailable,
+            sections: [
+              AppFailureSection(
+                heading: 'What you can do',
+                steps: [
+                  AppFailureStep(
+                    text:
+                        'Try switching to ${mode.label} again to request approval.',
+                  ),
+                ],
+              ),
+            ],
+            details: diagnostics,
+          );
+        case LegionBridgeErrorCode.timeout:
+          throw DgpuRepositoryException(
+            'Switching to ${mode.label} timed out.',
+            kind: AppFailureKind.timeout,
+            sections: const [
+              AppFailureSection(
+                heading: 'What you can do',
+                steps: [
+                  AppFailureStep(
+                    lead: 'Check current mode',
+                    text: 'Use Refresh to check the current graphics mode.',
+                  ),
+                  AppFailureStep(
+                    lead: 'Reopen Legion',
+                    text: 'Close and reopen the app before trying again.',
+                  ),
+                ],
+              ),
+            ],
+            details: diagnostics,
+          );
+        case LegionBridgeErrorCode.busy:
+          throw DgpuRepositoryException(
+            'Another hardware change is running.',
+            kind: AppFailureKind.busy,
+            sections: [
+              AppFailureSection(
+                heading: 'What you can do',
+                steps: [
+                  AppFailureStep(
+                    text:
+                        'Wait for it to finish, then try switching to ${mode.label} again.',
+                  ),
+                ],
+              ),
+            ],
+            details: diagnostics,
+          );
+        case LegionBridgeErrorCode.helperSetup:
+        case LegionBridgeErrorCode.unavailable:
+        case LegionBridgeErrorCode.commandFailed:
+          final kind = AppFailure.from(error).kind;
+          throw DgpuRepositoryException(
+            'Could not switch to ${mode.label}.',
+            kind: kind,
+            sections: kind == AppFailureKind.helperSetup
+                ? const []
+                : const [
+                    AppFailureSection(
+                      heading: 'What you can do',
+                      steps: [
+                        AppFailureStep(
+                          text: 'Use Refresh to check the current mode before trying again.',
+                        ),
+                      ],
+                    ),
+                  ],
+            details: diagnostics,
           );
       }
     }

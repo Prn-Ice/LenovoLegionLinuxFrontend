@@ -28,6 +28,7 @@ import 'package:legion_frontend/features/power/models/power_snapshot.dart';
 import 'package:legion_frontend/features/power/providers/power_provider.dart';
 import 'package:legion_frontend/features/power/repository/power_repository.dart';
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_bloc.dart';
+import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
@@ -43,6 +44,8 @@ class _MockPowerRepository extends Mock implements PowerRepository {}
 class _MockAnalyticsRepository extends Mock implements AnalyticsRepository {}
 
 void main() {
+  setUpAll(() => registerFallbackValue(LiveSensorScope.full));
+
   for (final (label, readback, writeFails, expectedError) in [
     ('confirms the firmware change', true, false, null),
     (
@@ -1054,6 +1057,116 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'blocked live switch that falls back to next restart shows clear warning dialog and page status in compact window',
+    (tester) async {
+      const initialStatus = GraphicsModeStatus(
+        selectedMode: GraphicsMode.hybrid,
+        effectiveState: DgpuTopology.attached,
+        expectedState: DgpuTopology.attached,
+        reconciliation: GraphicsReconciliation.settled,
+        clientInspectionComplete: false,
+        activeClients: [],
+        availableModes: GraphicsMode.values,
+        reconciliationAttempts: null,
+        supportsLiveSwitch: true,
+        bootSupport: GraphicsBootSupport(
+          enabled: true,
+          appImageEnabled: false,
+          setupUnavailable: null,
+        ),
+      );
+      const scheduledStatus = GraphicsModeStatus(
+        selectedMode: GraphicsMode.hybrid,
+        effectiveState: DgpuTopology.attached,
+        expectedState: DgpuTopology.attached,
+        reconciliation: GraphicsReconciliation.settled,
+        clientInspectionComplete: false,
+        activeClients: [],
+        availableModes: GraphicsMode.values,
+        reconciliationAttempts: null,
+        pendingMode: GraphicsMode.hybridIgpuOnly,
+        supportsLiveSwitch: true,
+        bootSupport: GraphicsBootSupport(
+          enabled: true,
+          appImageEnabled: false,
+          setupUnavailable: null,
+        ),
+      );
+
+      final repository = await _pumpPage(
+        tester,
+        width: 420,
+        height: 500,
+        processes: const [],
+        graphicsModeStatus: initialStatus,
+      );
+      var statusCalls = 0;
+      when(
+        () =>
+            repository.loadGraphicsModeStatus(required: any(named: 'required')),
+      ).thenAnswer((_) async {
+        statusCalls++;
+        return statusCalls >= 1 ? scheduledStatus : initialStatus;
+      });
+      when(
+        () => repository.setGraphicsMode(
+          GraphicsMode.hybridIgpuOnly,
+          tryLive: true,
+        ),
+      ).thenThrow(
+        const DgpuRepositoryException(
+          'The NVIDIA GPU is still in use, so Legion could not disconnect it.',
+          kind: AppFailureKind.graphicsBlocked,
+          details: 'kwin_wayland open handle',
+        ),
+      );
+
+      final action = find.byKey(
+        const ValueKey('set-graphics-hybrid-igpu-only'),
+      );
+      await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Switch mode'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppErrorDialog), findsOneWidget);
+      expect(find.text('Switch scheduled for next restart'), findsOneWidget);
+      expect(find.text('Current mode:'), findsOneWidget);
+      expect(find.text('Next restart:'), findsOneWidget);
+      expect(find.textContaining('Restart when ready:'), findsOneWidget);
+      expect(find.textContaining('Switch now instead:'), findsOneWidget);
+      expect(find.textContaining('Keep Hybrid:'), findsOneWidget);
+
+      final detailsHeading = find.text('Technical details');
+      await tester.ensureVisible(detailsHeading);
+      await tester.pumpAndSettle();
+      expect(find.text('kwin_wayland open handle').hitTestable(), findsNothing);
+
+      await tester.tap(detailsHeading);
+      await tester.pumpAndSettle();
+      final detailsText = find.text('kwin_wayland open handle');
+      await tester.ensureVisible(detailsText);
+      await tester.pumpAndSettle();
+      expect(detailsText.hitTestable(), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppErrorDialog), findsNothing);
+      expect(find.text('Restart required'), findsOneWidget);
+      expect(
+        find.text(
+          'Integrated graphics only is scheduled for your next restart.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(TextButton, 'Try again now'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<_MockDgpuRepository> _pumpPage(
@@ -1135,6 +1248,7 @@ Future<_MockDgpuRepository> _pumpPage(
     () => sensorRepository.loadSnapshot(
       baseline: any(named: 'baseline'),
       onReading: any(named: 'onReading'),
+      scope: any(named: 'scope'),
     ),
   ).thenAnswer((_) async {
     if (pendingSensors != null) return pendingSensors;

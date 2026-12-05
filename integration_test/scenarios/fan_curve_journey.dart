@@ -52,7 +52,7 @@ void main() {
     _expectNoOtherWrites(app);
   });
 
-  testWidgets('fan curve edits stay local until confirmed save and readback', (
+  testWidgets('fan curve edits stay local until save and readback', (
     tester,
   ) async {
     final app = await _launch(tester);
@@ -62,15 +62,6 @@ void main() {
     expect(await _files(app), before);
     expect(app.authorizations, 0);
     expect(app.fanCurveRequests, isEmpty);
-
-    await _openConfirmation(tester);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(app.authorizations, 0);
-    expect(app.fanCurveRequests, isEmpty);
-    expect(await _files(app), before);
-    expect(_state(tester).fanCurve, expected);
-    expect(_state(tester).fanCurveDirty, isTrue);
 
     await _apply(tester);
     await _waitForReadback(tester);
@@ -249,15 +240,12 @@ Future<FanCurve> _edit(WidgetTester tester, FanCurve original) async {
   return expected;
 }
 
-Future<void> _openConfirmation(WidgetTester tester) async {
-  await _tap(tester, _save);
-  expect(find.text('Apply fan curve'), findsOneWidget);
-}
-
 Future<void> _apply(WidgetTester tester) async {
-  await _openConfirmation(tester);
-  await tester.tap(find.text('Apply curve'));
+  await tester.ensureVisible(_save);
+  await tester.pumpAndSettle();
+  await tester.tap(_save);
   await tester.pump();
+  expect(find.text('Apply fan curve'), findsNothing);
 }
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {

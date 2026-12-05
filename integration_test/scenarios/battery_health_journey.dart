@@ -64,7 +64,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('cancel then apply battery health and read it on Battery', (
+  testWidgets('apply battery health on Dashboard and read it on Battery', (
     tester,
   ) async {
     final app = await SafeApp.create();
@@ -95,19 +95,8 @@ void main() {
     expect(tester.widget<YaruSwitch>(healthSwitch).value, isFalse);
 
     await tester.tap(healthSwitch);
-    await tester.pumpAndSettle();
-    expect(find.text('Set battery conservation'), findsOneWidget);
-    expect(app.writes, isEmpty);
-    expect(app.authorizations, 0);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(tester.widget<YaruSwitch>(healthSwitch).value, isFalse);
-    expect(app.writes, isEmpty);
-    expect(app.authorizations, 0);
-
-    await tester.tap(healthSwitch);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Apply'));
+    await tester.pump();
+    expect(find.text('Set battery conservation'), findsNothing);
     await waitFor(
       tester,
       () => tester.widget<YaruSwitch>(healthSwitch).value,

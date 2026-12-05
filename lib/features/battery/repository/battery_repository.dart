@@ -42,6 +42,7 @@ class BatteryRepository extends PrivilegedRepository {
       _sysfsService.readBatteryManufacturer(),
       _sysfsService.readBatteryModelName(),
       _sysfsService.readBatterySerialNumber(),
+      _sysfsService.readOnPowerSupplyMode(),
     ]);
 
     final batteryConservation = results[0] as bool?;
@@ -78,6 +79,7 @@ class BatteryRepository extends PrivilegedRepository {
       manufacturer: results[12] as String?,
       modelName: results[13] as String?,
       serialNumber: results[14] as String?,
+      onPowerSupply: results[15] as bool?,
     );
   }
 

@@ -22,6 +22,7 @@ import '../../power/bloc/power_event.dart';
 import '../../power/providers/power_provider.dart';
 import '../../sensors/bloc/live_sensor_bloc.dart';
 import '../../sensors/bloc/live_sensor_event.dart';
+import '../../sensors/models/live_sensor_scope.dart';
 import '../../sensors/models/live_sensor_snapshot.dart';
 import '../../sensors/providers/live_sensor_provider.dart';
 import '../bloc/dgpu_bloc.dart';
@@ -52,7 +53,7 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
       final sensorBloc = ref.read(liveSensorBlocProvider.bloc);
       _sensorBloc = sensorBloc;
       sensorBloc
-        ..add(const LiveSensorStarted())
+        ..add(const LiveSensorStarted(scope: LiveSensorScope.gpu))
         ..add(const LiveSensorIgpuProcessesRequested());
       ref.read(analyticsBlocProvider.bloc).add(const AnalyticsStarted());
     });

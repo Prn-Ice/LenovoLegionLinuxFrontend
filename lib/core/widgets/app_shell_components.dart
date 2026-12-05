@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:yaru/yaru.dart';
 
 import '../models/app_failure.dart';
+import 'metric_text.dart';
 
 class AppPageBody extends StatelessWidget {
   const AppPageBody({
@@ -172,12 +173,30 @@ class _AppErrorDialogState extends State<AppErrorDialog> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final errorKind = AppFailure.from(widget.message).kind;
-    final title = switch (errorKind) {
-      AppFailureKind.helperSetup => 'Administrator access needs setup',
-      AppFailureKind.graphicsBlocked => 'Graphics mode was not changed',
-      AppFailureKind.graphicsPending => 'Graphics mode switch incomplete',
-      _ => 'Action could not be completed',
+    final failure = AppFailure.from(widget.message);
+    final errorKind = failure.kind;
+    final (title, icon, iconColor) = switch (errorKind) {
+      AppFailureKind.helperSetup => (
+        'Administrator access needs setup',
+        Icons.error_outline,
+        scheme.error,
+      ),
+      AppFailureKind.graphicsScheduledForRestart => (
+        'Switch scheduled for next restart',
+        YaruIcons.warning,
+        scheme.warning,
+      ),
+      AppFailureKind.graphicsBlocked => (
+        'Graphics mode was not changed',
+        Icons.error_outline,
+        scheme.error,
+      ),
+      AppFailureKind.graphicsPending => (
+        'Graphics mode switch incomplete',
+        Icons.error_outline,
+        scheme.error,
+      ),
+      _ => ('Action could not be completed', Icons.error_outline, scheme.error),
     };
 
     return AlertDialog(
@@ -185,13 +204,19 @@ class _AppErrorDialogState extends State<AppErrorDialog> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline, size: 20, color: scheme.error),
+            Icon(icon, size: 20, color: iconColor),
             const SizedBox(width: 8),
             Flexible(child: Text(title)),
           ],
         ),
       ),
       titlePadding: EdgeInsets.zero,
+      contentPadding: const EdgeInsets.fromLTRB(
+        kYaruPagePadding,
+        kYaruPagePadding,
+        kYaruPagePadding,
+        0,
+      ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
         child: SingleChildScrollView(
@@ -200,12 +225,13 @@ class _AppErrorDialogState extends State<AppErrorDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: errorKind == AppFailureKind.helperSetup
-                  ? _buildHelperSetupContent(context)
-                  : _buildFailureContent(context),
+                  ? _buildHelperSetupContent(context, failure)
+                  : _buildFailureContent(context, failure),
             ),
           ),
         ),
       ),
+      actionsPadding: const EdgeInsets.all(kYaruPagePadding),
       actions: [
         TextButton.icon(
           onPressed: _copyDetails,
@@ -223,26 +249,69 @@ class _AppErrorDialogState extends State<AppErrorDialog> {
     );
   }
 
-  List<Widget> _buildFailureContent(BuildContext context) {
-    final failure = AppFailure.from(widget.message);
+  List<Widget> _buildFailureContent(BuildContext context, AppFailure failure) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
     final details = failure.details;
+    final hasDetails =
+        details != null &&
+        details.trim().isNotEmpty &&
+        !failure.message.contains(details);
+
     return [
       Text(failure.message),
-      if (details != null &&
-          details.trim().isNotEmpty &&
-          !failure.message.contains(details)) ...[
+      if (failure.facts.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        _FailureFactsCard(
+          facts: failure.facts,
+          accentColor:
+              failure.kind == AppFailureKind.graphicsScheduledForRestart
+              ? scheme.warning
+              : null,
+        ),
+      ],
+      for (final section in failure.sections) ...[
         const SizedBox(height: 16),
         Text(
-          'Technical details',
-          style: Theme.of(context).textTheme.titleSmall,
+          section.heading,
+          style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 6),
-        Text(details),
+        if (section.body case final body? when body.trim().isNotEmpty) ...[
+          Text(body),
+          if (section.steps.isNotEmpty) const SizedBox(height: 6),
+        ],
+        for (var i = 0; i < section.steps.length; i++) ...[
+          if (i > 0) const SizedBox(height: 6),
+          _FailureStepRow(step: section.steps[i]),
+        ],
+      ],
+      if (hasDetails) ...[
+        const SizedBox(height: 16),
+        if (failure.kind == AppFailureKind.graphicsScheduledForRestart)
+          YaruExpandable(
+            isExpanded: false,
+            expandIconSemanticLabel: 'Toggle technical details',
+            expandButtonPosition: YaruExpandableButtonPosition.end,
+            header: Text('Technical details', style: textTheme.titleSmall),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: _TechnicalDetailsBox(text: details),
+            ),
+          )
+        else ...[
+          Text('Technical details', style: textTheme.titleSmall),
+          const SizedBox(height: 6),
+          _TechnicalDetailsBox(text: details),
+        ],
       ],
     ];
   }
 
-  List<Widget> _buildHelperSetupContent(BuildContext context) => [
+  List<Widget> _buildHelperSetupContent(
+    BuildContext context,
+    AppFailure failure,
+  ) => [
     const Text(
       'Administrator access could not be established. The requested action did not complete. Recheck the current settings before retrying.',
     ),
@@ -255,7 +324,7 @@ class _AppErrorDialogState extends State<AppErrorDialog> {
     const SizedBox(height: 16),
     Text('Technical details', style: Theme.of(context).textTheme.titleSmall),
     const SizedBox(height: 6),
-    Text(AppFailure.from(widget.message).displayText),
+    _TechnicalDetailsBox(text: failure.displayText),
   ];
   Future<void> _copyDetails() async {
     if (mounted) setState(() => _detailsCopied = true);
@@ -267,6 +336,128 @@ class _AppErrorDialogState extends State<AppErrorDialog> {
       if (mounted) setState(() => _detailsCopied = false);
       rethrow;
     }
+  }
+}
+
+class _FailureFactsCard extends StatelessWidget {
+  const _FailureFactsCard({required this.facts, this.accentColor});
+
+  final List<AppFailureFact> facts;
+  final Color? accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return SizedBox(
+      width: double.infinity,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color:
+                accentColor?.withValues(alpha: 0.35) ??
+                scheme.onSurface.withValues(alpha: 0.08),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < facts.length; i++) ...[
+                if (i > 0) const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '${facts[i].label}:',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurface.withValues(alpha: 0.65),
+                      ),
+                    ),
+                    Text(
+                      facts[i].value,
+                      style: textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FailureStepRow extends StatelessWidget {
+  const _FailureStepRow({required this.step});
+
+  final AppFailureStep step;
+
+  @override
+  Widget build(BuildContext context) {
+    final bodyStyle = DefaultTextStyle.of(context).style;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(padding: EdgeInsets.only(right: 8), child: Text('•')),
+        Expanded(
+          child: step.lead != null
+              ? Text.rich(
+                  TextSpan(
+                    style: bodyStyle,
+                    children: [
+                      TextSpan(
+                        text: '${step.lead}: ',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      TextSpan(text: step.text),
+                    ],
+                  ),
+                )
+              : Text(step.text),
+        ),
+      ],
+    );
+  }
+}
+
+class _TechnicalDetailsBox extends StatelessWidget {
+  const _TechnicalDetailsBox({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: double.infinity,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: scheme.onSurface.withValues(alpha: 0.08)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Text(
+            text,
+            style: monoMetaStyle(
+              scheme,
+              color: scheme.onSurface.withValues(alpha: 0.8),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

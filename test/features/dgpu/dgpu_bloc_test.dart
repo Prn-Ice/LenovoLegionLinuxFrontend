@@ -365,6 +365,117 @@ void main() {
     await bloc.stream.firstWhere((state) => !state.isApplying);
     expect(bloc.state.applyingGraphicsMode, isNull);
   });
+
+  blocTest<DgpuBloc, DgpuState>(
+    'promotes a blocked live switch to graphicsScheduledForRestart when status schedules next restart',
+    build: () {
+      when(
+        () => repo.setGraphicsMode(GraphicsMode.hybridIgpuOnly, tryLive: true),
+      ).thenThrow(
+        const DgpuRepositoryException(
+          'The NVIDIA GPU is still in use, so Legion could not disconnect it.',
+          kind: AppFailureKind.graphicsBlocked,
+          details: 'kwin_wayland open handle',
+        ),
+      );
+      when(() => repo.loadGraphicsModeStatus(required: true)).thenAnswer(
+        (_) async => const GraphicsModeStatus(
+          selectedMode: GraphicsMode.hybrid,
+          effectiveState: DgpuTopology.attached,
+          expectedState: DgpuTopology.attached,
+          reconciliation: GraphicsReconciliation.settled,
+          clientInspectionComplete: false,
+          activeClients: [],
+          availableModes: GraphicsMode.values,
+          reconciliationAttempts: null,
+          pendingMode: GraphicsMode.hybridIgpuOnly,
+          supportsLiveSwitch: true,
+          bootSupport: GraphicsBootSupport(
+            enabled: true,
+            appImageEnabled: false,
+            setupUnavailable: null,
+          ),
+        ),
+      );
+      return DgpuBloc(repository: repo);
+    },
+    seed: () => _loadedState().copyWith(graphicsModeStatus: _liveHybridStatus),
+    act: (bloc) => bloc.add(
+      const DgpuGraphicsModeSetRequested(
+        GraphicsMode.hybridIgpuOnly,
+        tryLive: true,
+      ),
+    ),
+    verify: (bloc) {
+      final failure = bloc.state.errorMessage!;
+      expect(failure.kind, AppFailureKind.graphicsScheduledForRestart);
+      expect(failure.facts, const [
+        AppFailureFact(label: 'Current mode', value: 'Hybrid'),
+        AppFailureFact(
+          label: 'Next restart',
+          value: 'Integrated graphics only',
+        ),
+      ]);
+      expect(failure.details, 'kwin_wayland open handle');
+    },
+  );
+
+  blocTest<DgpuBloc, DgpuState>(
+    'keeps graphicsBlocked with boot-support facts when live switch does not schedule restart',
+    build: () {
+      when(
+        () => repo.setGraphicsMode(GraphicsMode.hybridIgpuOnly, tryLive: true),
+      ).thenThrow(
+        const DgpuRepositoryException(
+          'The NVIDIA GPU is still in use, so Legion could not disconnect it.',
+          kind: AppFailureKind.graphicsBlocked,
+          details: 'kwin_wayland open handle',
+        ),
+      );
+      when(() => repo.loadGraphicsModeStatus(required: true)).thenAnswer(
+        (_) async => const GraphicsModeStatus(
+          selectedMode: GraphicsMode.hybrid,
+          effectiveState: DgpuTopology.attached,
+          expectedState: DgpuTopology.attached,
+          reconciliation: GraphicsReconciliation.settled,
+          clientInspectionComplete: false,
+          activeClients: [],
+          availableModes: GraphicsMode.values,
+          reconciliationAttempts: null,
+          pendingMode: null,
+          supportsLiveSwitch: true,
+          bootSupport: GraphicsBootSupport(
+            enabled: false,
+            appImageEnabled: false,
+            setupUnavailable: null,
+          ),
+        ),
+      );
+      return DgpuBloc(repository: repo);
+    },
+    seed: () => _loadedState().copyWith(graphicsModeStatus: _liveHybridStatus),
+    act: (bloc) => bloc.add(
+      const DgpuGraphicsModeSetRequested(
+        GraphicsMode.hybridIgpuOnly,
+        tryLive: true,
+      ),
+    ),
+    verify: (bloc) {
+      final failure = bloc.state.errorMessage!;
+      expect(failure.kind, AppFailureKind.graphicsBlocked);
+      expect(failure.facts, const [
+        AppFailureFact(label: 'Current mode', value: 'Hybrid'),
+        AppFailureFact(
+          label: 'Next restart',
+          value: 'Startup support not set up',
+        ),
+      ]);
+      expect(failure.sections.single.steps.map((step) => step.lead), [
+        'Try again now',
+        'Set up restart switching',
+      ]);
+    },
+  );
 }
 
 const _liveHybridStatus = GraphicsModeStatus(

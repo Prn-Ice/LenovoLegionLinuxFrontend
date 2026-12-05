@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:legion_frontend/app/app.dart';
+import 'package:legion_frontend/core/providers/platform_profile_provider.dart';
 import 'package:legion_frontend/core/providers/system_services_provider.dart';
 import 'package:legion_frontend/features/battery/models/battery_snapshot.dart';
 import 'package:legion_frontend/features/battery/providers/battery_provider.dart';
@@ -12,6 +13,7 @@ import 'package:legion_frontend/features/battery/repository/battery_repository.d
 import 'package:legion_frontend/features/dashboard/models/dashboard_snapshot.dart';
 import 'package:legion_frontend/features/dashboard/providers/dashboard_provider.dart';
 import 'package:legion_frontend/features/dashboard/repository/dashboard_repository.dart';
+import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
@@ -54,24 +56,30 @@ class _FakeDashboardRepository implements DashboardRepository {
 }
 
 class _FakeBatteryRepository implements BatteryRepository {
+  _FakeBatteryRepository({this.snapshot});
+
+  final BatterySnapshot? snapshot;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 
   @override
-  Future<BatterySnapshot> loadSnapshot() async => const BatterySnapshot(
-    batteryConservationEnabled: null,
-    batteryConservationSupported: false,
-    rapidChargingEnabled: null,
-    rapidChargingSupported: false,
-    batteryPercent: null,
-    batteryCharging: null,
-    batteryPowerDrawW: null,
-    cycleCounts: null,
-    fullCapacityWh: null,
-    designCapacityWh: null,
-    currentCapacityWh: null,
-    batteryTempC: null,
-  );
+  Future<BatterySnapshot> loadSnapshot() async =>
+      snapshot ??
+      const BatterySnapshot(
+        batteryConservationEnabled: null,
+        batteryConservationSupported: false,
+        rapidChargingEnabled: null,
+        rapidChargingSupported: false,
+        batteryPercent: null,
+        batteryCharging: null,
+        batteryPowerDrawW: null,
+        cycleCounts: null,
+        fullCapacityWh: null,
+        designCapacityWh: null,
+        currentCapacityWh: null,
+        batteryTempC: null,
+      );
 }
 
 class _FakeLiveSensorRepository implements LiveSensorRepository {
@@ -79,6 +87,7 @@ class _FakeLiveSensorRepository implements LiveSensorRepository {
   Future<LiveSensorSnapshot> loadSnapshot({
     LiveSensorSnapshot? baseline,
     void Function(LiveSensorSnapshot)? onReading,
+    LiveSensorScope scope = LiveSensorScope.full,
   }) async => LiveSensorSnapshot.initial();
 
   @override
@@ -226,7 +235,7 @@ final _devicesRepository = _FakeDevicesRepository();
 final _displayRepository = _FakeDisplayRepository();
 final _automationRepository = _FakeAutomationRepository();
 
-Widget _testApp() => ProviderScope(
+Widget _testApp({BatteryRepository? batteryRepository}) => ProviderScope(
   overrides: [
     openRgbServiceProvider.overrideWithValue(_NoRgb()),
     spectrumRgbRepositoryProvider.overrideWithValue(_NoNative()),
@@ -237,11 +246,14 @@ Widget _testApp() => ProviderScope(
     legionSysfsServiceProvider.overrideWith(
       (_) => throw StateError('Shell tests must not read host sysfs'),
     ),
+    platformProfileProvider.overrideWith((ref) async => null),
     legionControlClientProvider.overrideWith(
       (_) => throw StateError('Shell tests must not connect to system D-Bus'),
     ),
     dashboardRepositoryProvider.overrideWithValue(_FakeDashboardRepository()),
-    batteryRepositoryProvider.overrideWithValue(_FakeBatteryRepository()),
+    batteryRepositoryProvider.overrideWithValue(
+      batteryRepository ?? _FakeBatteryRepository(),
+    ),
     liveSensorRepositoryProvider.overrideWithValue(_FakeLiveSensorRepository()),
     aboutRepositoryProvider.overrideWithValue(_aboutRepository),
     analyticsRepositoryProvider.overrideWithValue(_analyticsRepository),
@@ -387,5 +399,51 @@ void main() {
     tester.binding.handleMetricsChanged();
     await tester.pump();
     expect(find.byType(AutomationPage), findsOneWidget);
+  });
+
+  testWidgets('sidebar footer shows AC status without keeping Dashboard alive off Dashboard', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final batteryRepo = _FakeBatteryRepository(
+      snapshot: const BatterySnapshot(
+        batteryConservationEnabled: false,
+        batteryConservationSupported: true,
+        rapidChargingEnabled: false,
+        rapidChargingSupported: true,
+        batteryPercent: 38,
+        batteryCharging: false,
+        batteryPowerDrawW: 12,
+        cycleCounts: 10,
+        fullCapacityWh: 60,
+        designCapacityWh: 60,
+        currentCapacityWh: 22.8,
+        batteryTempC: 30,
+        onPowerSupply: false,
+      ),
+    );
+    await tester.pumpWidget(_testApp(batteryRepository: batteryRepo));
+    await tester.pump(Duration.zero);
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('On battery'), findsOneWidget);
+    expect(find.textContaining('38%'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(LegionFrontendApp)),
+    );
+    expect(container.read(dashboardBlocProvider.exists), isTrue);
+
+    await tester.tap(find.text('Settings').first);
+    await tester.pumpAndSettle();
+    // Wait past Riverpod's auto-dispose scheduling after leaving Dashboard.
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byType(SettingsPage), findsOneWidget);
+    expect(container.read(dashboardBlocProvider.exists), isFalse);
+    expect(find.text('On battery'), findsOneWidget);
   });
 }

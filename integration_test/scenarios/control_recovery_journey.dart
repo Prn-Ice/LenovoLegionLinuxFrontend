@@ -123,8 +123,6 @@ Future<SafeApp> launchApp(WidgetTester tester) async {
 
 Future<void> applyBatteryHealth(WidgetTester tester, Finder control) async {
   await tester.tap(control);
-  await tester.pumpAndSettle();
-  expect(find.text('Set battery conservation'), findsOneWidget);
-  await tester.tap(find.text('Apply'));
   await tester.pump();
+  expect(find.text('Set battery conservation'), findsNothing);
 }

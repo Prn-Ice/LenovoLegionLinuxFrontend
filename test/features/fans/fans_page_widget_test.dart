@@ -21,6 +21,7 @@ import 'package:legion_frontend/features/fans/view/fan_cooling_deck.dart';
 import 'package:legion_frontend/features/fans/view/fan_curve_editor.dart';
 import 'package:legion_frontend/features/fans/view/fans_page.dart';
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_bloc.dart';
+import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
@@ -37,6 +38,8 @@ class _MockLiveSensorRepository extends Mock implements LiveSensorRepository {}
 class _MockAnalyticsRepository extends Mock implements AnalyticsRepository {}
 
 void main() {
+  setUpAll(() => registerFallbackValue(LiveSensorScope.full));
+
   testWidgets(
     'speed-only firmware shows the step chart and both live fan readings',
     (tester) async {
@@ -382,33 +385,46 @@ void main() {
     expect(find.text('Silent'), findsNothing);
   });
 
-  testWidgets('preset selection survives canceled privilege confirmation', (
-    tester,
-  ) async {
-    final harness = await _pumpPage(tester, width: 800);
-
-    await tester.tap(find.text('Aggressive'));
-    await _pumpDialog(tester);
-    expect(find.text('Apply Aggressive preset'), findsOneWidget);
-
-    await tester.tap(find.text('Cancel'));
-    await _pumpDialog(tester);
-
-    expect(harness.fansBloc.state.selectedPreset, 'performance-ac');
-    verifyNever(() => harness.fansRepository.applyPreset(any()));
-  });
-
-  testWidgets('preset chip applies the matching context preset', (
+  testWidgets('preset chip applies the matching context preset directly', (
     tester,
   ) async {
     final harness = await _pumpPage(tester, width: 800);
 
     await tester.tap(find.text('Balanced'));
-    await _pumpDialog(tester);
-    await tester.tap(find.text('Apply preset'));
+    await tester.pump();
+
+    expect(find.text('Apply Balanced preset'), findsNothing);
+    verify(() => harness.fansRepository.applyPreset('balanced-ac')).called(1);
+  });
+
+  testWidgets('fan controller lock confirms before dispatching', (
+    tester,
+  ) async {
+    final harness = await _pumpPage(tester, width: 800);
+    when(() => harness.fansRepository.setLockFanController(true))
+        .thenAnswer((_) async {});
+
+    final lockSwitch = find.descendant(
+      of: find.byKey(const ValueKey('lock-fan-controller')),
+      matching: find.byType(YaruSwitch),
+    );
+    await tester.ensureVisible(lockSwitch);
+    await tester.pump();
+    await tester.tap(lockSwitch);
     await _pumpDialog(tester);
 
-    verify(() => harness.fansRepository.applyPreset('balanced-ac')).called(1);
+    expect(find.text('Change fan controller lock'), findsOneWidget);
+    verifyNever(() => harness.fansRepository.setLockFanController(any()));
+
+    await tester.tap(find.text('Cancel'));
+    await _pumpDialog(tester);
+    verifyNever(() => harness.fansRepository.setLockFanController(any()));
+
+    await tester.tap(lockSwitch);
+    await _pumpDialog(tester);
+    await tester.tap(find.text('Apply'));
+    await _pumpDialog(tester);
+    verify(() => harness.fansRepository.setLockFanController(true)).called(1);
   });
 
   testWidgets('editing a fan curve preserves the app interaction accent', (
@@ -686,6 +702,7 @@ Future<_PageHarness> _pumpPage(
     () => sensorRepository.loadSnapshot(
       baseline: any(named: 'baseline'),
       onReading: any(named: 'onReading'),
+      scope: any(named: 'scope'),
     ),
   ).thenAnswer((_) async => sensors ?? _sensorSnapshot());
 

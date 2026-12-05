@@ -2,6 +2,7 @@ import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/models/app_failure.dart';
 import '../../../core/providers/window_polling.dart';
+import '../models/live_sensor_scope.dart';
 import '../models/live_sensor_snapshot.dart';
 import '../repository/live_sensor_repository.dart';
 import 'live_sensor_event.dart';
@@ -24,6 +25,7 @@ class LiveSensorBloc extends Bloc<LiveSensorEvent, LiveSensorState> {
 
   final PollingSchedule _polling;
   void Function()? _stopPolling;
+  LiveSensorScope _scope = LiveSensorScope.full;
   bool _started = false;
   bool _refreshInFlight = false;
   bool _collectIgpuProcesses = false;
@@ -34,8 +36,17 @@ class LiveSensorBloc extends Bloc<LiveSensorEvent, LiveSensorState> {
     LiveSensorStarted event,
     Emitter<LiveSensorState> emit,
   ) async {
-    if (_started) return;
+    if (_started) {
+      if (event.scope == _scope) return;
+      final previous = _scope;
+      _scope = event.scope;
+      if (_polling.isEnabled && previous != LiveSensorScope.full) {
+        await _reload(emit);
+      }
+      return;
+    }
     _started = true;
+    _scope = event.scope;
     _stopPolling = _polling.every(_pollInterval, () {
       if (!isClosed) add(const LiveSensorTicked());
     });
@@ -66,6 +77,7 @@ class LiveSensorBloc extends Bloc<LiveSensorEvent, LiveSensorState> {
 
       final snapshot = await _repository.loadSnapshot(
         baseline: state.isLoading ? null : state.snapshot,
+        scope: _scope,
         onReading: (readings) {
           if (!isClosed && !emit.isDone) {
             emit(state.copyWith(snapshot: mergeIgpuProcesses(readings)));

@@ -11,6 +11,7 @@ import '../../../core/widgets/surface_card.dart';
 import '../../dashboard/widgets/mode_hero.dart';
 import '../../dashboard/widgets/quick_controls.dart';
 import '../../sensors/bloc/live_sensor_event.dart';
+import '../../sensors/models/live_sensor_scope.dart';
 import '../../sensors/providers/live_sensor_provider.dart';
 import '../bloc/cpu_activity_cubit.dart';
 import '../bloc/power_bloc.dart';
@@ -33,14 +34,15 @@ class _PowerPageState extends ConsumerState<PowerPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(liveSensorBlocProvider.bloc).add(const LiveSensorStarted());
+      ref
+          .read(liveSensorBlocProvider.bloc)
+          .add(const LiveSensorStarted(scope: LiveSensorScope.cpuPower));
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(powerBlocProvider);
-    final sensors = ref.watch(liveSensorBlocProvider).snapshot;
     final bloc = ref.read(powerBlocProvider.bloc);
     final accent = Theme.of(context).colorScheme.primary;
 
@@ -66,11 +68,15 @@ class _PowerPageState extends ConsumerState<PowerPage> {
           daemon: state.daemonSnapshot,
           cpuPolicy: state.cpuPolicy,
           currentMode: state.currentMode,
-          averageClockGhz: sensors.cpuClockGhz,
-          packagePowerW: sensors.cpuPackagePowerW,
         ),
         const SizedBox(height: 16),
-        CpuActivityCard(activity: ref.watch(cpuActivityProvider)),
+        Consumer(
+          builder: (context, ref, _) => CpuActivityCard(
+            activity: ref.watch(cpuActivityProvider),
+            onExpansionChanged: (expanded) =>
+                ref.read(cpuActivityProvider.bloc).setExpanded(expanded),
+          ),
+        ),
         const SizedBox(height: 16),
         _PowerLimitsCard(
           readings: state.powerLimits,
@@ -235,26 +241,33 @@ class _PowerLimitValueDialogState extends State<_PowerLimitValueDialog> {
   }
 }
 
-class _CpuPolicyDetailsCard extends StatelessWidget {
+class _CpuPolicyDetailsCard extends ConsumerWidget {
   const _CpuPolicyDetailsCard({
     required this.daemon,
     required this.cpuPolicy,
     required this.currentMode,
-    required this.averageClockGhz,
-    required this.packagePowerW,
   });
 
   final PowerProfilesDaemonSnapshot? daemon;
   final CpuPolicySnapshot? cpuPolicy;
   final PowerMode? currentMode;
-  final double? averageClockGhz;
-  final double? packagePowerW;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final facts = _facts();
+    final live = ref.watch(
+      liveSensorBlocProvider.select(
+        (s) => (
+          clock: s.snapshot.cpuClockGhz,
+          power: s.snapshot.cpuPackagePowerW,
+        ),
+      ),
+    );
+    final facts = _facts(
+      averageClockGhz: live.clock,
+      packagePowerW: live.power,
+    );
 
     return SurfaceCard(
       key: const ValueKey('cpu-policy-details-card'),
@@ -298,7 +311,10 @@ class _CpuPolicyDetailsCard extends StatelessWidget {
     );
   }
 
-  List<({String label, String value})> _facts() {
+  List<({String label, String value})> _facts({
+    required double? averageClockGhz,
+    required double? packagePowerW,
+  }) {
     final facts = <({String label, String value})>[];
     final daemonSnapshot = daemon;
     final policy = cpuPolicy;
@@ -309,13 +325,13 @@ class _CpuPolicyDetailsCard extends StatelessWidget {
       label: 'Average clock',
       value: averageClockGhz == null
           ? 'Unavailable'
-          : '${averageClockGhz!.toStringAsFixed(2)} GHz',
+          : '${averageClockGhz.toStringAsFixed(2)} GHz',
     ));
     facts.add((
       label: 'CPU package power',
       value: packagePowerW == null
           ? 'Unavailable'
-          : '${packagePowerW!.toStringAsFixed(1)} W',
+          : '${packagePowerW.toStringAsFixed(1)} W',
     ));
 
     if (daemonSnapshot != null) {
