@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:legion_frontend/features/sensors/bloc/live_sensor_event.dart';
+import 'package:legion_frontend/features/navigation/bloc/navigation_event.dart';
+import 'package:legion_frontend/features/navigation/models/app_section.dart';
+import 'package:legion_frontend/features/navigation/providers/navigation_provider.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
@@ -35,14 +37,12 @@ void main() {
         container.listen(liveSensorBlocProvider, (_, _) {});
         final bloc = container.read(liveSensorBlocProvider.bloc);
 
-        // Pages start the production provider's Bloc explicitly.
-        bloc.add(const LiveSensorStarted());
         await tester.pump();
         verify(
           () => repository.loadSnapshot(
             baseline: any(named: 'baseline'),
             onReading: any(named: 'onReading'),
-            scope: any(named: 'scope'),
+            scope: LiveSensorScope.full,
           ),
         ).called(1);
         expect(bloc.state.isLoading, isTrue);
@@ -71,4 +71,49 @@ void main() {
       },
     );
   }
+
+  testWidgets('starts with the active section scope and switches on navigation', (
+    tester,
+  ) async {
+    final repository = _MockLiveSensorRepository();
+    when(
+      () => repository.loadSnapshot(
+        baseline: any(named: 'baseline'),
+        onReading: any(named: 'onReading'),
+        scope: any(named: 'scope'),
+      ),
+    ).thenAnswer((_) async => LiveSensorSnapshot.initial());
+
+    final container = ProviderContainer(
+      overrides: [liveSensorRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+
+    container
+        .read(navigationBlocProvider.bloc)
+        .add(const NavigationSectionSelected(AppSection.power));
+    await tester.pump();
+
+    container.listen(liveSensorBlocProvider, (_, _) {});
+    await tester.pump();
+    verify(
+      () => repository.loadSnapshot(
+        baseline: any(named: 'baseline'),
+        onReading: any(named: 'onReading'),
+        scope: LiveSensorScope.cpuPower,
+      ),
+    ).called(1);
+
+    container
+        .read(navigationBlocProvider.bloc)
+        .add(const NavigationSectionSelected(AppSection.fans));
+    await tester.pump();
+    verify(
+      () => repository.loadSnapshot(
+        baseline: any(named: 'baseline'),
+        onReading: any(named: 'onReading'),
+        scope: LiveSensorScope.fans,
+      ),
+    ).called(1);
+  });
 }

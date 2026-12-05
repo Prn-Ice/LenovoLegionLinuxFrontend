@@ -20,6 +20,7 @@ import 'package:legion_frontend/features/devices/models/devices_snapshot.dart';
 import 'package:legion_frontend/features/devices/providers/devices_provider.dart';
 import 'package:legion_frontend/features/devices/repository/devices_repository.dart';
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_bloc.dart';
+import 'package:legion_frontend/features/sensors/bloc/live_sensor_event.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
@@ -174,6 +175,7 @@ void main() {
       ),
     );
     dashboardBloc.add(const DashboardStarted());
+    sensorsBloc.add(const LiveSensorStarted(scope: LiveSensorScope.full));
     await tester.pump();
 
     expect(find.byType(YaruCircularProgressIndicator), findsNothing);

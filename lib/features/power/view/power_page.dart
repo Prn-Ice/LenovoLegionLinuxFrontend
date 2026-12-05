@@ -10,8 +10,6 @@ import '../../../core/widgets/privileged_action_notice.dart';
 import '../../../core/widgets/surface_card.dart';
 import '../../dashboard/widgets/mode_hero.dart';
 import '../../dashboard/widgets/quick_controls.dart';
-import '../../sensors/bloc/live_sensor_event.dart';
-import '../../sensors/models/live_sensor_scope.dart';
 import '../../sensors/providers/live_sensor_provider.dart';
 import '../bloc/cpu_activity_cubit.dart';
 import '../bloc/power_bloc.dart';
@@ -22,26 +20,11 @@ import '../models/power_mode.dart';
 import '../providers/power_provider.dart';
 import 'cpu_activity_card.dart';
 
-class PowerPage extends ConsumerStatefulWidget {
+class PowerPage extends ConsumerWidget {
   const PowerPage({super.key});
 
   @override
-  ConsumerState<PowerPage> createState() => _PowerPageState();
-}
-
-class _PowerPageState extends ConsumerState<PowerPage> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref
-          .read(liveSensorBlocProvider.bloc)
-          .add(const LiveSensorStarted(scope: LiveSensorScope.cpuPower));
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(powerBlocProvider);
     final bloc = ref.read(powerBlocProvider.bloc);
     final accent = Theme.of(context).colorScheme.primary;
