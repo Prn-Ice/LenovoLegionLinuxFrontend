@@ -7,20 +7,20 @@ the project owner's **Legion Slim 7 16APH8 (82Y4, BIOS M1CN48WW)**. Not every
 feature has been verified even on that laptop. Other models and BIOS versions
 have not been tested. See [model support and recorded checks](docs/model-support.md).
 
-## Try the AppImage
+## Install
 
-Download the `.AppImage` from [Releases](https://github.com/Prn-Ice/LenovoLegionLinuxFrontend/releases).
-The current build is an **alpha prerelease** for testing. Make the downloaded file
-executable, then open it:
+Choose an installation format:
+
+- **AppImage:** Download the `.AppImage` from [Releases](https://github.com/Prn-Ice/LenovoLegionLinuxFrontend/releases) (currently an **alpha prerelease** for testing), mark it executable, and open it:
 
 ```bash
-chmod +x legion-frontend-0.1.0-alpha.2+1-x86_64.AppImage
-./legion-frontend-0.1.0-alpha.2+1-x86_64.AppImage
+chmod +x legion-frontend-0.1.0-alpha.6+1-x86_64.AppImage
+./legion-frontend-0.1.0-alpha.6+1-x86_64.AppImage
 ```
 
-Use the filename you downloaded. See the
-[AppImage guide](docs/appimage.md) for NixOS launch instructions, hardware
-requirements, checksum verification, and known issues.
+  Use the filename you downloaded. See the [AppImage guide](docs/appimage.md) for NixOS launch instructions, hardware requirements, checksum verification, and known issues.
+- **NixOS:** Add `inputs.legion.nixosModules.default` to your NixOS configuration for the full system install (app, `lsof`, iGPU-only boot unit, and post-hibernate hook), or run `nix run .#frontend`. See the [Nix guide](docs/nix.md).
+- **Debian / Ubuntu:** Download the `.deb` from [Releases](https://github.com/Prn-Ice/LenovoLegionLinuxFrontend/releases) and install it with `apt`. See the [Debian guide](docs/debian.md).
 
 ## Help wanted
 
@@ -73,23 +73,24 @@ Captured with Spectacle on my Legion Slim 7 16APH8.
 
 ## Features and readiness
 
-Summary reviewed on **2026-11-11** against code and recorded evidence; no new
-hardware checks were performed for this review. “Implemented” means the app has
-the feature, not that every hardware path is verified. We do not yet claim any feature is
-complete across Lenovo Legion models.
+Summary reviewed on **2026-12-05** against the current code, automated checks,
+and daily use on the project owner's **Legion Slim 7 16APH8 (82Y4, BIOS M1CN48WW)**
+(NixOS module in daily use; AppImage also tested). “Implemented” means the app
+has the feature; other models and BIOS versions remain untested.
 
 | Feature | Current state | Remaining limits |
 | --- | --- | --- |
-| Fan curve editor | Editor, presets, and hardware-write path implemented | Correct curve reporting and write/readback validation still need driver work on the test device. Fan RPM readings have been checked separately. |
-| Power modes | Mode selection and supported power-limit controls implemented | A controlled CPU PL1 write/readback/restore passed on the test device; other limits need validation. Verified factory-default restoration is not ready. |
-| Battery conservation and rapid charging | Both controls implemented; Dashboard and Battery share confirmed state. Conservation on/off write and readback verified on the test device | Rapid-charging writes still need hardware verification. |
-| Fn-lock and touchpad controls; camera status | Controls and read-only camera status implemented; Fn-lock write/readback/restore verified | Touchpad writes still need recorded hardware checks. The camera status file is absent on the test device; camera control is not supported. |
-| Boot logo customization | Image upload and restore paths implemented | Applying a logo, restoring it, and checking the next boot still need recorded hardware verification. |
-| GPU monitoring | NVIDIA runtime state, integrated GPU readings, compute-process list, and graphics-mode status implemented | Graphics switching is still being validated; Hybrid Auto is intentionally unavailable as a desktop action. Process killing and PCI restart are not supported by the control service. |
-| [Keyboard lighting profiles for each power mode](docs/keyboard-automation.md) | Saved profiles and automatic mode-based switching implemented; hardware-free native app journeys cover persistence and restart | The app must stay open. These journeys do not verify physical keyboard behavior; visual polish remains. |
-| [Turn off keyboard lighting when idle](docs/keyboard-automation.md#idle-lighting) | Choose a timeout in Lighting. Keyboard or pointer activity restores the colors, brightness, and effect. | Requires a running app and a Wayland desktop with idle notifications. |
-| Keyboard lighting through Spectrum HID or OpenRGB | Both backends implemented | Native Spectrum targets USB `048d:c987` with the Gen 7/8 protocol: static per-key layouts and built-in animations run on firmware profiles, and software region effects stream Direct frames. Other keyboards need device-specific verification; OpenRGB covers additional devices when configured. |
-| Real-time dashboard | Periodically refreshed telemetry and quick controls implemented | Available readings depend on the driver and hardware. Read-only fan, power, and battery checks exist for the test device. Other models have not been tested. |
+| Real-time dashboard | Live telemetry, quick controls, and opt-in CPU power readings in watts; verified in daily use on the test device | Available readings depend on the driver and hardware; other models remain untested. |
+| Power modes and power limits | Mode switching, opt-in CPU watts, supported power-limit controls, clamped-write readback, and model reference values; mode switching, CPU watts, and a controlled CPU PL1 write/readback/restore verified on the test device | Other individual power limits still need recorded checks; verified factory-default restoration is not ready. |
+| Fan monitoring and curve controls | Live dual-fan (plus optional third-fan) RPM readings, read-only Custom speed steps on speed-only tables, full-curve editor and presets for full-curve models, and supported fan controls; readings, speed-step display, and device-supported controls verified on the test device | Custom curve writes on the `82Y4` (`M1CN`) driver remain blocked by the kernel's unvalidated-write guard; full-curve editing needs verification on a model with writable curves. |
+| Battery conservation and rapid charging | Conservation and rapid-charge controls share confirmed state across Dashboard and Battery with mutual-exclusion readback; both verified in daily use on the test device | Other models remain untested. |
+| Fn-lock, touchpad, USB charging, and camera status | Controls and read-only camera status implemented; Fn-lock, touchpad, and always-on USB charging verified on the test device | The camera status file is absent on the test device; camera control is unsupported. |
+| GPU monitoring and graphics switching | Opt-in live NVIDIA readings, integrated GPU telemetry, active compute-process list, live **Integrated graphics only** switching (with blocker-process list and retry), and next-boot iGPU-only setup (NixOS module, `.deb`, and AppImage); live switching and iGPU-only boot verified on the test device | Post-hibernate graphics recovery needs one more test; Hybrid Auto stays hidden as a desktop action; process killing and PCI restart are unsupported by the privileged control helper; external displays and X11 remain untested. |
+| Keyboard lighting through Spectrum HID or OpenRGB | Native Spectrum (`048d:c987` Gen 7/8 calibrated firmware profiles `0xCB`, built-in effects, and Direct `0xA1` software region effects) and OpenRGB backends implemented; native Spectrum verified in daily use on the test device | Other Spectrum USB IDs and ISO/JIS layouts need verification; OpenRGB covers other keyboards when configured. |
+| [Keyboard lighting profiles for each power mode](docs/keyboard-automation.md) | Saved profiles switch automatically on power-mode changes, including while minimized or hidden in the tray; verified in daily use on the test device | Requires the app to stay running (window or tray); choosing **Quit** stops automatic switching; visual polish remains. |
+| [Turn off keyboard lighting when idle](docs/keyboard-automation.md#idle-lighting) | Configurable idle timeout (30 seconds to 10 minutes) dims keyboard lighting and restores colors, brightness, and effects on keyboard or pointer activity; verified in daily use on the test device | Requires the app to stay running (window or tray) on a Wayland desktop with `ext_idle_notifier_v1` idle notifications. |
+| [Desktop tray and startup at login](docs/platform-tray.md) | StatusNotifierItem tray icon (**Open** / **Quit**), close-to-tray behavior, and **Settings → Startup → Start at login**; verified in daily use on the test device | Requires a desktop tray host; desktops without a tray open the window normally and exit on Close. |
+| Boot logo customization | Image upload and restore paths implemented | Applying a logo, restoring it, and checking the next boot remain untested on hardware. |
 
 See the **[public backlog](BACKLOG.md)** for work in progress, known gaps, and
 ways to help.
