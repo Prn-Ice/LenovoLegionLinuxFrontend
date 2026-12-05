@@ -3,11 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/core/models/app_failure.dart';
 import 'package:legion_frontend/core/widgets/app_shell_components.dart';
+import 'package:legion_frontend/core/widgets/metric_format.dart';
+import 'package:yaru/yaru.dart';
 
 void main() {
-  testWidgets('helper setup explains how to restore access', (
-    tester,
-  ) async {
+  testWidgets('helper setup explains how to restore access', (tester) async {
     tester.view.physicalSize = const Size(420, 500);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -312,5 +312,145 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'restart fallback dialog shows warning icon, facts, steps, collapsible details, and copies all text (${brightness.name})',
+      (tester) async {
+        tester.view.physicalSize = const Size(420, 500);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        String? copied;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied = (call.arguments as Map)['text'] as String;
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+
+        const failure = AppFailure(
+          'The NVIDIA GPU is still in use, so Legion could not disconnect it now. Hybrid stays active for this session.',
+          kind: AppFailureKind.graphicsScheduledForRestart,
+          facts: [
+            AppFailureFact(label: 'Current mode', value: 'Hybrid'),
+            AppFailureFact(
+              label: 'Next restart',
+              value: 'Integrated graphics only',
+            ),
+          ],
+          sections: [
+            AppFailureSection(
+              heading: 'What you can do',
+              steps: [
+                AppFailureStep(
+                  lead: 'Restart when ready',
+                  text: 'Save your work and restart the laptop. Integrated graphics only takes effect before you sign in.',
+                ),
+                AppFailureStep(
+                  lead: 'Switch now instead',
+                  text: 'Close apps using NVIDIA graphics or HDMI audio, disconnect displays plugged into NVIDIA, then choose Try again now.',
+                ),
+              ],
+            ),
+          ],
+          details: 'kwin_wayland open handle',
+        );
+
+        await tester.pumpWidget(
+          YaruTheme(
+            data: const YaruThemeData(),
+            builder: (context, yaru, _) => MaterialApp(
+              theme: yaru.theme,
+              darkTheme: yaru.darkTheme,
+              themeMode: brightness == Brightness.dark
+                  ? ThemeMode.dark
+                  : ThemeMode.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(2)),
+                child: child!,
+              ),
+              home: const Scaffold(body: AppErrorDialog(message: failure)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Switch scheduled for next restart'), findsOneWidget);
+        final warningIcon = tester.widget<Icon>(find.byIcon(YaruIcons.warning));
+        final scheme = Theme.of(tester.element(find.byType(AppErrorDialog)))
+            .colorScheme;
+        expect(warningIcon.color, scheme.warning);
+        expect(find.text('Current mode:'), findsOneWidget);
+        expect(find.text('Hybrid'), findsOneWidget);
+        expect(find.text('Next restart:'), findsOneWidget);
+        expect(find.text('Integrated graphics only'), findsOneWidget);
+        expect(find.text('What you can do'), findsOneWidget);
+        expect(find.textContaining('Restart when ready:'), findsOneWidget);
+        expect(find.textContaining('Switch now instead:'), findsOneWidget);
+
+        final detailsHeading = find.text('Technical details');
+        await tester.ensureVisible(detailsHeading);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('kwin_wayland open handle').hitTestable(),
+          findsNothing,
+        );
+
+        await tester.tap(find.text('Copy details').hitTestable());
+        await tester.pumpAndSettle();
+        expect(find.text('Copied'), findsOneWidget);
+        expect(copied, failure.displayText);
+        expect(copied, contains('Current mode: Hybrid'));
+        expect(copied, contains('- Restart when ready:'));
+        expect(copied, contains('kwin_wayland open handle'));
+
+        await tester.tap(detailsHeading);
+        await tester.pumpAndSettle();
+        final detailsText = find.text('kwin_wayland open handle');
+        await tester.ensureVisible(detailsText);
+        await tester.pumpAndSettle();
+        expect(detailsText.hitTestable(), findsOneWidget);
+        expect(find.text('Close').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('technical details use the packaged Ubuntu Mono font', (
+    tester,
+  ) async {
+    for (final failure in const [
+      AppFailure('Action failed', details: 'exit status 1'),
+      AppFailure(
+        'Setup failed',
+        kind: AppFailureKind.helperSetup,
+        details: 'missing helper',
+      ),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: AppErrorDialog(message: failure)),
+        ),
+      );
+
+      final textWidget = tester.widget<Text>(
+        find.textContaining(failure.details!),
+      );
+      expect(textWidget.style?.fontFamily, contains(kMonoFontFamily));
+      expect(textWidget.style?.fontFamily, contains(kMonoFontPackage));
+    }
   });
 }

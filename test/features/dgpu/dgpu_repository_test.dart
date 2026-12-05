@@ -336,8 +336,8 @@ void main() {
                 )
                 .having(
                   (error) => error.details,
-                  'details',
-                  contains('backend detail'),
+                  'details keep raw backend output only',
+                  'backend detail',
                 )
                 .having(
                   (error) => error.message,
@@ -345,9 +345,14 @@ void main() {
                   contains(failure.value.$1),
                 )
                 .having(
-                  (error) => error.message,
+                  (error) => error.displayText,
                   'recovery',
                   contains(failure.value.$2),
+                )
+                .having(
+                  (error) => error.sections,
+                  'structured recovery sections',
+                  isNotEmpty,
                 )
                 .having(
                   (error) => error.message,
@@ -361,7 +366,7 @@ void main() {
     },
   );
 
-  test('live switch blocked failure keeps diagnostics and explains session fallback', () async {
+  test('live switch blocked failure keeps clean diagnostics and explains session fallback', () async {
     when(
       () => bridge.runControlOperation(
         operation: any(named: 'operation'),
@@ -389,16 +394,21 @@ void main() {
             )
             .having(
               (error) => error.details,
-              'details',
-              contains('kwin_wayland open handle'),
+              'details keep raw output without bridge prose',
+              'kwin_wayland open handle',
             )
             .having(
               (error) => error.message,
+              'clear primary statement',
+              contains('could not disconnect it'),
+            )
+            .having(
+              (error) => error.displayText,
               'retry guidance',
               contains('Try again now'),
             )
             .having(
-              (error) => error.message,
+              (error) => error.displayText,
               'session fallback guidance',
               allOf(contains('restart'), contains('text console')),
             ),
@@ -407,10 +417,32 @@ void main() {
   });
 
   for (final failure in const {
-    LegionBridgeErrorCode.timeout: 'timed out',
-    LegionBridgeErrorCode.busy: 'Another hardware change is running',
-    LegionBridgeErrorCode.commandFailed:
-        'Could not switch to Integrated graphics only',
+    LegionBridgeErrorCode.startupDenied: (
+      AppFailureKind.permissionDenied,
+      'Administrator approval was cancelled or denied',
+      'approve the administrator prompt',
+    ),
+    LegionBridgeErrorCode.permissionDenied: (
+      AppFailureKind.permissionDenied,
+      'Permission was denied',
+      'Polkit authentication agent',
+    ),
+    LegionBridgeErrorCode.sessionExpired: (
+      AppFailureKind.unavailable,
+      'Administrator access expired',
+      'request approval',
+    ),
+    LegionBridgeErrorCode.timeout: (AppFailureKind.timeout, 'timed out', 'try'),
+    LegionBridgeErrorCode.busy: (
+      AppFailureKind.busy,
+      'Another hardware change is running',
+      'try',
+    ),
+    LegionBridgeErrorCode.commandFailed: (
+      AppFailureKind.commandFailed,
+      'Could not switch to Integrated graphics only',
+      'try',
+    ),
   }.entries) {
     test(
       'failed graphics request gives a next step (${failure.key.name})',
@@ -434,12 +466,22 @@ void main() {
           repository.setGraphicsMode(GraphicsMode.hybridIgpuOnly),
           throwsA(
             isA<DgpuRepositoryException>()
+                .having((error) => error.kind, 'kind', failure.value.$1)
                 .having(
                   (error) => error.message,
                   'problem',
-                  contains(failure.value),
+                  contains(failure.value.$2),
                 )
-                .having((error) => error.message, 'next step', contains('try'))
+                .having(
+                  (error) => error.displayText,
+                  'next step',
+                  contains(failure.value.$3),
+                )
+                .having(
+                  (error) => error.sections,
+                  'structured steps',
+                  isNotEmpty,
+                )
                 .having(
                   (error) => error.message,
                   'no unsupported no-change claim',
@@ -453,7 +495,7 @@ void main() {
                 .having(
                   (error) => error.details,
                   'diagnostics preserved',
-                  contains('raw diagnostic'),
+                  'raw diagnostic',
                 ),
           ),
         );
