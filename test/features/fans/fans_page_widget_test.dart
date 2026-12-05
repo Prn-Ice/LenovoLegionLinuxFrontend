@@ -382,33 +382,46 @@ void main() {
     expect(find.text('Silent'), findsNothing);
   });
 
-  testWidgets('preset selection survives canceled privilege confirmation', (
-    tester,
-  ) async {
-    final harness = await _pumpPage(tester, width: 800);
-
-    await tester.tap(find.text('Aggressive'));
-    await _pumpDialog(tester);
-    expect(find.text('Apply Aggressive preset'), findsOneWidget);
-
-    await tester.tap(find.text('Cancel'));
-    await _pumpDialog(tester);
-
-    expect(harness.fansBloc.state.selectedPreset, 'performance-ac');
-    verifyNever(() => harness.fansRepository.applyPreset(any()));
-  });
-
-  testWidgets('preset chip applies the matching context preset', (
+  testWidgets('preset chip applies the matching context preset directly', (
     tester,
   ) async {
     final harness = await _pumpPage(tester, width: 800);
 
     await tester.tap(find.text('Balanced'));
-    await _pumpDialog(tester);
-    await tester.tap(find.text('Apply preset'));
+    await tester.pump();
+
+    expect(find.text('Apply Balanced preset'), findsNothing);
+    verify(() => harness.fansRepository.applyPreset('balanced-ac')).called(1);
+  });
+
+  testWidgets('fan controller lock confirms before dispatching', (
+    tester,
+  ) async {
+    final harness = await _pumpPage(tester, width: 800);
+    when(() => harness.fansRepository.setLockFanController(true))
+        .thenAnswer((_) async {});
+
+    final lockSwitch = find.descendant(
+      of: find.byKey(const ValueKey('lock-fan-controller')),
+      matching: find.byType(YaruSwitch),
+    );
+    await tester.ensureVisible(lockSwitch);
+    await tester.pump();
+    await tester.tap(lockSwitch);
     await _pumpDialog(tester);
 
-    verify(() => harness.fansRepository.applyPreset('balanced-ac')).called(1);
+    expect(find.text('Change fan controller lock'), findsOneWidget);
+    verifyNever(() => harness.fansRepository.setLockFanController(any()));
+
+    await tester.tap(find.text('Cancel'));
+    await _pumpDialog(tester);
+    verifyNever(() => harness.fansRepository.setLockFanController(any()));
+
+    await tester.tap(lockSwitch);
+    await _pumpDialog(tester);
+    await tester.tap(find.text('Apply'));
+    await _pumpDialog(tester);
+    verify(() => harness.fansRepository.setLockFanController(true)).called(1);
   });
 
   testWidgets('editing a fan curve preserves the app interaction accent', (

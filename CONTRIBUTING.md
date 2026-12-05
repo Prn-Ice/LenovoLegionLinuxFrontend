@@ -110,7 +110,7 @@ bash tool/ci/test_linux_journeys.sh
 ```
 
 The `app_test.dart` entrypoint runs the native app scenarios. The battery journey
-cancels and applies the Dashboard's Battery health confirmation, then navigates
+applies the Dashboard's Battery health control, then navigates
 to Battery and checks Conservation mode without refreshing. It then disables
 conservation on Battery and verifies Dashboard readback. Polling is paused for
 this journey so it cannot hide stale state. The recovery journey

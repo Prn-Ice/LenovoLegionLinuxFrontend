@@ -16,6 +16,7 @@ import 'package:legion_frontend/features/dashboard/providers/dashboard_provider.
 import 'package:legion_frontend/features/dashboard/repository/dashboard_repository.dart';
 import 'package:legion_frontend/features/dashboard/view/dashboard_page.dart';
 import 'package:legion_frontend/features/devices/bloc/devices_bloc.dart';
+import 'package:legion_frontend/features/devices/models/devices_snapshot.dart';
 import 'package:legion_frontend/features/devices/providers/devices_provider.dart';
 import 'package:legion_frontend/features/devices/repository/devices_repository.dart';
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_bloc.dart';
@@ -58,8 +59,9 @@ Finder control(String title) => find.descendant(
 
 Future<ProviderContainer> mountDashboard(
   WidgetTester tester,
-  BatteryRepository batteryRepository,
-) async {
+  BatteryRepository batteryRepository, {
+  DevicesRepository? devicesRepository,
+}) async {
   final dashboardRepository = _MockDashboardRepository();
   final sensorsRepository = _MockLiveSensorRepository();
   when(dashboardRepository.loadSnapshot)
@@ -76,9 +78,12 @@ Future<ProviderContainer> mountDashboard(
         dashboardRepositoryProvider.overrideWithValue(dashboardRepository),
         liveSensorRepositoryProvider.overrideWithValue(sensorsRepository),
         batteryRepositoryProvider.overrideWithValue(batteryRepository),
-        devicesBlocProvider.overrideWith(
-          (_) => DevicesBloc(repository: _MockDevicesRepository()),
-        ),
+        if (devicesRepository != null)
+          devicesRepositoryProvider.overrideWithValue(devicesRepository)
+        else
+          devicesBlocProvider.overrideWith(
+            (_) => DevicesBloc(repository: _MockDevicesRepository()),
+          ),
       ],
       child: YaruTheme(
         data: const YaruThemeData(),
@@ -207,10 +212,8 @@ void main() {
     final health = control('Battery health');
     await tester.ensureVisible(rapid);
     await tester.tap(rapid);
-    await tester.pumpAndSettle();
-    verifyNever(() => repository.setRapidCharging(true));
-    await tester.tap(find.text('Apply'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    expect(find.text('Set rapid charging'), findsNothing);
     expect(tester.widget<YaruSwitch>(rapid).value, isFalse);
     expect(tester.widget<YaruSwitch>(rapid).onChanged, isNull);
     expect(tester.widget<YaruSwitch>(health).onChanged, isNull);
@@ -232,33 +235,75 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('confirmation resolves the current battery provider', (
-    tester,
-  ) async {
-    final repository = _MockBatteryRepository();
-    when(() => repository.loadSnapshot())
-        .thenAnswer((_) async => batterySnapshot());
-    var rapidEnabled = false;
-    when(() => repository.setRapidCharging(true)).thenAnswer((_) async {
-      rapidEnabled = true;
-    });
-    final container = await mountDashboard(tester, repository);
-    final original = container.read(batteryBlocProvider.bloc);
-    final rapid = control('Rapid charge');
-    await tester.ensureVisible(rapid);
-    await tester.tap(rapid);
-    await tester.pumpAndSettle();
-    when(() => repository.loadSnapshot())
-        .thenAnswer((_) async => batterySnapshot(rapid: rapidEnabled));
-    container.invalidate(batteryBlocProvider);
-    await tester.pumpAndSettle();
-    expect(container.read(batteryBlocProvider.bloc), isNot(same(original)));
-    expect(original.isClosed, isTrue);
-    await tester.tap(find.text('Apply'));
-    await tester.pumpAndSettle();
-    expect(tester.widget<YaruSwitch>(rapid).value, isTrue);
-    verify(() => repository.setRapidCharging(true)).called(1);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  testWidgets(
+    'quick controls resolve the current battery provider without confirmation',
+    (tester) async {
+      final repository = _MockBatteryRepository();
+      when(() => repository.loadSnapshot())
+          .thenAnswer((_) async => batterySnapshot());
+      var rapidEnabled = false;
+      when(() => repository.setRapidCharging(true)).thenAnswer((_) async {
+        rapidEnabled = true;
+      });
+      final container = await mountDashboard(tester, repository);
+      final original = container.read(batteryBlocProvider.bloc);
+      final rapid = control('Rapid charge');
+      await tester.ensureVisible(rapid);
+      when(() => repository.loadSnapshot())
+          .thenAnswer((_) async => batterySnapshot(rapid: rapidEnabled));
+      container.invalidate(batteryBlocProvider);
+      await tester.pumpAndSettle();
+      expect(container.read(batteryBlocProvider.bloc), isNot(same(original)));
+      expect(original.isClosed, isTrue);
+      await tester.tap(rapid);
+      await tester.pumpAndSettle();
+      expect(find.text('Set rapid charging'), findsNothing);
+      expect(tester.widget<YaruSwitch>(rapid).value, isTrue);
+      verify(() => repository.setRapidCharging(true)).called(1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'Fn lock applies directly without a privilege confirmation dialog',
+    (tester) async {
+      final batteryRepository = _MockBatteryRepository();
+      when(() => batteryRepository.loadSnapshot())
+          .thenAnswer((_) async => batterySnapshot());
+      final devicesRepository = _MockDevicesRepository();
+      var fnLockEnabled = false;
+      when(devicesRepository.loadSnapshot).thenAnswer(
+        (_) async => DevicesSnapshot(
+          touchpadEnabled: null,
+          touchpadSupported: false,
+          winKeyEnabled: null,
+          winKeySupported: false,
+          fnLockEnabled: fnLockEnabled,
+          fnLockSupported: true,
+          cameraEnabled: null,
+          cameraSupported: false,
+        ),
+      );
+      when(() => devicesRepository.setFnLock(true)).thenAnswer((_) async {
+        fnLockEnabled = true;
+      });
+
+      await mountDashboard(
+        tester,
+        batteryRepository,
+        devicesRepository: devicesRepository,
+      );
+      final fnLock = control('Fn lock');
+      await tester.ensureVisible(fnLock);
+      await tester.tap(fnLock);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Set Fn lock'), findsNothing);
+      expect(tester.widget<YaruSwitch>(fnLock).value, isTrue);
+      verify(() => devicesRepository.setFnLock(true)).called(1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

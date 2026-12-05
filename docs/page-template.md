@@ -167,22 +167,26 @@ See [GPU vendor asset provenance](../assets/gpu_vendors/README.md).
 
 ## 7. Privileged actions
 
-Use `guard` to disable unsupported or busy controls and confirm hardware changes
-before applying them (see `_buildQuickControls` in
+Use `guard` to disable unsupported or busy controls and dispatch routine,
+reversible hardware changes directly (see `_buildQuickControls` in
 [dashboard_page.dart](../lib/features/dashboard/view/dashboard_page.dart)):
 
 ```dart
 onChanged: guard(
-  supported: state.fooSupported,
-  applying:  state.isApplying,
-  title:     'Set foo',
-  apply:     (v) => bloc.add(FooSetRequested(v)),
+  canApply: () {
+    final current = ref.read(fooBlocProvider);
+    return current.fooSupported && !current.isApplying;
+  },
+  apply: (v) => ref.read(fooBlocProvider.bloc).add(FooSetRequested(v)),
 ),
 ```
 
-`guard` returns `null` (disabled) when unsupported or applying, else shows
-`confirmPrivilegedAction(...)` before dispatching. Repos that run privileged
-commands extend
+`guard` returns `null` (disabled) when unsupported or applying, else dispatches
+directly so the host's Polkit agent prompts only when no helper session is
+active. Reserve `confirmPrivilegedAction(...)` for risky, disruptive, or
+persistent changes—such as graphics mode switches, overclocking, UEFI boot
+logo writes, maximum fan speed, fan controller lock, or enabling launch-time
+permissions. Repos that run privileged commands extend
 [`PrivilegedRepository`](../lib/core/data/privileged_repository.dart).
 
 - Keep authentication and save-work guidance brief and legible.

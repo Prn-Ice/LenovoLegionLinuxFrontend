@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yaru/yaru.dart';
 
 import '../../../core/widgets/app_shell_components.dart';
-import '../../../core/widgets/privileged_action_notice.dart';
 import '../../../core/widgets/surface_card.dart';
 import '../bloc/lighting_bloc.dart';
 import '../bloc/lighting_event.dart';
@@ -1090,7 +1089,6 @@ class BacklightSection extends StatelessWidget {
           title: 'Keyboard backlight',
           enabled: state.whiteKeyboardBacklightEnabled,
           isApplying: state.isApplying,
-          confirmTitle: 'Toggle keyboard backlight',
           onApply: (v) => bloc.add(WhiteKeyboardBacklightSetRequested(v)),
           writable: state.whiteKeyboardBacklightWriteSupported,
         ),
@@ -1100,7 +1098,6 @@ class BacklightSection extends StatelessWidget {
           title: 'Y-logo light',
           enabled: state.yLogoLightEnabled,
           isApplying: state.isApplying,
-          confirmTitle: 'Toggle Y-logo light',
           onApply: (v) => bloc.add(YLogoLightSetRequested(v)),
         ),
       if (state.ioPortLightSupported)
@@ -1109,7 +1106,6 @@ class BacklightSection extends StatelessWidget {
           title: 'IO-port light',
           enabled: state.ioPortLightEnabled,
           isApplying: state.isApplying,
-          confirmTitle: 'Toggle IO-port light',
           onApply: (v) => bloc.add(IoPortLightSetRequested(v)),
         ),
     ];
@@ -1134,7 +1130,6 @@ class _BacklightToggleRow extends StatelessWidget {
     required this.title,
     required this.enabled,
     required this.isApplying,
-    required this.confirmTitle,
     required this.onApply,
     this.writable = true,
   });
@@ -1143,7 +1138,6 @@ class _BacklightToggleRow extends StatelessWidget {
   final String title;
   final bool? enabled;
   final bool isApplying;
-  final String confirmTitle;
   final void Function(bool) onApply;
   final bool writable;
 
@@ -1159,17 +1153,7 @@ class _BacklightToggleRow extends StatelessWidget {
       subtitle: writable
           ? (on ? 'On' : 'Off')
           : "${on ? 'On' : 'Off'} (read-only)",
-      onChanged: canToggle
-          ? (value) async {
-              final confirmed = await confirmPrivilegedAction(
-                context,
-                title: confirmTitle,
-                message: 'This uses privileged access and may prompt for authentication.',
-                confirmLabel: 'Apply',
-              );
-              if (context.mounted && confirmed) onApply(value);
-            }
-          : null,
+      onChanged: canToggle ? onApply : null,
     );
   }
 }

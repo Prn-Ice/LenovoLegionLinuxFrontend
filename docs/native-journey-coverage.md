@@ -38,9 +38,9 @@ first failed process and does not retry failures.
 
 | Section or contract | Native checks |
 | --- | --- |
-| Dashboard | Battery confirmation cancellation/apply, typed failure recovery, pending-write controls, explicit power-mode refresh |
-| Power | Profile readback and AC constraints; staged limits, Revert, grouped apply, rollback/retry; rapid-charging confirmation and readback |
-| Fans | Preset cancellation/apply; bounded CPU/GPU point edits; full-table save/readback; rejected or unchanged saves preserve drafts; Refresh reloads readings without discarding drafts |
+| Dashboard | Battery apply, typed failure recovery, pending-write controls, explicit power-mode refresh |
+| Power | Profile readback and AC constraints; staged limits, Revert, grouped apply, rollback/retry; rapid-charging apply and readback |
+| Fans | Preset apply; bounded CPU/GPU point edits; full-table save/readback; rejected or unchanged saves preserve drafts; Refresh reloads readings without discarding drafts |
 | Battery | Conservation cross-page readback, unavailable hardware, charging readback mismatch/unavailability, completion after navigation away from Power |
 | Lighting | Real OpenRGB service failure/retry using synthetic process results; native Spectrum discovery, calibrated HID reports, software-animation frames and disposal |
 | Automation | Named profiles, current/observed-mode assignments, manual edits, missing-profile recovery, failed apply/retry, app-lifetime switching |

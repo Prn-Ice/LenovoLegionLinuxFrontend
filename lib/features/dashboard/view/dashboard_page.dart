@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yaru/yaru.dart';
 
 import '../../../core/widgets/app_shell_components.dart';
-import '../../../core/widgets/privileged_action_notice.dart';
 import '../bloc/dashboard_event.dart';
 import '../../battery/bloc/battery_event.dart';
 import '../../battery/bloc/battery_state.dart';
@@ -88,31 +87,23 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           isLoading: sensorState.isLoading,
         ),
         const SizedBox(height: 16),
-        _buildQuickControls(context, batteryState, devicesState, accent),
+        _buildQuickControls(batteryState, devicesState, accent),
       ],
     );
   }
 
   Widget _buildQuickControls(
-    BuildContext context,
     BatteryState batteryState,
     DevicesState devicesState,
     Color accent,
   ) {
     ValueChanged<bool>? guard({
       required bool Function() canApply,
-      required String title,
       required void Function(bool) apply,
     }) {
       if (!canApply()) return null;
-      return (enabled) async {
-        final confirmed = await confirmPrivilegedAction(
-          context,
-          title: title,
-          message: 'This action uses privileged access and may require authentication.',
-          confirmLabel: 'Apply',
-        );
-        if (!context.mounted || !confirmed || !canApply()) return;
+      return (enabled) {
+        if (!canApply()) return;
         apply(enabled);
       };
     }
@@ -130,7 +121,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
               final current = ref.read(batteryBlocProvider);
               return current.rapidChargingSupported && !current.isApplying;
             },
-            title: 'Set rapid charging',
             apply: (v) => ref
                 .read(batteryBlocProvider.bloc)
                 .add(RapidChargingSetRequested(v)),
@@ -147,7 +137,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
               return current.batteryConservationSupported &&
                   !current.isApplying;
             },
-            title: 'Set battery conservation',
             apply: (v) => ref
                 .read(batteryBlocProvider.bloc)
                 .add(BatteryConservationSetRequested(v)),
@@ -163,7 +152,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
               final current = ref.read(devicesBlocProvider);
               return current.fnLockSupported && !current.isApplying;
             },
-            title: 'Set Fn lock',
             apply: (v) =>
                 ref.read(devicesBlocProvider.bloc).add(FnLockSetRequested(v)),
           ),
@@ -178,7 +166,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
               final current = ref.read(devicesBlocProvider);
               return current.touchpadSupported && !current.isApplying;
             },
-            title: 'Set touchpad',
             apply: (v) =>
                 ref.read(devicesBlocProvider.bloc).add(TouchpadSetRequested(v)),
           ),
