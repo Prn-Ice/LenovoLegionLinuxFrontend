@@ -44,6 +44,11 @@ Future<void> main(List<String> args) async {
           .copy('${units.path}/legion-graphics.service');
       await Link('${wants.path}/legion-graphics.service')
           .create('../legion-graphics.service');
+      await runPackagingCommand('install', [
+        '-Dm755',
+        '${root.path}/packaging/debian/legion-graphics-sleep',
+        '${staging.path}/usr/lib/systemd/system-sleep/legion-graphics',
+      ]);
       await File('${root.path}/packaging/debian/legion_frontend')
           .copy('${staging.path}/launcher');
       await runPackagingCommand('install', [
