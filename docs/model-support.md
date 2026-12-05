@@ -214,6 +214,34 @@ battery:
 and [capture notes](../test/fixtures/sysfs/README.md) preserve the paths and
 readings used by the hardware-free replay tests.
 
+### Daily-use confirmation: 2026-12-05
+
+The project owner runs the app daily on the same **Legion Slim 7 16APH8 (`82Y4`,
+BIOS `M1CN48WW`)** via the NixOS module (`inputs.legion.nixosModules.default`)
+and has also tested the AppImage build. Confirmed working on this hardware:
+
+- **Desktop integration:** tray icon (**Open** / **Quit**), close-to-tray
+  behavior, and **Settings → Startup → Start at login**.
+- **Dashboard and power:** live telemetry, power-mode switching, opt-in CPU
+  power readings in watts, and the earlier controlled CPU PL1 write/readback/restore.
+- **Battery and device controls:** conservation mode, rapid charging, Fn-lock,
+  touchpad toggle, and the earlier always-on USB charging check.
+- **Graphics switching:** live **Integrated graphics only** switching and
+  next-boot iGPU-only mode on the internal Wayland display.
+- **Fans:** live dual-fan RPM readings, read-only Custom speed-step display, and
+  device-supported fan controls.
+- **Lighting and automation:** native Spectrum (`048d:c987`) lighting,
+  automatic power-mode keyboard profile switching, and idle lighting dimming.
+
+Open items on this laptop:
+
+- Complete one more post-hibernate graphics recovery test.
+- Test boot logo apply, restore, and next-boot behavior on hardware.
+- Keep `M1CN` custom fan-curve writes blocked until driver validation clears
+  `allow_unvalidated_fancurve`.
+- Check external displays, X11, full factory power-default restoration, and the
+  remaining individual power limits.
+
 ## Tested-model entry template
 
 Use `unknown` or `not tested` where needed.
