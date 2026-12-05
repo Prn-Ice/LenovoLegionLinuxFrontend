@@ -88,7 +88,17 @@ class LegionSysfsService {
 
   static const String _legacyBatteryPath = '/sys/class/power_supply/BAT0';
 
+  static final RegExp _cpuDirPattern = RegExp(r'^cpu\d+$');
+
   final Map<String, String?> _powerSupplyDirCache = {};
+  final Map<String, String> _staticTextCache = {};
+  final Map<String, String?> _hwmonTempPathCache = {};
+  double? _batteryDesignCapacityWhCache;
+  bool _fanHwmonDirCached = false;
+  String? _fanHwmonDir;
+  List<String>? _yogafanHwmonDirs;
+  List<String>? _ideapadDirsCache;
+  List<String>? _cpuFreqPathsCache;
   final _profileReadings = <String, Future<String?>>{};
   StreamSubscription<FileSystemEvent>? _profileWatch;
   final _profileChanges = StreamController<void>.broadcast();
@@ -759,29 +769,23 @@ class LegionSysfsService {
   Future<double?> readCpuTempC() async {
     // legion_hwmon's labeled CPU sensor is the controller's dedicated CPU
     // reading and avoids presenting the same ACPI temperature as the system.
-    var path = await _findHwmonTempInput(
-      driverNames: {'legion_hwmon'},
-      label: 'CPU Temperature',
-    );
-    // Prefer the dedicated CPU sensor (Intel coretemp / AMD k10temp).
-    path ??= await _findHwmonTempInput(
-      driverNames: {'coretemp', 'k10temp'},
-      label: 'Package id 0',
-      fallbackIndex: 1,
-    );
-    final raw = path == null ? null : await readIntFile(path);
-    return raw == null ? null : milliDegreesToC(raw);
+    return await _readHwmonTempC(
+          driverNames: const {'legion_hwmon'},
+          label: 'CPU Temperature',
+        ) ??
+        // Prefer the dedicated CPU sensor (Intel coretemp / AMD k10temp).
+        await _readHwmonTempC(
+          driverNames: const {'coretemp', 'k10temp'},
+          label: 'Package id 0',
+          fallbackIndex: 1,
+        );
   }
 
   /// AMD GPU temperature for history when the attributed readers have no value.
-  Future<double?> readGpuTempC() async {
-    final path = await _findHwmonTempInput(
-      driverNames: {'amdgpu', 'radeon'},
-      fallbackIndex: 1,
-    );
-    final raw = path == null ? null : await readIntFile(path);
-    return raw == null ? null : milliDegreesToC(raw);
-  }
+  Future<double?> readGpuTempC() => _readHwmonTempC(
+    driverNames: const {'amdgpu', 'radeon'},
+    fallbackIndex: 1,
+  );
 
   // ── CPU utilisation ──────────────────────────────────────────────────────
 
@@ -857,15 +861,24 @@ class LegionSysfsService {
   /// Average clock speed across all online CPUs in GHz.
   Future<double?> readAverageCpuClockGhz() async {
     try {
-      final cpuDir = Directory(_sys('/sys/devices/system/cpu'));
-      if (!await cpuDir.exists()) return null;
+      var paths = _cpuFreqPathsCache;
+      if (paths == null) {
+        final cpuDir = Directory(_sys('/sys/devices/system/cpu'));
+        if (!await cpuDir.exists()) return null;
+        final discovered = <String>[];
+        await for (final entity in cpuDir.list()) {
+          if (entity is! Directory) continue;
+          final name = entity.path.split('/').last;
+          if (!_cpuDirPattern.hasMatch(name)) continue;
+          discovered.add('${entity.path}/cpufreq/scaling_cur_freq');
+        }
+        if (discovered.isEmpty) return null;
+        paths = List.unmodifiable(discovered);
+        _cpuFreqPathsCache = paths;
+      }
 
       final clocks = <int>[];
-      await for (final entity in cpuDir.list()) {
-        if (entity is! Directory) continue;
-        final name = entity.path.split('/').last;
-        if (!RegExp(r'^cpu\d+$').hasMatch(name)) continue;
-        final freqPath = '${entity.path}/cpufreq/scaling_cur_freq';
+      for (final freqPath in paths) {
         final val = await readIntFile(freqPath);
         if (val != null && val > 0) clocks.add(val);
       }
@@ -898,16 +911,20 @@ class LegionSysfsService {
 
   /// Battery design capacity in Wh.
   Future<double?> readBatteryDesignCapacityWh() async {
+    if (_batteryDesignCapacityWhCache case final cached?) return cached;
     final energyDesign = await readIntFile(
       '${await _batteryBase()}/energy_full_design',
     );
-    if (energyDesign != null) return energyDesign / 1e6;
+    if (energyDesign != null) {
+      return _batteryDesignCapacityWhCache = energyDesign / 1e6;
+    }
     final chargeDesign = await readIntFile(
       '${await _batteryBase()}/charge_full_design',
     );
     final voltageNow = await readIntFile('${await _batteryBase()}/voltage_now');
     if (chargeDesign != null && voltageNow != null) {
-      return (chargeDesign / 1e6) * (voltageNow / 1e6);
+      return _batteryDesignCapacityWhCache =
+          (chargeDesign / 1e6) * (voltageNow / 1e6);
     }
     return null;
   }
@@ -954,55 +971,61 @@ class LegionSysfsService {
     return raw == null ? null : raw / 1e6;
   }
 
-  Future<String?> readBatteryManufacturer() async =>
-      _readTrimmedFile('${await _batteryBase()}/manufacturer');
+  Future<String?> readBatteryManufacturer() => _readCachedText(
+    'battery:manufacturer',
+    () async => _readTrimmedFile('${await _batteryBase()}/manufacturer'),
+  );
 
-  Future<String?> readBatteryModelName() async =>
-      _readTrimmedFile('${await _batteryBase()}/model_name');
+  Future<String?> readBatteryModelName() => _readCachedText(
+    'battery:model_name',
+    () async => _readTrimmedFile('${await _batteryBase()}/model_name'),
+  );
 
-  Future<String?> readBatterySerialNumber() async =>
-      _readTrimmedFile('${await _batteryBase()}/serial_number');
+  Future<String?> readBatterySerialNumber() => _readCachedText(
+    'battery:serial_number',
+    () async => _readTrimmedFile('${await _batteryBase()}/serial_number'),
+  );
 
   // ── Board / disk temperatures ─────────────────────────────────────────────
 
   /// Motherboard temperature in °C via hwmon (e.g. acpitz, it87, nct6775).
-  Future<double?> readMotherboardTempC() async {
-    final path = await _findHwmonTempInput(
-      driverNames: {'acpitz', 'it87', 'nct6775', 'nct6776', 'nct6779'},
-      fallbackIndex: 1,
-    );
-    final raw = path == null ? null : await readIntFile(path);
-    return raw == null ? null : milliDegreesToC(raw);
-  }
+  Future<double?> readMotherboardTempC() => _readHwmonTempC(
+    driverNames: const {'acpitz', 'it87', 'nct6775', 'nct6776', 'nct6779'},
+    fallbackIndex: 1,
+  );
 
   /// Primary disk temperature in °C via hwmon (NVMe or SATA).
-  Future<double?> readDiskTempC() async {
-    final path = await _findHwmonTempInput(
-      driverNames: {'nvme', 'drivetemp'},
-      fallbackIndex: 1,
-    );
-    final raw = path == null ? null : await readIntFile(path);
-    return raw == null ? null : milliDegreesToC(raw);
-  }
+  Future<double?> readDiskTempC() => _readHwmonTempC(
+    driverNames: const {'nvme', 'drivetemp'},
+    fallbackIndex: 1,
+  );
 
   // ── Device identity (DMI) ─────────────────────────────────────────────────
 
-  Future<String?> readDeviceProductFamily() async =>
-      _readTrimmedFile('${_sys(_dmiPath)}/product_family');
+  Future<String?> readDeviceProductFamily() => _readCachedText(
+    'dmi:product_family',
+    () => _readTrimmedFile('${_sys(_dmiPath)}/product_family'),
+  );
 
-  Future<String?> readDeviceProductName() async =>
-      _readTrimmedFile('${_sys(_dmiPath)}/product_name');
+  Future<String?> readDeviceProductName() => _readCachedText(
+    'dmi:product_name',
+    () => _readTrimmedFile('${_sys(_dmiPath)}/product_name'),
+  );
 
-  Future<String?> readDeviceSerial() async =>
-      _readTrimmedFile('${_sys(_dmiPath)}/product_serial');
+  Future<String?> readDeviceSerial() => _readCachedText(
+    'dmi:product_serial',
+    () => _readTrimmedFile('${_sys(_dmiPath)}/product_serial'),
+  );
 
-  Future<String?> readBiosVersion() async =>
-      _readTrimmedFile('${_sys(_dmiPath)}/bios_version');
+  Future<String?> readBiosVersion() => _readCachedText(
+    'dmi:bios_version',
+    () => _readTrimmedFile('${_sys(_dmiPath)}/bios_version'),
+  );
 
   // ── CPU identity ──────────────────────────────────────────────────────────
 
   /// CPU model name from /proc/cpuinfo.
-  Future<String?> readCpuName() async {
+  Future<String?> readCpuName() => _readCachedText('proc:cpuinfo_model', () async {
     try {
       final file = File(_proc('/proc/cpuinfo'));
       if (!await file.exists()) return null;
@@ -1020,11 +1043,13 @@ class LegionSysfsService {
       return null;
     }
     return null;
-  }
+  });
 
   /// Kernel release string, e.g. `7.0.12`.
-  Future<String?> readKernelRelease() async =>
-      _readTrimmedFile(_proc('/proc/sys/kernel/osrelease'));
+  Future<String?> readKernelRelease() => _readCachedText(
+    'proc:osrelease',
+    () => _readTrimmedFile(_proc('/proc/sys/kernel/osrelease')),
+  );
 
   /// legion_laptop module version, or null when the module is absent.
   Future<String?> readLegionModuleVersion() async =>
@@ -1036,6 +1061,47 @@ class LegionSysfsService {
     if (raw == null) return null;
     final first = raw.split(RegExp(r'\s+')).first;
     return double.tryParse(first)?.round();
+  }
+
+  Future<String?> _readCachedText(
+    String key,
+    Future<String?> Function() reader,
+  ) async {
+    final cached = _staticTextCache[key];
+    if (cached != null) return cached;
+    final value = await reader();
+    if (value != null) _staticTextCache[key] = value;
+    return value;
+  }
+
+  Future<double?> _readHwmonTempC({
+    required Set<String> driverNames,
+    String? label,
+    int fallbackIndex = 1,
+  }) async {
+    final sorted = driverNames.toList()..sort();
+    final key = '${sorted.join(',')}|${label ?? ''}|$fallbackIndex';
+    final cached = _hwmonTempPathCache.containsKey(key);
+    var path = cached
+        ? _hwmonTempPathCache[key]
+        : await _findHwmonTempInput(
+            driverNames: driverNames,
+            label: label,
+            fallbackIndex: fallbackIndex,
+          );
+    _hwmonTempPathCache[key] = path;
+    var raw = path == null ? null : await readIntFile(path);
+    if (cached && path != null && raw == null) {
+      _hwmonTempPathCache.remove(key);
+      path = await _findHwmonTempInput(
+        driverNames: driverNames,
+        label: label,
+        fallbackIndex: fallbackIndex,
+      );
+      _hwmonTempPathCache[key] = path;
+      raw = path == null ? null : await readIntFile(path);
+    }
+    return raw == null ? null : milliDegreesToC(raw);
   }
 
   Future<String?> _findHwmonTempInput({
@@ -1069,6 +1135,7 @@ class LegionSysfsService {
   }
 
   Future<String?> _findFanHwmonDir() async {
+    if (_fanHwmonDirCached) return _fanHwmonDir;
     for (final root in _fanHwmonRoots) {
       final hwmonDir = Directory(root);
       if (!await hwmonDir.exists()) {
@@ -1081,7 +1148,8 @@ class LegionSysfsService {
         for (final entity in await _sortedDirectories(hwmonDir.path)) {
           final name = entity.path.split('/').last;
           if (name.startsWith('hwmon')) {
-            return '${entity.path}/';
+            _fanHwmonDirCached = true;
+            return _fanHwmonDir = '${entity.path}/';
           }
         }
       } catch (_) {
@@ -1089,7 +1157,8 @@ class LegionSysfsService {
       }
     }
 
-    return null;
+    _fanHwmonDirCached = true;
+    return _fanHwmonDir = null;
   }
 
   List<String> _legionPaths(String attribute) => [
@@ -1126,11 +1195,20 @@ class LegionSysfsService {
     // Only the Legion controller is authoritative for firmware fan 4/fan3.
     // Other hwmon providers may expose unrelated fan3 channels.
     if (fanNumber == 3) return paths;
-    for (final entity in await _sortedDirectories(_hwmonRoot)) {
-      final name = await _readTrimmedFile('${entity.path}/name');
-      if (name?.toLowerCase() == 'yogafan') {
-        paths.add('${entity.path}/fan${fanNumber}_input');
+    var yogafanDirs = _yogafanHwmonDirs;
+    if (yogafanDirs == null) {
+      final discovered = <String>[];
+      for (final entity in await _sortedDirectories(_hwmonRoot)) {
+        final name = await _readTrimmedFile('${entity.path}/name');
+        if (name?.toLowerCase() == 'yogafan') {
+          discovered.add(entity.path);
+        }
       }
+      yogafanDirs = List.unmodifiable(discovered);
+      _yogafanHwmonDirs = yogafanDirs;
+    }
+    for (final dirPath in yogafanDirs) {
+      paths.add('$dirPath/fan${fanNumber}_input');
     }
     return paths;
   }
@@ -1157,8 +1235,14 @@ class LegionSysfsService {
     try {
       final file = File(_proc('/proc/stat'));
       if (!await file.exists()) return null;
-      final lines = await file.readAsLines();
-      return lines.firstWhere((l) => l.startsWith('cpu '), orElse: () => '');
+      await for (final line
+          in file
+              .openRead()
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        if (line.startsWith('cpu ')) return line;
+      }
+      return '';
     } catch (_) {
       return null;
     }
@@ -1251,13 +1335,13 @@ class LegionSysfsService {
 
   Future<List<String>> _ideapadPaths(String legacyPath) async {
     final attribute = legacyPath.split('/').last;
-    return [
-      _sys(legacyPath),
+    final dirs = _ideapadDirsCache ??= List.unmodifiable([
       for (final directory in await _sortedDirectories(
         _sys('/sys/bus/platform/drivers/ideapad_acpi'),
       ))
-        '${directory.path}/$attribute',
-    ];
+        directory.path,
+    ]);
+    return [_sys(legacyPath), for (final dirPath in dirs) '$dirPath/$attribute'];
   }
 
   Future<bool?> _readLedBrightness(String legacyPath) async {

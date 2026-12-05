@@ -38,4 +38,34 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     verifyNever(service.sample);
   });
+
+  testWidgets('polls slower while collapsed and refreshes immediately when expanded', (
+    tester,
+  ) async {
+    final service = _Service();
+    const idle = CpuActivity(busyPercent: 0, processes: []);
+    when(service.sample).thenAnswer((_) async => idle);
+
+    final cubit = CpuActivityCubit(service, initiallyExpanded: false);
+    addTearDown(cubit.close);
+
+    await cubit.refresh();
+    verify(service.sample).called(1);
+
+    // At 3 seconds (collapsed interval is 6s), no new sample runs yet.
+    await tester.pump(const Duration(seconds: 3));
+    verifyNever(service.sample);
+
+    // At 6 seconds total, the collapsed timer ticks once.
+    await tester.pump(const Duration(seconds: 3));
+    verify(service.sample).called(1);
+
+    // Expanding immediately triggers a refresh and switches to the 3s cadence.
+    cubit.setExpanded(true);
+    await tester.pump();
+    verify(service.sample).called(1);
+
+    await tester.pump(const Duration(seconds: 3));
+    verify(service.sample).called(1);
+  });
 }

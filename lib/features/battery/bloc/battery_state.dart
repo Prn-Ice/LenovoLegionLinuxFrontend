@@ -33,6 +33,7 @@ class BatteryState extends Equatable {
     required this.manufacturer,
     required this.modelName,
     required this.serialNumber,
+    this.onPowerSupply,
     required this.isLoading,
     required this.hasLoaded,
     required this.isApplying,
@@ -60,6 +61,7 @@ class BatteryState extends Equatable {
     manufacturer: null,
     modelName: null,
     serialNumber: null,
+    onPowerSupply: null,
     isLoading: false,
     hasLoaded: false,
     isApplying: false,
@@ -88,6 +90,7 @@ class BatteryState extends Equatable {
   final String? manufacturer;
   final String? modelName;
   final String? serialNumber;
+  final bool? onPowerSupply;
   final bool isLoading;
   final bool hasLoaded;
   final bool isApplying;
@@ -144,6 +147,7 @@ class BatteryState extends Equatable {
     Object? manufacturer = _unset,
     Object? modelName = _unset,
     Object? serialNumber = _unset,
+    Object? onPowerSupply = _unset,
     bool? isLoading,
     bool? hasLoaded,
     bool? isApplying,
@@ -200,6 +204,9 @@ class BatteryState extends Equatable {
       serialNumber: serialNumber == _unset
           ? this.serialNumber
           : serialNumber as String?,
+      onPowerSupply: onPowerSupply == _unset
+          ? this.onPowerSupply
+          : onPowerSupply as bool?,
       isLoading: isLoading ?? this.isLoading,
       hasLoaded: hasLoaded ?? this.hasLoaded,
       isApplying: isApplying ?? this.isApplying,
@@ -233,6 +240,7 @@ class BatteryState extends Equatable {
     manufacturer,
     modelName,
     serialNumber,
+    onPowerSupply,
     isLoading,
     hasLoaded,
     isApplying,

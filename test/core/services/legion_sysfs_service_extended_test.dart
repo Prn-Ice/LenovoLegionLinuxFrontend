@@ -256,28 +256,38 @@ void main() {
   );
 
   test('temperature drivers stay separate and labeled CPU wins', () async {
+    LegionSysfsService createService() {
+      final instance = LegionSysfsService(
+        sysRoot: '${root.path}/sys',
+        procRoot: '${root.path}/proc',
+      );
+      addTearDown(instance.close);
+      return instance;
+    }
+
     void sensor(int index, String name, int value) {
       write('sys/class/hwmon/hwmon$index/name', name);
       write('sys/class/hwmon/hwmon$index/temp1_input', value);
     }
 
     sensor(0, 'acpitz', 42000);
-    expect(await service.readCpuTempC(), isNull);
-    expect(await service.readMotherboardTempC(), 42);
+    expect(await createService().readCpuTempC(), isNull);
+    expect(await createService().readMotherboardTempC(), 42);
     sensor(1, 'coretemp', 55000);
-    expect(await service.readCpuTempC(), 55);
+    expect(await createService().readCpuTempC(), 55);
     sensor(2, 'legion_hwmon', 49000);
     write('sys/class/hwmon/hwmon2/temp2_label', 'CPU Temperature');
     write('sys/class/hwmon/hwmon2/temp2_input', 61000);
     sensor(5, 'nvidia', 52000);
     sensor(6, 'nouveau', 52000);
-    expect(await service.readGpuTempC(), isNull);
+    expect(await createService().readGpuTempC(), isNull);
     sensor(3, 'amdgpu', 62500);
     sensor(4, 'nvme', 38500);
-    expect(await service.readCpuTempC(), 61);
-    expect(await service.readMotherboardTempC(), 42);
-    expect(await service.readGpuTempC(), 62.5);
-    expect(await service.readDiskTempC(), 38.5);
+    final complete = createService();
+    expect(await complete.readCpuTempC(), 61);
+    expect(await complete.readMotherboardTempC(), 42);
+    expect(await complete.readGpuTempC(), 62.5);
+    expect(await complete.readDiskTempC(), 38.5);
   });
 
   test(
@@ -356,8 +366,85 @@ void main() {
       expect(await service.readFan1Rpm(), 3500);
       write('$driver/legion/gsync', 0);
       write('$driver/legion/hwmon/hwmon0/fan1_input', 4000);
-      expect(await service.readHybridMode(), isFalse);
-      expect(await service.readFan1Rpm(), 4000);
+      final relocated = LegionSysfsService(
+        sysRoot: '${root.path}/sys',
+        procRoot: '${root.path}/proc',
+      );
+      addTearDown(relocated.close);
+      expect(await relocated.readHybridMode(), isFalse);
+      expect(await relocated.readFan1Rpm(), 4000);
+    },
+  );
+
+  test(
+    'caches static identity while live sensor values and evicted hwmon paths update',
+    () async {
+      write('sys/class/dmi/id/bios_version', 'BIOS-1');
+      write('proc/cpuinfo', 'model name : Cached CPU');
+      write('sys/class/power_supply/BAT0/type', 'Battery');
+      write('sys/class/power_supply/BAT0/manufacturer', 'SMP');
+      write('sys/class/power_supply/BAT0/energy_full_design', '60000000');
+      write('sys/class/power_supply/BAT0/capacity', '70');
+      write('sys/class/power_supply/BAT0/power_now', '10000000');
+      write('sys/class/power_supply/BAT0/status', 'Discharging');
+      write('sys/class/power_supply/AC/type', 'Mains');
+      write('sys/class/power_supply/AC/online', '0');
+      write('sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq', '1800000');
+      write('sys/class/hwmon/hwmon0/name', 'coretemp');
+      write('sys/class/hwmon/hwmon0/temp1_input', '55000');
+      write(
+        'sys/module/legion_laptop/drivers/platform:legion/legion/hwmon/hwmon0/fan1_input',
+        '2100',
+      );
+
+      expect(await service.readBiosVersion(), 'BIOS-1');
+      expect(await service.readCpuName(), 'Cached CPU');
+      expect(await service.readBatteryManufacturer(), 'SMP');
+      expect(await service.readBatteryDesignCapacityWh(), 60.0);
+      expect(await service.readBatteryPercent(), 70);
+      expect(await service.readBatteryPowerDrawW(), 10.0);
+      expect(await service.readOnPowerSupplyMode(), isFalse);
+      expect(await service.readAverageCpuClockGhz(), 1.8);
+      expect(await service.readCpuTempC(), 55.0);
+      expect(await service.readFan1Rpm(), 2100);
+
+      // Static identity stays cached even if files are removed or overwritten.
+      File('${root.path}/sys/class/dmi/id/bios_version').deleteSync();
+      File('${root.path}/proc/cpuinfo').deleteSync();
+      File('${root.path}/sys/class/power_supply/BAT0/manufacturer')
+          .deleteSync();
+      File('${root.path}/sys/class/power_supply/BAT0/energy_full_design')
+          .deleteSync();
+      expect(await service.readBiosVersion(), 'BIOS-1');
+      expect(await service.readCpuName(), 'Cached CPU');
+      expect(await service.readBatteryManufacturer(), 'SMP');
+      expect(await service.readBatteryDesignCapacityWh(), 60.0);
+
+      // Live readings update immediately when sysfs contents change.
+      write('sys/class/power_supply/BAT0/capacity', '75');
+      write('sys/class/power_supply/BAT0/power_now', '25000000');
+      write('sys/class/power_supply/BAT0/status', 'Charging');
+      write('sys/class/power_supply/AC/online', '1');
+      write('sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq', '3200000');
+      write('sys/class/hwmon/hwmon0/temp1_input', '64000');
+      write(
+        'sys/module/legion_laptop/drivers/platform:legion/legion/hwmon/hwmon0/fan1_input',
+        '3400',
+      );
+      expect(await service.readBatteryPercent(), 75);
+      expect(await service.readBatteryPowerDrawW(), -25.0);
+      expect(await service.readOnPowerSupplyMode(), isTrue);
+      expect(await service.readAverageCpuClockGhz(), 3.2);
+      expect(await service.readCpuTempC(), 64.0);
+      expect(await service.readFan1Rpm(), 3400);
+
+      // Removing a cached hwmon node triggers re-discovery or returns null cleanly.
+      Directory('${root.path}/sys/class/hwmon/hwmon0').deleteSync(recursive: true);
+      write('sys/class/hwmon/hwmon1/name', 'coretemp');
+      write('sys/class/hwmon/hwmon1/temp1_input', '59000');
+      expect(await service.readCpuTempC(), 59.0);
+      Directory('${root.path}/sys/class/hwmon/hwmon1').deleteSync(recursive: true);
+      expect(await service.readCpuTempC(), isNull);
     },
   );
 }

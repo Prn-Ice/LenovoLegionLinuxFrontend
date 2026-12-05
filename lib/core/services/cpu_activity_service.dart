@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -53,15 +54,23 @@ class CpuActivityService {
   final String cgroupRoot;
   final int ticksPerSecond;
   _Counters? _previous;
+  Future<_CpuCounterWorker?>? _workerFuture;
+  _CpuCounterWorker? _worker;
+  bool _closed = false;
 
   /// Compares Linux CPU counters across readings. The first sets the baseline.
   Future<CpuActivity?> sample() async {
-    final root = procRoot;
-    final groups = cgroupRoot;
-    final hz = ticksPerSecond;
+    if (_closed) return null;
     final previous = _previous;
     _previous = null;
-    final current = await Isolate.run(() => _readCounters(root, groups, hz));
+    final worker = await (_workerFuture ??= _spawnWorker());
+    if (_closed || worker == null) return null;
+    final current = await worker.readCounters(
+      procRoot,
+      cgroupRoot,
+      ticksPerSecond,
+    );
+    if (_closed || current == null) return null;
     _previous = current;
     if (previous == null || current.total <= previous.total) return null;
     final elapsed = current.total - previous.total;
@@ -92,7 +101,7 @@ class CpuActivityService {
     });
     return CpuActivity(
       processes: processes.take(5).toList(growable: false),
-      workloads: _rankWorkloads(previous, current, processes, elapsed / hz),
+      workloads: _rankWorkloads(previous, current, processes, elapsed / ticksPerSecond),
       interruptPercent: (100 * (current.irqTime - previous.irqTime) / elapsed)
           .clamp(0, 100),
       busyPercent: (100 * (1 - (current.idle - previous.idle) / elapsed)).clamp(
@@ -104,6 +113,38 @@ class CpuActivityService {
         current.interrupts,
       ),
     );
+  }
+
+  Future<_CpuCounterWorker?> _spawnWorker() async {
+    try {
+      final worker = await _CpuCounterWorker.spawn(
+        onDone: (instance) {
+          if (identical(_worker, instance)) {
+            _worker = null;
+            _workerFuture = null;
+          }
+        },
+      );
+      if (_closed) {
+        worker.close();
+        return null;
+      }
+      _worker = worker;
+      return worker;
+    } catch (_) {
+      _workerFuture = null;
+      if (_closed) return null;
+      rethrow;
+    }
+  }
+
+  /// Stops the background counter isolate and releases its ports.
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _worker?.close();
+    _worker = null;
+    _workerFuture = null;
   }
 
   Future<InterruptActivity?> _busiestInterrupt(
@@ -132,6 +173,156 @@ class CpuActivityService {
     }
     return (irq: busiest, handlers: handlers, count: count);
   }
+}
+
+typedef _WorkerRequest = ({
+  int id,
+  String root,
+  String cgroupRoot,
+  int hz,
+  SendPort replyTo,
+});
+
+typedef _WorkerResponse = ({
+  int id,
+  _Counters? counters,
+  Object? error,
+  StackTrace? stack,
+});
+
+/// Persistent isolate that scans `/proc` and caches `(pid, start) -> cgroup`.
+class _CpuCounterWorker {
+  _CpuCounterWorker._(
+    this._isolate,
+    this._sendPort,
+    this._receivePort,
+    this._exitPort,
+    this._onDone,
+  ) {
+    _receivePort.listen(_handleResponse);
+    _exitPort.listen((_) => _handleExit());
+  }
+
+  final Isolate _isolate;
+  final SendPort _sendPort;
+  final ReceivePort _receivePort;
+  final ReceivePort _exitPort;
+  final void Function(_CpuCounterWorker) _onDone;
+  final Map<int, Completer<_Counters?>> _pending = {};
+  int _nextId = 0;
+  bool _closed = false;
+
+  static Future<_CpuCounterWorker> spawn({
+    required void Function(_CpuCounterWorker) onDone,
+  }) async {
+    final readyPort = ReceivePort();
+    final exitPort = ReceivePort();
+    final receivePort = ReceivePort();
+    try {
+      final isolate = await Isolate.spawn(
+        _workerMain,
+        readyPort.sendPort,
+        onExit: exitPort.sendPort,
+      );
+      final sendPort = await readyPort.first as SendPort;
+      readyPort.close();
+      return _CpuCounterWorker._(
+        isolate,
+        sendPort,
+        receivePort,
+        exitPort,
+        onDone,
+      );
+    } catch (_) {
+      readyPort.close();
+      exitPort.close();
+      receivePort.close();
+      rethrow;
+    }
+  }
+
+  Future<_Counters?> readCounters(String root, String cgroupRoot, int hz) {
+    if (_closed) return Future.value(null);
+    final id = _nextId++;
+    final completer = Completer<_Counters?>();
+    _pending[id] = completer;
+    _sendPort.send((
+      id: id,
+      root: root,
+      cgroupRoot: cgroupRoot,
+      hz: hz,
+      replyTo: _receivePort.sendPort,
+    ));
+    return completer.future;
+  }
+
+  void _handleResponse(Object? message) {
+    if (message is! _WorkerResponse) return;
+    final completer = _pending.remove(message.id);
+    if (completer == null || completer.isCompleted) return;
+    if (message.error != null) {
+      completer.completeError(
+        message.error!,
+        message.stack ?? StackTrace.current,
+      );
+    } else {
+      completer.complete(message.counters);
+    }
+  }
+
+  void _handleExit() {
+    if (_closed) return;
+    _closed = true;
+    _receivePort.close();
+    _exitPort.close();
+    for (final completer in _pending.values) {
+      if (!completer.isCompleted) completer.complete(null);
+    }
+    _pending.clear();
+    _onDone(this);
+  }
+
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    for (final completer in _pending.values) {
+      if (!completer.isCompleted) completer.complete(null);
+    }
+    _pending.clear();
+    _receivePort.close();
+    _exitPort.close();
+    _isolate.kill(priority: Isolate.immediate);
+  }
+}
+
+void _workerMain(SendPort initPort) {
+  final requests = ReceivePort();
+  final cgroupCache = <int, ({int start, String? group})>{};
+  initPort.send(requests.sendPort);
+  requests.listen((message) {
+    if (message is! _WorkerRequest) return;
+    try {
+      final counters = _readCounters(
+        message.root,
+        message.cgroupRoot,
+        message.hz,
+        cgroupCache: cgroupCache,
+      );
+      message.replyTo.send((
+        id: message.id,
+        counters: counters,
+        error: null,
+        stack: null,
+      ));
+    } catch (error, stack) {
+      message.replyTo.send((
+        id: message.id,
+        counters: null,
+        error: error,
+        stack: stack,
+      ));
+    }
+  });
 }
 
 // Linux supplies the procfs clock frequency in the AT_CLKTCK auxiliary entry.
@@ -218,11 +409,19 @@ String? _workloadGroup(String? membership) {
   return null;
 }
 
-_Counters _readCounters(String root, String cgroupRoot, int hz) {
+final _whitespace = RegExp(r'\s+');
+final _controlChars = RegExp(r'[\x00-\x1f\x7f]');
+
+_Counters _readCounters(
+  String root,
+  String cgroupRoot,
+  int hz, {
+  Map<int, ({int start, String? group})>? cgroupCache,
+}) {
   final uptime = _readText('$root/uptime')?.split(' ').first;
   final uptimeSeconds = double.tryParse(uptime ?? '');
   final stat = File('$root/stat').readAsLinesSync();
-  final cpu = stat.first.split(RegExp(r'\s+'));
+  final cpu = stat.first.split(_whitespace);
   if (cpu.first != 'cpu' || cpu.length < 6) {
     throw const FormatException('Missing CPU counters');
   }
@@ -231,7 +430,7 @@ _Counters _readCounters(String root, String cgroupRoot, int hz) {
   final intr = stat.where((line) => line.startsWith('intr ')).firstOrNull;
   final interrupts = intr
       ?.trim()
-      .split(RegExp(r'\s+'))
+      .split(_whitespace)
       .skip(2)
       .map(int.parse)
       .toList();
@@ -247,15 +446,24 @@ _Counters _readCounters(String root, String cgroupRoot, int hz) {
       final close = line.lastIndexOf(')');
       if (open < 0 || close <= open) continue;
       // Linux stat fields 14, 15 and 22 give user, system and start time.
-      final fields = line.substring(close + 1).trim().split(RegExp(r'\s+'));
+      final fields = line.substring(close + 1).trim().split(_whitespace);
       if (fields.length < 20) continue;
+      final start = int.parse(fields[19]);
+      final cached = cgroupCache?[pid];
+      final String? group;
+      if (cached != null && cached.start == start) {
+        group = cached.group;
+      } else {
+        group = _workloadGroup(_readText('${dir.path}/cgroup'));
+        if (cgroupCache != null) {
+          cgroupCache[pid] = (start: start, group: group);
+        }
+      }
       processes[pid] = (
         parent: int.parse(fields[1]),
-        group: _workloadGroup(_readText('${dir.path}/cgroup')),
-        name: line
-            .substring(open + 1, close)
-            .replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' '),
-        start: int.parse(fields[19]),
+        group: group,
+        name: line.substring(open + 1, close).replaceAll(_controlChars, ' '),
+        start: start,
         ticks: int.parse(fields[11]) + int.parse(fields[12]),
       );
     } on FileSystemException {
@@ -264,6 +472,7 @@ _Counters _readCounters(String root, String cgroupRoot, int hz) {
       continue;
     }
   }
+  cgroupCache?.removeWhere((pid, _) => !processes.containsKey(pid));
   if (processes.isEmpty) {
     throw const FormatException('No readable process counters');
   }
@@ -271,11 +480,8 @@ _Counters _readCounters(String root, String cgroupRoot, int hz) {
   for (final group in processes.values.map((p) => p.group).nonNulls.toSet()) {
     final stat = _readText('$cgroupRoot$group/cpu.stat');
     if (stat == null) continue;
-    final usage = RegExp(
-      r'^usage_usec (\d+)$',
-      multiLine: true,
-    ).firstMatch(stat);
-    if (usage != null) groupMicros[group] = int.parse(usage[1]!);
+    final usageMicros = _parseUsageMicros(stat);
+    if (usageMicros != null) groupMicros[group] = usageMicros;
   }
   return (
     total: ticks.reduce((a, b) => a + b),
@@ -286,4 +492,12 @@ _Counters _readCounters(String root, String cgroupRoot, int hz) {
     interrupts: interrupts ?? const [],
     processes: processes,
   );
+}
+
+int? _parseUsageMicros(String stat) {
+  for (final line in stat.split('\n')) {
+    if (!line.startsWith('usage_usec ')) continue;
+    return int.tryParse(line.substring('usage_usec '.length).trim());
+  }
+  return null;
 }

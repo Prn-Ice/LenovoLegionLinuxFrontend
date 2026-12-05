@@ -21,6 +21,7 @@ import 'package:legion_frontend/features/fans/view/fan_cooling_deck.dart';
 import 'package:legion_frontend/features/fans/view/fan_curve_editor.dart';
 import 'package:legion_frontend/features/fans/view/fans_page.dart';
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_bloc.dart';
+import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
@@ -37,6 +38,8 @@ class _MockLiveSensorRepository extends Mock implements LiveSensorRepository {}
 class _MockAnalyticsRepository extends Mock implements AnalyticsRepository {}
 
 void main() {
+  setUpAll(() => registerFallbackValue(LiveSensorScope.full));
+
   testWidgets(
     'speed-only firmware shows the step chart and both live fan readings',
     (tester) async {
@@ -686,6 +689,7 @@ Future<_PageHarness> _pumpPage(
     () => sensorRepository.loadSnapshot(
       baseline: any(named: 'baseline'),
       onReading: any(named: 'onReading'),
+      scope: any(named: 'scope'),
     ),
   ).thenAnswer((_) async => sensors ?? _sensorSnapshot());
 
