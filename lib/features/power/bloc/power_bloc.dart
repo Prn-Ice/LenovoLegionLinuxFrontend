@@ -6,6 +6,15 @@ import '../repository/power_repository.dart';
 import 'power_event.dart';
 import 'power_state.dart';
 
+enum _OverclockTarget {
+  cpu('CPU'),
+  gpu('GPU');
+
+  const _OverclockTarget(this.label);
+
+  final String label;
+}
+
 class PowerBloc extends Bloc<PowerEvent, PowerState> {
   PowerBloc({
     required this._repository,
@@ -33,9 +42,9 @@ class PowerBloc extends Bloc<PowerEvent, PowerState> {
           case PowerLimitsApplyRequested():
             await _onLimitsApplyRequested(event, emit);
           case CpuOverclockSetRequested():
-            await _onCpuOverclockSetRequested(event, emit);
+            await _setOverclock(_OverclockTarget.cpu, event.enabled, emit);
           case GpuOverclockSetRequested():
-            await _onGpuOverclockSetRequested(event, emit);
+            await _setOverclock(_OverclockTarget.gpu, event.enabled, emit);
         }
       },
       // One queue orders polling, writes, and each write's readback.
@@ -187,11 +196,16 @@ class PowerBloc extends Bloc<PowerEvent, PowerState> {
     }
   }
 
-  Future<void> _onCpuOverclockSetRequested(
-    CpuOverclockSetRequested event,
+  Future<void> _setOverclock(
+    _OverclockTarget target,
+    bool enabled,
     Emitter<PowerState> emit,
   ) async {
-    if (state.isApplying || state.cpuOverclockEnabled == null) {
+    final current = switch (target) {
+      _OverclockTarget.cpu => state.cpuOverclockEnabled,
+      _OverclockTarget.gpu => state.gpuOverclockEnabled,
+    };
+    if (state.isApplying || current == null) {
       return;
     }
 
@@ -200,49 +214,22 @@ class PowerBloc extends Bloc<PowerEvent, PowerState> {
     );
 
     try {
-      await _repository.setCpuOverclock(event.enabled);
+      await switch (target) {
+        _OverclockTarget.cpu => _repository.setCpuOverclock(enabled),
+        _OverclockTarget.gpu => _repository.setGpuOverclock(enabled),
+      };
       final loaded = await _reloadState(emit, showLoading: false);
       if (_closing || emit.isDone) return;
       if (!loaded) {
         emit(state.copyWith(isApplying: false));
         return;
       }
-      emit(
-        state.copyWith(
-          isApplying: false,
-          noticeMessage:
-              'CPU overclock ${event.enabled ? 'enabled' : 'disabled'}.',
-        ),
-      );
-    } catch (error) {
-      if (_closing || emit.isDone) return;
-      emit(state.copyWith(isApplying: false, errorMessage: error));
-    }
-  }
-
-  Future<void> _onGpuOverclockSetRequested(
-    GpuOverclockSetRequested event,
-    Emitter<PowerState> emit,
-  ) async {
-    if (state.isApplying || state.gpuOverclockEnabled == null) {
-      return;
-    }
-
-    emit(
-      state.copyWith(isApplying: true, errorMessage: null, noticeMessage: null),
-    );
-
-    try {
-      await _repository.setGpuOverclock(event.enabled);
-      final loaded = await _reloadState(emit, showLoading: false);
-      if (_closing || emit.isDone) return;
-      if (!loaded) {
-        emit(state.copyWith(isApplying: false));
-        return;
-      }
-      final actual = state.gpuOverclockEnabled;
-      if (actual != event.enabled) {
-        final action = event.enabled ? 'enable' : 'disable';
+      final actual = switch (target) {
+        _OverclockTarget.cpu => state.cpuOverclockEnabled,
+        _OverclockTarget.gpu => state.gpuOverclockEnabled,
+      };
+      if (actual != enabled) {
+        final action = enabled ? 'enabling' : 'disabling';
         final result = switch (actual) {
           true => 'The firmware still reports it as on.',
           false => 'The firmware still reports it as off.',
@@ -252,7 +239,7 @@ class PowerBloc extends Bloc<PowerEvent, PowerState> {
           state.copyWith(
             isApplying: false,
             errorMessage: AppFailure(
-              'Could not confirm the request to $action GPU overclocking. '
+              'Could not confirm $action ${target.label} overclock. '
               '$result Check the current setting before retrying.',
             ),
           ),
@@ -263,7 +250,7 @@ class PowerBloc extends Bloc<PowerEvent, PowerState> {
         state.copyWith(
           isApplying: false,
           noticeMessage:
-              'GPU overclock ${event.enabled ? 'enabled' : 'disabled'}.',
+              '${target.label} overclock ${enabled ? 'enabled' : 'disabled'}.',
         ),
       );
     } catch (error) {

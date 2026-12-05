@@ -228,10 +228,11 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
     final confirmed = await confirmPrivilegedAction(
       context,
       title: '${enabled ? 'Enable' : 'Disable'} GPU overclock',
-      message:
-          'This changes the firmware’s GPU overclock setting. '
-          'Overclocking can increase heat, power use, and instability.',
-      confirmLabel: 'Apply',
+      message: enabled
+          ? 'This changes the firmware’s GPU overclock setting. '
+                'Overclocking can increase heat, power use, and instability.'
+          : 'This turns off the firmware’s GPU overclock setting.',
+      confirmLabel: enabled ? 'Enable' : 'Disable',
     );
     if (!context.mounted || !confirmed) return;
     ref.read(powerBlocProvider.bloc).add(GpuOverclockSetRequested(enabled));

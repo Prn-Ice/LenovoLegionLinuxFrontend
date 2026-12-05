@@ -88,7 +88,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(toggle);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Apply'));
+      await tester.tap(find.text('Enable'));
       await tester.pumpAndSettle();
 
       verify(() => powerRepository.setGpuOverclock(true)).called(1);

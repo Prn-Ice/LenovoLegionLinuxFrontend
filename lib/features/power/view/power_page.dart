@@ -89,8 +89,10 @@ class _PowerPageState extends ConsumerState<PowerPage> {
           _OverclockingCard(
             state: state,
             accent: accent,
-            onCpuChanged: (enabled) => _setCpuOverclock(context, bloc, enabled),
-            onGpuChanged: (enabled) => _setGpuOverclock(context, bloc, enabled),
+            onCpuChanged: (enabled) =>
+                _setOverclock(context, bloc, _OverclockKind.cpu, enabled),
+            onGpuChanged: (enabled) =>
+                _setOverclock(context, bloc, _OverclockKind.gpu, enabled),
           ),
         ],
       ],
@@ -102,34 +104,26 @@ class _PowerPageState extends ConsumerState<PowerPage> {
     bloc.add(PowerModeSetRequested(selected));
   }
 
-  Future<void> _setCpuOverclock(
+  Future<void> _setOverclock(
     BuildContext context,
     PowerBloc bloc,
+    _OverclockKind kind,
     bool enabled,
   ) async {
     final confirmed = await confirmPrivilegedAction(
       context,
-      title: '${enabled ? 'Enable' : 'Disable'} CPU overclock',
-      message: 'CPU overclocking can increase heat, power use, and instability. This change requires privileged access.',
+      title: '${enabled ? 'Enable' : 'Disable'} ${kind.label} overclock',
+      message: enabled
+          ? 'This changes the firmware’s ${kind.label} overclock setting. '
+                'Overclocking can increase heat, power use, and instability.'
+          : 'This turns off the firmware’s ${kind.label} overclock setting.',
       confirmLabel: enabled ? 'Enable' : 'Disable',
     );
     if (!context.mounted || !confirmed) return;
-    bloc.add(CpuOverclockSetRequested(enabled));
-  }
-
-  Future<void> _setGpuOverclock(
-    BuildContext context,
-    PowerBloc bloc,
-    bool enabled,
-  ) async {
-    final confirmed = await confirmPrivilegedAction(
-      context,
-      title: '${enabled ? 'Enable' : 'Disable'} GPU overclock',
-      message: 'GPU overclocking can increase heat, power use, and instability. This change requires privileged access.',
-      confirmLabel: enabled ? 'Enable' : 'Disable',
-    );
-    if (!context.mounted || !confirmed) return;
-    bloc.add(GpuOverclockSetRequested(enabled));
+    bloc.add(switch (kind) {
+      _OverclockKind.cpu => CpuOverclockSetRequested(enabled),
+      _OverclockKind.gpu => GpuOverclockSetRequested(enabled),
+    });
   }
 
   String? _limitBlockReason(PowerState state) {
@@ -911,6 +905,15 @@ class _LimitDatum extends StatelessWidget {
 String _referenceValue(PowerLimitReading reading) {
   final value = reading.reference;
   return value == null ? 'Unavailable' : '$value ${reading.spec.unit}';
+}
+
+enum _OverclockKind {
+  cpu('CPU'),
+  gpu('GPU');
+
+  const _OverclockKind(this.label);
+
+  final String label;
 }
 
 class _OverclockingCard extends StatelessWidget {
