@@ -3,6 +3,7 @@ import '../../../core/services/igpu_sysfs_service.dart';
 import '../../../core/services/legion_sysfs_service.dart';
 import '../../../core/services/nvidia_smi_service.dart';
 import '../../../core/services/package_power_telemetry_service.dart';
+import '../models/live_sensor_scope.dart';
 import '../models/live_sensor_snapshot.dart';
 
 class LiveSensorRepository {
@@ -25,10 +26,11 @@ class LiveSensorRepository {
   ///
   /// When [onReading] is provided, fast sysfs fan and temperature updates
   /// publish before slower readers such as CPU utilization or `nvidia-smi`
-  /// finish.
+  /// finish. [scope] limits polling to the readings used by the active page.
   Future<LiveSensorSnapshot> loadSnapshot({
     LiveSensorSnapshot? baseline,
     void Function(LiveSensorSnapshot)? onReading,
+    LiveSensorScope scope = LiveSensorScope.full,
   }) async {
     var cpuName = baseline?.cpuName;
     var cpuTempC = baseline?.cpuTempC;
@@ -72,6 +74,19 @@ class LiveSensorRepository {
       diskTempC: diskTemp,
     );
 
+    if (scope == LiveSensorScope.cpuPower) {
+      final results = await Future.wait([
+        _sysfs.readAverageCpuClockGhz(),
+        _packagePowerTelemetry.readPackagePowerWatts(),
+      ]);
+      cpuClock = results[0];
+      cpuPackagePower = results[1];
+      return snapshot();
+    }
+
+    final full = scope == LiveSensorScope.full;
+    final includeFans = full || scope == LiveSensorScope.fans;
+
     Future<void> readFast<T>(Future<T> result, void Function(T) record) async {
       record(await result);
       if (baseline == null) onReading?.call(snapshot());
@@ -79,31 +94,38 @@ class LiveSensorRepository {
 
     Future<void> loadFastSysfs() async {
       await Future.wait([
-        if (cpuName == null)
+        if (full && cpuName == null)
           readFast(_sysfs.readCpuName(), (value) => cpuName = value),
-        readFast(_sysfs.readCpuTempC(), (value) => cpuTempC = value),
-        readFast(_sysfs.readAverageCpuClockGhz(), (value) => cpuClock = value),
-        readFast(_sysfs.readFan1Rpm(), (value) => fan1 = value),
-        readFast(_sysfs.readFan1MaxRpm(), (value) => fan1Max = value),
-        readFast(_sysfs.readFan2Rpm(), (value) => fan2 = value),
-        readFast(_sysfs.readFan2MaxRpm(), (value) => fan2Max = value),
-        readFast(_sysfs.readFan3Rpm(), (value) => fan3 = value),
-        readFast(_sysfs.readFan3MaxRpm(), (value) => fan3Max = value),
-        readFast(_sysfs.readMotherboardTempC(), (value) => moboTemp = value),
-        readFast(
-          _sysfs.readBatteryPowerDrawW(),
-          (value) => batteryDraw = value,
-        ),
-        readFast(_sysfs.readDiskTempC(), (value) => diskTemp = value),
-        readFast(
-          _sysfs.readBatteryPercent(),
-          (value) => batteryPercent = value,
-        ),
-        readFast(
-          _sysfs.readBatteryStatus(),
-          (value) =>
-              batteryCharging = value == null ? null : value == 'Charging',
-        ),
+        if (includeFans) ...[
+          readFast(_sysfs.readCpuTempC(), (value) => cpuTempC = value),
+          readFast(_sysfs.readFan1Rpm(), (value) => fan1 = value),
+          readFast(_sysfs.readFan1MaxRpm(), (value) => fan1Max = value),
+          readFast(_sysfs.readFan2Rpm(), (value) => fan2 = value),
+          readFast(_sysfs.readFan2MaxRpm(), (value) => fan2Max = value),
+          readFast(_sysfs.readFan3Rpm(), (value) => fan3 = value),
+          readFast(_sysfs.readFan3MaxRpm(), (value) => fan3Max = value),
+        ],
+        if (full) ...[
+          readFast(
+            _sysfs.readAverageCpuClockGhz(),
+            (value) => cpuClock = value,
+          ),
+          readFast(_sysfs.readMotherboardTempC(), (value) => moboTemp = value),
+          readFast(
+            _sysfs.readBatteryPowerDrawW(),
+            (value) => batteryDraw = value,
+          ),
+          readFast(_sysfs.readDiskTempC(), (value) => diskTemp = value),
+          readFast(
+            _sysfs.readBatteryPercent(),
+            (value) => batteryPercent = value,
+          ),
+          readFast(
+            _sysfs.readBatteryStatus(),
+            (value) =>
+                batteryCharging = value == null ? null : value == 'Charging',
+          ),
+        ],
         readFast(_igpu.readSnapshot(), (value) => igpu = value),
       ]);
       if (baseline != null) onReading?.call(snapshot());
@@ -116,11 +138,16 @@ class LiveSensorRepository {
 
     await Future.wait([
       loadFastSysfs(),
-      readSlow(_sysfs.readCpuUtilisationPercent(), (value) => cpuUtil = value),
-      readSlow(
-        _packagePowerTelemetry.readPackagePowerWatts(),
-        (value) => cpuPackagePower = value,
-      ),
+      if (full) ...[
+        readSlow(
+          _sysfs.readCpuUtilisationPercent(),
+          (value) => cpuUtil = value,
+        ),
+        readSlow(
+          _packagePowerTelemetry.readPackagePowerWatts(),
+          (value) => cpuPackagePower = value,
+        ),
+      ],
       readSlow(_nvidia.readSnapshot(), (value) => nvidia = value),
     ]);
     return snapshot();

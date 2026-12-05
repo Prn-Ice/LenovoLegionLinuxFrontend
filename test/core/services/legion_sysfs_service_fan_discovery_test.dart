@@ -20,6 +20,16 @@ void main() {
   tearDown(() => root.delete(recursive: true));
 
   test('rejects unrelated and unnamed fan providers', () async {
+    LegionSysfsService createService() {
+      final service = LegionSysfsService(
+        hwmonRoot: hwmonRoot.path,
+        sysRoot: root.path,
+        fanHwmonRoot: controllerRoot.path,
+      );
+      addTearDown(service.close);
+      return service;
+    }
+
     for (final name in ['amdgpu', 'unrelated', '']) {
       final provider = Directory('${hwmonRoot.path}/hwmon${name.length}');
       await provider.create();
@@ -29,27 +39,25 @@ void main() {
       await File('${provider.path}/fan1_input').writeAsString('9999');
       await File('${provider.path}/fan2_input').writeAsString('8888');
     }
-    final service = LegionSysfsService(
-      hwmonRoot: hwmonRoot.path,
-      sysRoot: root.path,
-      fanHwmonRoot: controllerRoot.path,
-    );
-    expect(await service.readFan1Rpm(), isNull);
-    expect(await service.readFan2Rpm(), isNull);
+    final withoutFan = createService();
+    expect(await withoutFan.readFan1Rpm(), isNull);
+    expect(await withoutFan.readFan2Rpm(), isNull);
     final yoga = Directory('${hwmonRoot.path}/hwmon20')..createSync();
     File('${yoga.path}/name').writeAsStringSync('yogafan\n');
     File('${yoga.path}/fan1_input').writeAsStringSync('2300');
     File('${yoga.path}/fan2_input').writeAsStringSync('2400');
     File('${yoga.path}/fan3_input').writeAsStringSync('2500');
-    expect(await service.readFan1Rpm(), 2300);
-    expect(await service.readFan2Rpm(), 2400);
-    expect(await service.readFan3Rpm(), isNull);
+    final withYoga = createService();
+    expect(await withYoga.readFan1Rpm(), 2300);
+    expect(await withYoga.readFan2Rpm(), 2400);
+    expect(await withYoga.readFan3Rpm(), isNull);
     final controller = Directory('${controllerRoot.path}/hwmon0')..createSync();
     File('${controller.path}/fan1_input').writeAsStringSync('0');
     File('${controller.path}/fan3_input').writeAsStringSync('2500');
-    expect(await service.readFan1Rpm(), 0);
-    expect(await service.readFan2Rpm(), 2400);
-    expect(await service.readFan3Rpm(), 2500);
+    final withController = createService();
+    expect(await withController.readFan1Rpm(), 0);
+    expect(await withController.readFan2Rpm(), 2400);
+    expect(await withController.readFan3Rpm(), 2500);
   });
 
   test('follows controller hwmon symlinks for live RPMs', () async {

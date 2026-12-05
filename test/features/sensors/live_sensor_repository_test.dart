@@ -8,6 +8,7 @@ import 'package:legion_frontend/core/services/igpu_sysfs_service.dart';
 import 'package:legion_frontend/core/services/legion_sysfs_service.dart';
 import 'package:legion_frontend/core/services/nvidia_smi_service.dart';
 import 'package:legion_frontend/core/services/package_power_telemetry_service.dart';
+import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
 import 'package:mocktail/mocktail.dart';
@@ -218,5 +219,84 @@ void main() {
     final after = await repository.loadSnapshot();
     expect(after, isNot(before));
     expect(after.igpu?.usagePercent, 25);
+  });
+
+  test('cpuPower scope reads only clock and package power while preserving baseline', () async {
+    const baseline = LiveSensorSnapshot(
+      cpuName: 'Baseline CPU',
+      cpuTempC: 60,
+      cpuUtilPercent: 20,
+      cpuClockGhz: 2.0,
+      cpuPackagePowerW: 15,
+      fan1Rpm: 2100,
+      fan2Rpm: 2000,
+      motherboardTempC: 41,
+      batteryPercent: 80,
+      batteryCharging: false,
+      batteryPowerDrawW: 10,
+      diskTempC: 35,
+    );
+
+    final updates = <LiveSensorSnapshot>[];
+    final snapshot = await repository.loadSnapshot(
+      baseline: baseline,
+      scope: LiveSensorScope.cpuPower,
+      onReading: updates.add,
+    );
+
+    expect(snapshot.cpuClockGhz, 3.1);
+    expect(snapshot.cpuPackagePowerW, 24.5);
+    expect(snapshot.cpuName, 'Baseline CPU');
+    expect(snapshot.fan1Rpm, 2100);
+    expect(snapshot.batteryPercent, 80);
+    expect(updates, isEmpty);
+    verify(sysfs.readAverageCpuClockGhz).called(1);
+    verify(packagePower.readPackagePowerWatts).called(1);
+    verifyNever(sysfs.readCpuTempC);
+    verifyNever(sysfs.readCpuUtilisationPercent);
+    verifyNever(sysfs.readFan1Rpm);
+    verifyNever(sysfs.readBatteryPercent);
+    verifyNever(igpu.readSnapshot);
+    verifyNever(nvidia.readSnapshot);
+  });
+
+  test('fans scope reads thermal and fan sensors while skipping CPU util and battery', () async {
+    when(nvidia.readSnapshot)
+        .thenAnswer((_) async => const GpuReading(tempC: 58));
+
+    final snapshot = await repository.loadSnapshot(scope: LiveSensorScope.fans);
+
+    expect(snapshot.cpuTempC, 62);
+    expect(snapshot.igpu?.tempC, 48);
+    expect(snapshot.dgpu?.tempC, 58);
+    verify(sysfs.readCpuTempC).called(1);
+    verify(sysfs.readFan1Rpm).called(1);
+    verify(sysfs.readFan2Rpm).called(1);
+    verify(sysfs.readFan3Rpm).called(1);
+    verify(igpu.readSnapshot).called(1);
+    verify(nvidia.readSnapshot).called(1);
+    verifyNever(sysfs.readCpuName);
+    verifyNever(sysfs.readCpuUtilisationPercent);
+    verifyNever(sysfs.readAverageCpuClockGhz);
+    verifyNever(packagePower.readPackagePowerWatts);
+    verifyNever(sysfs.readBatteryPercent);
+  });
+
+  test('gpu scope reads only iGPU and dGPU snapshots', () async {
+    when(nvidia.readSnapshot)
+        .thenAnswer((_) async => const GpuReading(usagePercent: 45));
+
+    final snapshot = await repository.loadSnapshot(scope: LiveSensorScope.gpu);
+
+    expect(snapshot.igpu?.usagePercent, 12);
+    expect(snapshot.dgpu?.usagePercent, 45);
+    verify(igpu.readSnapshot).called(1);
+    verify(nvidia.readSnapshot).called(1);
+    verifyNever(sysfs.readCpuTempC);
+    verifyNever(sysfs.readFan1Rpm);
+    verifyNever(sysfs.readCpuUtilisationPercent);
+    verifyNever(sysfs.readAverageCpuClockGhz);
+    verifyNever(packagePower.readPackagePowerWatts);
+    verifyNever(sysfs.readBatteryPercent);
   });
 }

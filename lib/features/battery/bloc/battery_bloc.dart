@@ -224,6 +224,7 @@ class BatteryBloc extends Bloc<BatteryEvent, BatteryState> {
           manufacturer: snapshot.manufacturer,
           modelName: snapshot.modelName,
           serialNumber: snapshot.serialNumber,
+          onPowerSupply: snapshot.onPowerSupply,
           isLoading: false,
           hasLoaded: true,
           errorMessage: null,

@@ -19,6 +19,7 @@ import 'package:legion_frontend/features/devices/bloc/devices_bloc.dart';
 import 'package:legion_frontend/features/devices/providers/devices_provider.dart';
 import 'package:legion_frontend/features/devices/repository/devices_repository.dart';
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_bloc.dart';
+import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
@@ -68,6 +69,7 @@ Future<ProviderContainer> mountDashboard(
     () => sensorsRepository.loadSnapshot(
       baseline: any(named: 'baseline'),
       onReading: any(named: 'onReading'),
+      scope: any(named: 'scope'),
     ),
   ).thenAnswer((_) async => LiveSensorSnapshot.initial());
   await tester.pumpWidget(
@@ -94,6 +96,8 @@ Future<ProviderContainer> mountDashboard(
 }
 
 void main() {
+  setUpAll(() => registerFallbackValue(LiveSensorScope.full));
+
   testWidgets('dashboard shows each reading as it arrives', (tester) async {
     final dashboardRepository = _MockDashboardRepository();
     final sensorsRepository = _MockLiveSensorRepository();
@@ -123,6 +127,7 @@ void main() {
       () => sensorsRepository.loadSnapshot(
         baseline: any(named: 'baseline'),
         onReading: any(named: 'onReading'),
+        scope: any(named: 'scope'),
       ),
     ).thenAnswer((invocation) {
       showReading =

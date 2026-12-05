@@ -40,6 +40,7 @@ void main() {
           .stream
           .firstWhere((s) => s.hasLoaded);
       await container.pump();
+      expect(container.read(dashboardBlocProvider.exists), isFalse);
       expect(container.read(activeKeyboardAssignmentProvider).profile, isNull);
       expect(container.read(rgbLightingBlocProvider.exists), isFalse);
     },
