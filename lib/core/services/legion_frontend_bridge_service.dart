@@ -45,10 +45,20 @@ class LegionBridgeException implements Exception {
       LegionBridgeErrorCode.busy => 'Another privileged action is still running. Wait for it to finish, then retry.',
       LegionBridgeErrorCode.timeout =>
         'The command timed out. Read the current settings before retrying.',
-      LegionBridgeErrorCode.graphicsBlocked => 'The switch stopped before firmware changed.',
+      LegionBridgeErrorCode.graphicsBlocked =>
+        'The switch stopped before firmware changed.',
       LegionBridgeErrorCode.graphicsPending => 'The selected graphics policy may have changed, but effective topology did not settle. Restore Hybrid from a TTY or reboot before continuing.',
       LegionBridgeErrorCode.commandFailed => '',
     };
+  }
+
+  /// Raw command output without the bridge's prose guidance prefix.
+  String get rawOutput {
+    final values = [
+      if (stderr != null && stderr!.trim().isNotEmpty) stderr!.trim(),
+      if (stdout != null && stdout!.trim().isNotEmpty) stdout!.trim(),
+    ];
+    return values.join('\n');
   }
 
   String get details {
