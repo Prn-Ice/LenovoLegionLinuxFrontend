@@ -2,7 +2,8 @@
 
 The amd64 `.deb` installs the desktop app, privileged control helper, launcher,
 icons, and notices. It uses host GTK, GLib, Polkit, graphics, and C/C++ libraries.
-The package also installs the one-shot command that applies iGPU-only before sign-in.
+The package also installs the one-shot boot unit and post-hibernate graphics
+hook that keep iGPU-only active before sign-in and after hibernate.
 
 Install the package with apt so it resolves the runtime dependencies:
 

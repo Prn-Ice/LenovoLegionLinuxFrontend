@@ -60,11 +60,45 @@
       };
       nixosModules.default =
         { pkgs, ... }:
+        let
+          sleepHook = pkgs.writeShellScript "legion-graphics-sleep" ''
+            set -eu
+            if [ "''${1:-}" != "post" ]; then
+              exit 0
+            fi
+            if [ -n "''${SYSTEMD_SLEEP_ACTION:-}" ]; then
+              case "$SYSTEMD_SLEEP_ACTION" in
+                hibernate|hybrid-sleep) ;;
+                *) exit 0 ;;
+              esac
+            else
+              case "''${2:-}" in
+                hibernate|hybrid-sleep|suspend-then-hibernate) ;;
+                *) exit 0 ;;
+              esac
+            fi
+            [ -e /sys/devices/platform/legion/igpumode ] || exit 0
+            export PATH="${pkgs.lsof}/bin:/run/current-system/sw/bin:${pkgs.coreutils}/bin"
+            /run/current-system/sw/bin/legion_cli graphics-mode apply --help >/dev/null 2>&1 || exit 0
+            exec ${pkgs.coreutils}/bin/timeout --kill-after=5s 90s \
+              /run/current-system/sw/bin/legion_cli graphics-mode apply
+          '';
+        in
         {
-          environment.systemPackages = [ frontend pkgs.lsof ];
+          environment.systemPackages = [
+            frontend
+            pkgs.lsof
+          ];
+          environment.etc."systemd/system-sleep/legion-graphics" = {
+            source = sleepHook;
+            mode = "0755";
+          };
           systemd.services.legion-graphics = {
             description = "Apply Lenovo iGPU-only graphics before sign-in";
-            after = [ "systemd-modules-load.service" "systemd-udev-trigger.service" ];
+            after = [
+              "systemd-modules-load.service"
+              "systemd-udev-trigger.service"
+            ];
             before = [ "display-manager.service" ];
             wantedBy = [ "display-manager.service" ];
             path = [ pkgs.lsof ];
