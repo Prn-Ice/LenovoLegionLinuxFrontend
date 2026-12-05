@@ -210,4 +210,45 @@ void main() {
       expect(pageDownRect.right - escapeRect.left, closeTo(1184.0, 0.01));
     },
   );
+
+  testWidgets('renders custom hint when provided and default paint hint otherwise', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: KeyboardPreview(
+            leds: const [],
+            keyColors: const [],
+            enabled: true,
+            onPaint: (_) {},
+            onErase: (_) {},
+            onPick: (_) {},
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('Click or drag to paint'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: KeyboardPreview(
+            leds: const [],
+            keyColors: const [],
+            enabled: false,
+            hint: 'Select Custom keys below to paint individual keys.',
+            onPaint: (_) {},
+            onErase: (_) {},
+            onPick: (_) {},
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.text('Select Custom keys below to paint individual keys.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Click or drag to paint'), findsNothing);
+  });
 }

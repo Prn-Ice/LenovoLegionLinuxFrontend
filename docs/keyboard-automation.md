@@ -10,12 +10,14 @@ Switching works while the window is open, minimized, or in the tray. Choosing
 **Quit** stops automatic switching and software animations. Static colors and
 firmware effects stay on the keyboard.
 
-Profiles use the existing native Spectrum or OpenRGB backend. Software region
-animations require native Spectrum support. The app reports missing profiles,
-incompatible keyboards, and failed writes instead of treating them as
-successful applications. Use **Apply current profile** to retry after fixing a
-problem in Lighting. A manual lighting edit remains in place until the next
-assigned mode change or explicit profile application.
+Profiles use the native Spectrum or OpenRGB backend. On native Spectrum
+(`048d:c987`), static per-key layouts and built-in animations run on the
+keyboard's calibrated firmware profile (`0xCB`), while software region
+animations stream real-time frames in Direct mode (`0xA1`). The app reports
+missing profiles, incompatible keyboards, and failed writes instead of treating
+them as successful applications. Use **Apply current profile** to retry after
+fixing a problem in Lighting. A manual lighting edit remains in place until the
+next assigned mode change or explicit profile application.
 
 ## Idle lighting
 

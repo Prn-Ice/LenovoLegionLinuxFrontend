@@ -117,8 +117,8 @@ unknown models do not inherit them.
 
 Native keyboard data lives in `lib/features/lighting/models/`:
 
-- `spectrum_keyboard_profile.dart`: USB IDs, packet format, and measured color
-  adjustments for each supported keyboard.
+- `spectrum_keyboard_profile.dart`: USB IDs, packet format, brightness range,
+  and Direct-mode LED power limit for each supported keyboard.
 - `spectrum_led_map.dart`: the LED address controlled by each key name.
 - `keyboard_layout.dart`: key positions and sizes used in the preview.
 
@@ -143,9 +143,11 @@ For a new keyboard, record its exact USB IDs and verify its LED addresses,
 layout, and brightness behavior. Add a profile and a small `uevent` sample under
 `test/fixtures/lighting/spectrum/`, explaining whether the sample was recorded or
 invented for the test. Test unknown IDs as well as the new keyboard. The native
-service currently targets `048d:c987`; selecting another profile also requires
-passing its IDs to `SpectrumHidService`. Only the Gen 7/8 packet format is
-implemented.
+service currently targets `048d:c987` with the Gen 7/8 protocol: static per-key
+colors and built-in animations run on the keyboard's calibrated firmware profile
+(`0xCB`), while software region animations and layouts exceeding one profile
+packet stream Direct frames (`0xA1`). Selecting another profile also requires
+passing its IDs to `SpectrumHidService`.
 
 Run the data and keyboard tests without connecting hardware:
 

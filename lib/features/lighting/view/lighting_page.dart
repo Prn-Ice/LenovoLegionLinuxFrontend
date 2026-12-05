@@ -14,11 +14,10 @@ import '../providers/lighting_provider.dart';
 import '../services/openrgb_cli_service.dart';
 import '../repository/keyboard_idle_store.dart';
 import '../services/spectrum_effects.dart';
+import '../services/spectrum_protocol.dart';
 import 'keyboard_preview.dart';
 
-/// This page's accent — the current power-mode accent (matching the sidebar),
-/// injected as `colorScheme.primary` over the whole page in [build] so every
-/// control (and the Yaru widgets) share it.
+/// Reads the page accent color supplied by the navigation shell.
 Color _pageAccent(BuildContext context) =>
     Theme.of(context).colorScheme.primary;
 
@@ -33,23 +32,10 @@ const List<Color> _presetColors = [
   Color(0xFFD6409F),
 ];
 
-/// The keyboard's built-in firmware animations (whole-keyboard, via OpenRGB),
-/// excluding the paint modes (Static/Direct) which the app handles itself.
-const List<String> _firmwareEffectNames = [
-  'Rainbow Wave',
-  'Color Pulse',
-  'Color Wave',
-  'Smooth',
-  'Ripple',
-  'Rain',
-  'Color Change',
-  'Type Lighting',
-];
-
 List<String> _firmwareEffectsFor(List<String> modes) {
   final available = modes.toSet();
   return [
-    for (final mode in _firmwareEffectNames)
+    for (final mode in kSpectrumFirmwareEffectModes)
       if (available.contains(mode)) mode,
   ];
 }
@@ -91,16 +77,12 @@ class _LightingPageState extends ConsumerState<LightingPage> {
     final engine = ref.watch(spectrumEffectEngineProvider);
     final device = rgb.device;
 
-    final theme = Theme.of(context);
-    final accent = theme.colorScheme.primary;
-
     final hasNeon = rgb.keyboardLayout.neonLeds.isNotEmpty;
     final scope = _scope == 'Neon' && !hasNeon ? _customKeysScope : _scope;
     final scopeIndices = _scopeIndices(scope, device?.leds ?? const []);
     final isCustom = scope == _customKeysScope;
 
-    // Picking a color applies to the active scope live; in Custom it just sets
-    // the brush for click/drag painting.
+    // Picking a color fills the active scope; in Custom keys it sets the brush.
     void applyColor(Color color) {
       rgbBloc.add(RgbColorSelected(color));
       if (device == null || isCustom) return;
@@ -111,7 +93,7 @@ class _LightingPageState extends ConsumerState<LightingPage> {
       }
     }
 
-    // Picking an effect (null = Solid) applies to the active scope.
+    // Picking an effect (null = Solid) updates the active scope.
     void applyEffect(SpectrumEffect? effect) {
       if (device == null) return;
       if (effect == null) {
@@ -130,36 +112,36 @@ class _LightingPageState extends ConsumerState<LightingPage> {
     }
     final firmwareModes = _firmwareEffectsFor(device?.modes ?? const []);
 
-    return Theme(
-      data: theme.copyWith(
-        colorScheme: theme.colorScheme.copyWith(primary: accent),
-      ),
-      child: AppPageBody(
-        errorMessage: rgb.visibleErrorMessage ?? lighting.errorMessage,
-        onErrorDismissed: (error) => ref
-            .read(rgbLightingBlocProvider.bloc)
-            .add(RgbErrorDismissed(error)),
-        children: [
-          if (rgb.available && device != null) ...[
-            _DeviceCard(
-              device: device,
-              activeMode: rgb.activeMode,
-              nativeAvailable: rgb.nativeAvailable,
+    return AppPageBody(
+      errorMessage: rgb.visibleErrorMessage ?? lighting.errorMessage,
+      onErrorDismissed: (error) => ref
+          .read(rgbLightingBlocProvider.bloc)
+          .add(RgbErrorDismissed(error)),
+      children: [
+        if (rgb.available && device != null) ...[
+          _DeviceCard(
+            device: device,
+            activeMode: rgb.activeMode,
+            hasSoftwareEffects: rgb.effects.isNotEmpty,
+            nativeAvailable: rgb.nativeAvailable,
+          ),
+          const SizedBox(height: 16),
+          ValueListenableBuilder<List<Color>?>(
+            valueListenable: engine.frame,
+            builder: (context, liveFrame, _) => _KeyboardCard(
+              layout: rgb.keyboardLayout,
+              leds: device.leds,
+              keyColors: liveFrame ?? rgb.keyColors,
+              enabled: isCustom && !rgb.isApplying,
+              hint: isCustom
+                  ? null
+                  : 'Select Custom keys below to paint individual keys.',
+              highlighted: isCustom ? const {} : scopeIndices.toSet(),
+              onPaint: (index) => rgbBloc.add(RgbKeyPainted(index)),
+              onErase: (index) => rgbBloc.add(RgbKeyErased(index)),
+              onPick: (index) => rgbBloc.add(RgbKeyPicked(index)),
             ),
-            const SizedBox(height: 16),
-            ValueListenableBuilder<List<Color>?>(
-              valueListenable: engine.frame,
-              builder: (context, liveFrame, _) => _KeyboardCard(
-                layout: rgb.keyboardLayout,
-                leds: device.leds,
-                keyColors: liveFrame ?? rgb.keyColors,
-                enabled: isCustom && !rgb.isApplying,
-                highlighted: isCustom ? const {} : scopeIndices.toSet(),
-                onPaint: (index) => rgbBloc.add(RgbKeyPainted(index)),
-                onErase: (index) => rgbBloc.add(RgbKeyErased(index)),
-                onPick: (index) => rgbBloc.add(RgbKeyPicked(index)),
-              ),
-            ),
+          ),
             const SizedBox(height: 16),
             _ApplyToCard(
               hasNeon: hasNeon,
@@ -257,13 +239,11 @@ class _LightingPageState extends ConsumerState<LightingPage> {
           const SizedBox(height: 16),
           BacklightSection(state: lighting, bloc: lightingBloc),
         ],
-      ),
     );
   }
 }
 
-/// The "Apply to" scope selector: whole keyboard, a named region, or free
-/// painting (Custom keys). Drives the color + software-effect target.
+/// Scope selector that chooses where colors and software effects apply.
 class _ApplyToCard extends StatelessWidget {
   const _ApplyToCard({
     required this.hasNeon,
@@ -396,27 +376,32 @@ class _ControlCard extends StatelessWidget {
   }
 }
 
-/// Keyboard name, active effect, and selected backend.
+/// Keyboard name, active mode, and selected backend.
 class _DeviceCard extends StatelessWidget {
   const _DeviceCard({
     required this.device,
     required this.activeMode,
+    required this.hasSoftwareEffects,
     required this.nativeAvailable,
   });
 
   final RgbLightingDevice device;
   final String? activeMode;
+  final bool hasSoftwareEffects;
   final bool nativeAvailable;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
+    final modeLabel = activeMode == 'Direct'
+        ? (hasSoftwareEffects ? 'Per-key animation' : 'Per-key')
+        : activeMode;
     final facts = <String>[
       if (device.ledCount > 0)
         '${device.leds.where((name) => !kNeonLeds.contains(name)).length} keys',
-      ?activeMode,
-      if (nativeAvailable) 'real-time' else 'via OpenRGB',
+      ?modeLabel,
+      if (nativeAvailable) 'Native Spectrum' else 'OpenRGB',
     ].join('  ·  ');
 
     return SurfaceCard(
@@ -469,6 +454,7 @@ class _KeyboardCard extends StatelessWidget {
     required this.leds,
     required this.keyColors,
     required this.enabled,
+    this.hint,
     required this.highlighted,
     required this.onPaint,
     required this.onErase,
@@ -479,6 +465,7 @@ class _KeyboardCard extends StatelessWidget {
   final List<String> leds;
   final List<Color> keyColors;
   final bool enabled;
+  final String? hint;
   final Set<int> highlighted;
   final ValueChanged<int> onPaint;
   final ValueChanged<int> onErase;
@@ -498,6 +485,7 @@ class _KeyboardCard extends StatelessWidget {
         leds: leds,
         keyColors: keyColors,
         enabled: enabled,
+        hint: hint,
         highlighted: highlighted,
         onPaint: onPaint,
         onErase: onErase,
@@ -507,8 +495,8 @@ class _KeyboardCard extends StatelessWidget {
   }
 }
 
-/// Named profiles: save the current setup under a name, then tap to re-apply or
-/// the × to delete. The whole config (colors, brightness, effects) is stored.
+/// Named profiles storing colors, brightness, and effects. Tap a chip to apply
+/// a profile, or tap its close icon to delete it.
 class _ProfilesCard extends StatefulWidget {
   const _ProfilesCard({
     required this.profileNames,
@@ -883,9 +871,8 @@ class _HexFieldState extends State<_HexField> {
         ),
         textCapitalization: TextCapitalization.characters,
         onSubmitted: _submit,
-        // Just unfocus on tap-outside; don't re-submit, or tapping a swatch /
-        // the SV square would clobber that selection with the old hex. Press
-        // Enter to apply a typed value.
+        // Unfocus on outside taps without reverting typed text so swatches and
+        // the picker still apply immediately. Press Enter to apply a hex value.
         onTapOutside: (_) {
           if (_focus.hasFocus) _focus.unfocus();
         },
@@ -1072,8 +1059,8 @@ class _UnavailableCard extends StatelessWidget {
   }
 }
 
-/// The coarse sysfs backlight zones (white keyboard / Y-logo / IO-port),
-/// complementary to the per-key RGB above. Hidden when none are supported.
+/// Coarse sysfs backlight zones (white keyboard, Y-logo, and IO-port).
+/// Hidden when no zone is supported.
 class BacklightSection extends StatelessWidget {
   const BacklightSection({super.key, required this.state, required this.bloc});
 
