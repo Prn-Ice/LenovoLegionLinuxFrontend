@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/core/models/cpu_policy_snapshot.dart';
 import 'package:legion_frontend/core/services/cpu_activity_service.dart';
 import 'package:legion_frontend/core/widgets/metric_gauge.dart';
+import 'package:legion_frontend/features/navigation/bloc/navigation_event.dart';
+import 'package:legion_frontend/features/navigation/models/app_section.dart';
+import 'package:legion_frontend/features/navigation/providers/navigation_provider.dart';
 import 'package:legion_frontend/features/power/bloc/cpu_activity_cubit.dart';
 import 'package:legion_frontend/features/power/bloc/power_bloc.dart';
 import 'package:legion_frontend/features/power/bloc/power_event.dart';
@@ -684,6 +689,75 @@ void main() {
     verify(() => harness.repository.setGpuOverclock(true)).called(1);
     expect(find.byType(AlertDialog), findsNothing);
   });
+
+  testWidgets(
+    'production live sensors populate clock and power after Power loading spinner finishes',
+    (tester) async {
+      final powerRepository = _MockPowerRepository();
+      final pendingPower = Completer<PowerSnapshot>();
+      when(powerRepository.loadSnapshot).thenAnswer((_) => pendingPower.future);
+
+      final sensorRepository = _MockLiveSensorRepository();
+      when(
+        () => sensorRepository.loadSnapshot(
+          baseline: any(named: 'baseline'),
+          onReading: any(named: 'onReading'),
+          scope: any(named: 'scope'),
+        ),
+      ).thenAnswer((_) async => _liveSensorSnapshot);
+
+      final cpu = _MockCpuActivityService();
+      when(cpu.sample).thenAnswer(
+        (_) async => const CpuActivity(busyPercent: 0, processes: []),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          powerRepositoryProvider.overrideWithValue(powerRepository),
+          liveSensorRepositoryProvider.overrideWithValue(sensorRepository),
+          cpuActivityProvider.overrideWith((ref) => CpuActivityCubit(cpu)),
+        ],
+      );
+      addTearDown(container.dispose);
+      container
+          .read(navigationBlocProvider.bloc)
+          .add(const NavigationSectionSelected(AppSection.power));
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: YaruTheme(
+            data: const YaruThemeData(),
+            builder: (context, yaru, child) => MaterialApp(
+              theme: yaru.theme,
+              home: const Scaffold(body: PowerPage()),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(YaruCircularProgressIndicator), findsOneWidget);
+      // Clear any Frame-0 call before the spinner disposed liveSensorBlocProvider;
+      // the instance created after loading completes must still start itself.
+      clearInteractions(sensorRepository);
+
+      pendingPower.complete(_snapshot());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text('3.10 GHz'), findsOneWidget);
+      expect(find.text('24.5 W'), findsOneWidget);
+      verify(
+        () => sensorRepository.loadSnapshot(
+          baseline: any(named: 'baseline'),
+          onReading: any(named: 'onReading'),
+          scope: LiveSensorScope.cpuPower,
+        ),
+      ).called(1);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }
 
 Future<_PowerHarness> _pumpPage(

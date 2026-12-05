@@ -11,8 +11,6 @@ import '../../analytics/models/sensor_record.dart';
 import '../../analytics/providers/analytics_provider.dart';
 import '../../analytics/view/widgets/telemetry_history_card.dart';
 import '../../dashboard/widgets/quick_controls.dart';
-import '../../sensors/bloc/live_sensor_event.dart';
-import '../../sensors/models/live_sensor_scope.dart';
 import '../../sensors/providers/live_sensor_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../bloc/fans_bloc.dart';
@@ -37,9 +35,6 @@ class _FansPageState extends ConsumerState<FansPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref
-          .read(liveSensorBlocProvider.bloc)
-          .add(const LiveSensorStarted(scope: LiveSensorScope.fans));
       ref.read(analyticsBlocProvider.bloc).add(const AnalyticsStarted());
     });
   }
