@@ -162,7 +162,14 @@ grep -qx 0 "$conservation"
 [[ $(desktop xdotool getwindowpid "$(head -n1 /home/approved/window.id)") == "$pid" ]]
 screenshot privileged-control-restored
 click 90 427
-wait_text 'Hardware control' 1280x720+0+0 11
+wait_text 'Appearance' 1280x720+0+0 11
+scroll_hardware_control() {
+  ocr 'Hardware control' 1280x720+0+0 11 && return 0
+  desktop xdotool mousemove --sync --window "$(head -n1 /home/approved/window.id)" \
+    1100 400 click --repeat 12 --delay 40 5
+  ocr 'Hardware control' 1280x720+0+0 11
+}
+wait_until 45 scroll_hardware_control
 desktop timeout --kill-after=2 15 env OMP_THREAD_LIMIT=1 tesseract /home/approved/label.png stdout --psm 11 2>/dev/null |
   tr '\n' ' ' | tr '[:upper:]' '[:lower:]' >/tmp/settings-labels
 reject grep -E 'installed service|use on next launch|in use now:' /tmp/settings-labels
