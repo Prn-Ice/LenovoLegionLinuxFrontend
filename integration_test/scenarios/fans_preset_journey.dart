@@ -13,9 +13,7 @@ import '../support/journey.dart';
 import '../support/safe_app.dart';
 
 void main() {
-  testWidgets('cancel then apply a fan preset and verify curve readback', (
-    tester,
-  ) async {
+  testWidgets('apply a fan preset and verify curve readback', (tester) async {
     final app = await SafeApp.create(includeFanFixture: true);
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
@@ -46,18 +44,8 @@ void main() {
     expect(find.text('8%  ·  784 RPM'), findsOneWidget);
 
     await tester.tap(performancePreset);
-    await tester.pumpAndSettle();
-    expect(find.text('Apply Aggressive preset'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(app.authorizations, 0);
-    expect(app.fanPresetRequests, isEmpty);
-    expect(app.fanPresetWrites, isEmpty);
-    expect(find.text('8%  ·  784 RPM'), findsOneWidget);
-
-    await tester.tap(performancePreset);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Apply preset'));
+    await tester.pump();
+    expect(find.text('Apply Aggressive preset'), findsNothing);
     await waitFor(
       tester,
       () =>

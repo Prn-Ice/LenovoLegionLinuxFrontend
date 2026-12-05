@@ -193,14 +193,7 @@ class SettingsPage extends ConsumerWidget {
                 ? boolEnabledLabel(devices.winKeyEnabled)
                 : 'Not supported on this device',
             onChanged: devices.winKeySupported && !devices.isApplying
-                ? (enabled) async {
-                    final confirmed = await confirmPrivilegedAction(
-                      context,
-                      title: 'Change Win Key',
-                      message: 'Changing the Win key uses privileged access and may require authentication.',
-                      confirmLabel: 'Apply',
-                    );
-                    if (!context.mounted || !confirmed) return;
+                ? (enabled) {
                     final current = ref.read(devicesBlocProvider);
                     if (current.winKeySupported && !current.isApplying) {
                       ref
@@ -234,14 +227,7 @@ class SettingsPage extends ConsumerWidget {
                 ? boolEnabledLabel(display.overdriveEnabled)
                 : 'Not supported on this device',
             onChanged: display.overdriveSupported && !display.isApplying
-                ? (enabled) async {
-                    final confirmed = await confirmPrivilegedAction(
-                      context,
-                      title: 'Toggle overdrive',
-                      message: 'Changing overdrive uses privileged access and may require authentication.',
-                      confirmLabel: 'Apply',
-                    );
-                    if (!context.mounted || !confirmed) return;
+                ? (enabled) {
                     final current = ref.read(displayBlocProvider);
                     if (current.overdriveSupported && !current.isApplying) {
                       ref

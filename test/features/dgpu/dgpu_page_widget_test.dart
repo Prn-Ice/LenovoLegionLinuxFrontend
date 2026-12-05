@@ -28,6 +28,7 @@ import 'package:legion_frontend/features/power/models/power_snapshot.dart';
 import 'package:legion_frontend/features/power/providers/power_provider.dart';
 import 'package:legion_frontend/features/power/repository/power_repository.dart';
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_bloc.dart';
+import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
@@ -43,6 +44,8 @@ class _MockPowerRepository extends Mock implements PowerRepository {}
 class _MockAnalyticsRepository extends Mock implements AnalyticsRepository {}
 
 void main() {
+  setUpAll(() => registerFallbackValue(LiveSensorScope.full));
+
   for (final (label, readback, writeFails, expectedError) in [
     ('confirms the firmware change', true, false, null),
     (
@@ -1245,6 +1248,7 @@ Future<_MockDgpuRepository> _pumpPage(
     () => sensorRepository.loadSnapshot(
       baseline: any(named: 'baseline'),
       onReading: any(named: 'onReading'),
+      scope: any(named: 'scope'),
     ),
   ).thenAnswer((_) async {
     if (pendingSensors != null) return pendingSensors;

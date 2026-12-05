@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yaru/yaru.dart';
 
 import '../../../core/widgets/app_shell_components.dart';
-import '../../../core/widgets/privileged_action_notice.dart';
 import '../bloc/display_bloc.dart';
 import '../bloc/display_event.dart';
 import '../providers/display_provider.dart';
@@ -32,19 +31,7 @@ class DisplayPage extends ConsumerWidget {
             AppSwitchTile(
               value: state.overdriveEnabled ?? false,
               onChanged: (state.overdriveSupported && !state.isApplying)
-                  ? (enabled) async {
-                      final confirmed = await confirmPrivilegedAction(
-                        context,
-                        title: 'Toggle overdrive',
-                        message:
-                            'Changing overdrive uses privileged access and may require authentication.',
-                        confirmLabel: 'Apply',
-                      );
-                      if (!context.mounted || !confirmed) {
-                        return;
-                      }
-                      _setOverdriveMode(bloc, enabled);
-                    }
+                  ? (enabled) => _setOverdriveMode(bloc, enabled)
                   : null,
               title: 'Overdrive',
               subtitle: state.overdriveSupported

@@ -25,6 +25,7 @@ import 'package:legion_frontend/features/automation/providers/automation_provide
 import 'package:legion_frontend/features/automation/repository/automation_repository.dart';
 import 'package:legion_frontend/features/lighting/providers/lighting_provider.dart';
 import 'package:legion_frontend/features/power/bloc/cpu_activity_cubit.dart';
+import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
@@ -271,15 +272,16 @@ class SafeApp {
       ProviderScope(
         overrides: _mergeOverrides([
           legionSysfsServiceProvider.overrideWithValue(sysfs),
-          cpuActivityProvider.overrideWith(
-            (ref) => CpuActivityCubit(
-              CpuActivityService(
-                procRoot: '${directory.path}/proc',
-                irqRoot: '${directory.path}/sys/kernel/irq',
-                cgroupRoot: '${directory.path}/sys/fs/cgroup',
-              ),
-            )..refresh(),
-          ),
+          cpuActivityProvider.overrideWith((ref) {
+            final service = CpuActivityService(
+              procRoot: '${directory.path}/proc',
+              irqRoot: '${directory.path}/sys/kernel/irq',
+              cgroupRoot: '${directory.path}/sys/fs/cgroup',
+            );
+            ref.onDispose(service.close);
+            return CpuActivityCubit(service, initiallyExpanded: false)
+              ..refresh();
+          }),
           legionControlClientProvider.overrideWith((ref) {
             final client = LegionControlClient(
               transport: _FixtureControl(this),
@@ -671,6 +673,7 @@ class _NoLiveSensors implements LiveSensorRepository {
   Future<LiveSensorSnapshot> loadSnapshot({
     LiveSensorSnapshot? baseline,
     void Function(LiveSensorSnapshot)? onReading,
+    LiveSensorScope scope = LiveSensorScope.full,
   }) async => LiveSensorSnapshot.initial();
 
   @override

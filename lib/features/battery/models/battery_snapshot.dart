@@ -21,6 +21,7 @@ class BatterySnapshot extends Equatable {
     this.manufacturer,
     this.modelName,
     this.serialNumber,
+    this.onPowerSupply,
   });
 
   final bool? batteryConservationEnabled;
@@ -42,6 +43,7 @@ class BatterySnapshot extends Equatable {
   final String? manufacturer;
   final String? modelName;
   final String? serialNumber;
+  final bool? onPowerSupply;
 
   @override
   List<Object?> get props => [
@@ -64,5 +66,6 @@ class BatterySnapshot extends Equatable {
     manufacturer,
     modelName,
     serialNumber,
+    onPowerSupply,
   ];
 }

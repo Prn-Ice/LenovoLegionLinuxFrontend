@@ -13,7 +13,8 @@ cause when known.
 | Situation | Presentation |
 |---|---|
 | An action failed or work is blocked | Modal error dialog |
-| A destructive or privileged action needs approval | Confirmation dialog before dispatch |
+| A risky, disruptive, or persistent action needs approval | Confirmation dialog before dispatch |
+| A routine, reversible hardware setting changed | Dispatch directly; Polkit prompts only if no helper session is active |
 | A routine action succeeded and the resulting state is visible | No notification; show the updated state |
 | Text was copied | Change the originating button to `Copied` with a check icon |
 | A save/export dialog completed | Let the platform dialog communicate the destination |

@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../models/live_sensor_scope.dart';
+
 sealed class LiveSensorEvent extends Equatable {
   const LiveSensorEvent();
   @override
@@ -7,7 +9,12 @@ sealed class LiveSensorEvent extends Equatable {
 }
 
 final class LiveSensorStarted extends LiveSensorEvent {
-  const LiveSensorStarted();
+  const LiveSensorStarted({this.scope = LiveSensorScope.full});
+
+  final LiveSensorScope scope;
+
+  @override
+  List<Object?> get props => [scope];
 }
 
 final class LiveSensorTicked extends LiveSensorEvent {

@@ -404,8 +404,8 @@ class _SectionPage extends StatelessWidget {
   };
 }
 
-/// Sidebar footer: AC/charging status with the battery percentage, matching the
-/// design. Watches power + battery state directly (page-level composition).
+/// Sidebar footer: AC and charging status with the battery percentage.
+/// Watches battery and AC state directly so other pages keep the dashboard free.
 class _SidebarStatusFooter extends ConsumerWidget {
   const _SidebarStatusFooter();
 
@@ -414,13 +414,20 @@ class _SidebarStatusFooter extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    final onAc = ref.watch(
-      dashboardBlocProvider.select((s) => s.snapshot.onPowerSupply),
+    final summary = ref.watch(
+      batteryBlocProvider.select(
+        (s) => (
+          onAc: s.onPowerSupply,
+          percent: s.batteryPercent,
+          charging: s.batteryCharging,
+          estimate: s.estimatedTimeMinutes(onPowerSupply: s.onPowerSupply),
+        ),
+      ),
     );
-    final batteryState = ref.watch(batteryBlocProvider);
-    final percent = batteryState.batteryPercent;
-    final charging = batteryState.batteryCharging;
-    final estimate = batteryState.estimatedTimeMinutes(onPowerSupply: onAc);
+    final onAc = summary.onAc;
+    final percent = summary.percent;
+    final charging = summary.charging;
+    final estimate = summary.estimate;
     final known = percent != null || charging != null || onAc != null;
 
     final status = charging == true

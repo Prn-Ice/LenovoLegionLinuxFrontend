@@ -12,6 +12,7 @@ import '../../analytics/providers/analytics_provider.dart';
 import '../../analytics/view/widgets/telemetry_history_card.dart';
 import '../../dashboard/widgets/quick_controls.dart';
 import '../../sensors/bloc/live_sensor_event.dart';
+import '../../sensors/models/live_sensor_scope.dart';
 import '../../sensors/providers/live_sensor_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../bloc/fans_bloc.dart';
@@ -36,7 +37,9 @@ class _FansPageState extends ConsumerState<FansPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(liveSensorBlocProvider.bloc).add(const LiveSensorStarted());
+      ref
+          .read(liveSensorBlocProvider.bloc)
+          .add(const LiveSensorStarted(scope: LiveSensorScope.fans));
       ref.read(analyticsBlocProvider.bloc).add(const AnalyticsStarted());
     });
   }
@@ -80,7 +83,7 @@ class _FansPageState extends ConsumerState<FansPage> {
                 !state.isApplying &&
                 state.fanCurve?.canApplyPreset == true &&
                 !state.fanCurveCapabilityStale,
-            onPresetSelected: (preset) => _applyPreset(context, preset, bloc),
+            onPresetSelected: (preset) => _applyPreset(preset, bloc),
           )
         : null;
 
@@ -131,7 +134,7 @@ class _FansPageState extends ConsumerState<FansPage> {
                     !state.isApplying &&
                     state.fanCurve!.canEdit &&
                     !state.fanCurveCapabilityStale
-                ? () => _saveCurve(context, bloc)
+                ? () => _saveCurve(bloc)
                 : null,
           ),
         if (state.fanCurveCapabilityStale) ...[
@@ -189,8 +192,7 @@ class _FansPageState extends ConsumerState<FansPage> {
           _FanControls(
             state: state,
             accent: accent,
-            onMiniFanCurveChanged: (enabled) =>
-                _setMiniFanCurve(context, bloc, enabled),
+            onMiniFanCurveChanged: (enabled) => _setMiniFanCurve(bloc, enabled),
             onMaximumFanSpeedChanged: (enabled) =>
                 _setMaximumFanSpeed(context, bloc, enabled),
             onLockFanControllerChanged: (enabled) =>
@@ -201,21 +203,10 @@ class _FansPageState extends ConsumerState<FansPage> {
     );
   }
 
-  Future<void> _applyPreset(
-    BuildContext context,
-    String preset,
-    FansBloc bloc,
-  ) async {
-    bloc.add(FansPresetSelectionChanged(preset));
-    final confirmed = await confirmPrivilegedAction(
-      context,
-      title: 'Apply ${_presetDisplayName(preset)} preset',
-      message:
-          'Apply this preset for ${_presetContext(preset).toLowerCase()}? You may be asked to authenticate.',
-      confirmLabel: 'Apply preset',
-    );
-    if (!context.mounted || !confirmed) return;
-    bloc.add(const FansApplySelectedPresetRequested());
+  void _applyPreset(String preset, FansBloc bloc) {
+    bloc
+      ..add(FansPresetSelectionChanged(preset))
+      ..add(const FansApplySelectedPresetRequested());
   }
 
   Future<void> _setMaximumFanSpeed(
@@ -233,29 +224,11 @@ class _FansPageState extends ConsumerState<FansPage> {
     bloc.add(MaximumFanSpeedSetRequested(enabled));
   }
 
-  Future<void> _saveCurve(BuildContext context, FansBloc bloc) async {
-    final confirmed = await confirmPrivilegedAction(
-      context,
-      title: 'Apply fan curve',
-      message: 'Apply this fan curve? You may be asked to authenticate.',
-      confirmLabel: 'Apply curve',
-    );
-    if (!context.mounted || !confirmed) return;
+  void _saveCurve(FansBloc bloc) {
     bloc.add(const FanCurveSaveRequested());
   }
 
-  Future<void> _setMiniFanCurve(
-    BuildContext context,
-    FansBloc bloc,
-    bool enabled,
-  ) async {
-    final confirmed = await confirmPrivilegedAction(
-      context,
-      title: 'Set mini fan curve',
-      message: 'This changes the embedded controller fan behavior and requires privileged access.',
-      confirmLabel: 'Apply',
-    );
-    if (!context.mounted || !confirmed) return;
+  void _setMiniFanCurve(FansBloc bloc, bool enabled) {
     bloc.add(MiniFanCurveSetRequested(enabled));
   }
 
@@ -466,12 +439,6 @@ String _presetDisplayName(String preset) {
   return parts
       .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
       .join(' ');
-}
-
-String _presetContext(String preset) {
-  if (preset.endsWith('-ac')) return 'AC power';
-  if (preset.endsWith('-battery')) return 'Battery power';
-  return 'All power contexts';
 }
 
 String _presetContextLabel(String preset) {

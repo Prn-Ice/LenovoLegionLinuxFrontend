@@ -16,6 +16,7 @@ import 'package:legion_frontend/features/power/repository/power_repository.dart'
 import 'package:legion_frontend/features/power/view/power_page.dart';
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_bloc.dart';
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_event.dart';
+import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
@@ -33,6 +34,7 @@ void main() {
     registerFallbackValue(const PowerMode('test'));
     registerFallbackValue(PowerRepository.allPowerLimits.first);
     registerFallbackValue(<PowerLimitReading>[]);
+    registerFallbackValue(LiveSensorScope.full);
   });
 
   testWidgets('Power controls and reference values fit at compact width', (
@@ -633,6 +635,7 @@ Future<_PowerHarness> _pumpPage(
     () => sensorRepository.loadSnapshot(
       baseline: any(named: 'baseline'),
       onReading: any(named: 'onReading'),
+      scope: any(named: 'scope'),
     ),
   ).thenAnswer((_) async => resolvedSensorSnapshot);
 
