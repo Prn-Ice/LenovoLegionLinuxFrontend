@@ -238,7 +238,14 @@ desktop_main() {
   grep -qx 0 "$conservation"
   echo "PASS: first-launch helper write/readback/restore from $label"
   gui_click 90 427
-  gui_wait_text 'Hardware control' 1280x720+0+0 11
+  gui_wait_text 'Appearance' 1280x720+0+0 11
+  gui_scroll_hardware_control() {
+    gui_recognize 'Hardware control' 1280x720+0+0 11 && return 0
+    gui_desktop xdotool mousemove --sync --window "$(head -n1 "$gui_home/window")" \
+      1100 400 click --repeat 12 --delay 40 5
+    gui_recognize 'Hardware control' 1280x720+0+0 11
+  }
+  wait_until 45 gui_scroll_hardware_control
   gui_desktop bash -c 'source "$1"; desktop_ocr "$2" 11' bash \
     "$desktop_support/desktop_test_support.sh" "$gui_home/label.png" >"$gui_home/settings.txt"
   desktop_check_settings "$gui_home/settings.txt"
