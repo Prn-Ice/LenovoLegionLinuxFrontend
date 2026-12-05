@@ -410,19 +410,13 @@ void main() {
       } else {
         await tester.ensureVisible(find.text('Win Key'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Win Key'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Cancel').last);
-        await tester.pumpAndSettle();
-        verifyNever(() => devices.setWinKey(false));
-        await tester.tap(find.text('Win Key'));
-        await tester.pumpAndSettle();
         final old = container.read(devicesBlocProvider.bloc);
         container.updateOverrides(overrides(boot, nextDevices));
         await tester.pumpAndSettle();
         expect(old.isClosed, isTrue);
-        await tester.tap(find.text('Apply').last);
+        await tester.tap(find.text('Win Key'));
         await tester.pumpAndSettle();
+        expect(find.text('Change Win Key'), findsNothing);
         verifyNever(() => devices.setWinKey(false));
         if (scenario == 'win key unavailable') {
           verifyNever(() => nextDevices.setWinKey(false));

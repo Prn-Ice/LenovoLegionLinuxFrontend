@@ -61,7 +61,10 @@ void main() {
       app.rapidChargingResult = FixtureRapidChargingResult.applied;
       await tester.tap(find.byTooltip('Refresh'));
       await waitFor(tester, () {
-        final state = _container(tester, DashboardPage).read(batteryBlocProvider);
+        final state = _container(
+          tester,
+          DashboardPage,
+        ).read(batteryBlocProvider);
         return !state.isLoading &&
             state.rapidChargingSupported &&
             state.rapidChargingEnabled == false;
@@ -157,9 +160,8 @@ Future<void> _enableRapidCharging(WidgetTester tester) async {
   await tester.pumpAndSettle();
   expect(_switch(tester).value, isFalse);
   await tester.tap(control);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Apply'));
   await tester.pump();
+  expect(find.text('Set rapid charging'), findsNothing);
 }
 
 Future<void> _navigate(WidgetTester tester, String label, Type page) async {
