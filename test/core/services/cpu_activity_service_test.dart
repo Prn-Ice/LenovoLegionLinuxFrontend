@@ -16,7 +16,10 @@ void main() {
       ticksPerSecond: 100,
     );
   });
-  tearDown(() => root.deleteSync(recursive: true));
+  tearDown(() {
+    service.close();
+    root.deleteSync(recursive: true);
+  });
 
   void cpu(int user, {int idle = 100, String interrupts = ''}) {
     // Guest ticks are already counted in user time.
@@ -149,6 +152,51 @@ void main() {
       process(1, 'init', 5);
       cpu(120);
       expect(await service.sample(), isNull);
+    },
+  );
+
+  test(
+    'reuses cached cgroups for unchanged PID start times and updates on PID reuse',
+    () async {
+      const groupA =
+          '/user.slice/user@1000.service/app.slice/app-alpha.scope';
+      const groupB =
+          '/user.slice/user@1000.service/app.slice/app-beta.scope';
+      for (final pair in [(groupA, 1000000), (groupB, 2000000)]) {
+        final dir = Directory('${root.path}/groups${pair.$1}')
+          ..createSync(recursive: true);
+        File('${dir.path}/cpu.stat').writeAsStringSync('usage_usec ${pair.$2}\n');
+      }
+      File('${root.path}/uptime').writeAsStringSync('10.00 5.00');
+      cpu(100);
+      process(42, 'alpha', 10, start: 50);
+      process(43, 'holder', 10, start: 50);
+      final cgroupFile = File('${root.path}/42/cgroup')
+        ..writeAsStringSync('0::$groupA\n');
+      File('${root.path}/43/cgroup').writeAsStringSync('0::$groupB\n');
+      expect(await service.sample(), isNull);
+
+      // Delete /proc/42/cgroup while keeping the same start time; the worker
+      // reuses its cached cgroup rather than dropping the process's workload.
+      cgroupFile.deleteSync();
+      cpu(200);
+      process(42, 'alpha', 20, start: 50);
+      File('${root.path}/groups$groupA/cpu.stat')
+          .writeAsStringSync('usage_usec 1500000\n');
+      final cachedSample = (await service.sample())!;
+      expect(cachedSample.workloads.single.group, groupA);
+      expect(cachedSample.workloads.single.commands, ['alpha']);
+
+      // Reusing PID 42 with a new start time invalidates the cached cgroup.
+      cgroupFile.writeAsStringSync('0::$groupB\n');
+      File('${root.path}/uptime').writeAsStringSync('12.00 5.00');
+      cpu(300);
+      process(42, 'beta', 30, start: 1050);
+      File('${root.path}/groups$groupB/cpu.stat')
+          .writeAsStringSync('usage_usec 2500000\n');
+      final reusedSample = (await service.sample())!;
+      expect(reusedSample.workloads.single.group, groupB);
+      expect(reusedSample.workloads.single.commands, ['beta']);
     },
   );
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/features/sensors/bloc/live_sensor_event.dart';
+import 'package:legion_frontend/features/sensors/models/live_sensor_scope.dart';
 import 'package:legion_frontend/features/sensors/models/live_sensor_snapshot.dart';
 import 'package:legion_frontend/features/sensors/providers/live_sensor_provider.dart';
 import 'package:legion_frontend/features/sensors/repository/live_sensor_repository.dart';
@@ -11,6 +12,8 @@ import 'package:riverbloc/riverbloc.dart';
 class _MockLiveSensorRepository extends Mock implements LiveSensorRepository {}
 
 void main() {
+  setUpAll(() => registerFallbackValue(LiveSensorScope.full));
+
   for (final fails in [false, true]) {
     testWidgets(
       'disposal during initial load prevents polling after ${fails ? 'failure' : 'success'}',
@@ -21,6 +24,7 @@ void main() {
           () => repository.loadSnapshot(
             baseline: any(named: 'baseline'),
             onReading: any(named: 'onReading'),
+            scope: any(named: 'scope'),
           ),
         ).thenAnswer((_) => load.future);
         final container = ProviderContainer(
@@ -38,6 +42,7 @@ void main() {
           () => repository.loadSnapshot(
             baseline: any(named: 'baseline'),
             onReading: any(named: 'onReading'),
+            scope: any(named: 'scope'),
           ),
         ).called(1);
         expect(bloc.state.isLoading, isTrue);
@@ -59,6 +64,7 @@ void main() {
           () => repository.loadSnapshot(
             baseline: any(named: 'baseline'),
             onReading: any(named: 'onReading'),
+            scope: any(named: 'scope'),
           ),
         );
         expect(tester.takeException(), isNull);

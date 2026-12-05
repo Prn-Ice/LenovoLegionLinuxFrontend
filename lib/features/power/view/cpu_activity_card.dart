@@ -7,9 +7,14 @@ import '../../../core/widgets/metric_text.dart';
 import '../../../core/widgets/surface_card.dart';
 
 class CpuActivityCard extends StatelessWidget {
-  const CpuActivityCard({super.key, required this.activity});
+  const CpuActivityCard({
+    super.key,
+    required this.activity,
+    this.onExpansionChanged,
+  });
 
   final AsyncValue<CpuActivity> activity;
+  final ValueChanged<bool>? onExpansionChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -24,6 +29,7 @@ class CpuActivityCard extends StatelessWidget {
       padding: EdgeInsets.zero,
       child: ExpansionTile(
         key: const PageStorageKey('power-cpu-activity'),
+        onExpansionChanged: onExpansionChanged,
         shape: border,
         collapsedShape: border,
         // Standard density gives the gauge its full height in the leading slot.

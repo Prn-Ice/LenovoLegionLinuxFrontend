@@ -17,6 +17,7 @@ import '../../devices/bloc/devices_event.dart';
 import '../../devices/bloc/devices_state.dart';
 import '../../devices/providers/devices_provider.dart';
 import '../../sensors/bloc/live_sensor_event.dart';
+import '../../sensors/models/live_sensor_scope.dart';
 import '../../sensors/providers/live_sensor_provider.dart';
 
 class DashboardPage extends ConsumerStatefulWidget {
@@ -31,7 +32,9 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(liveSensorBlocProvider.bloc).add(const LiveSensorStarted());
+      ref
+          .read(liveSensorBlocProvider.bloc)
+          .add(const LiveSensorStarted(scope: LiveSensorScope.full));
     });
   }
 

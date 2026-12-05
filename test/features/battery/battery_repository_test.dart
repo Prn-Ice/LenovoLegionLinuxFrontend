@@ -33,6 +33,7 @@ void main() {
     when(sysfs.readBatteryManufacturer).thenAnswer((_) async => 'SMP');
     when(sysfs.readBatteryModelName).thenAnswer((_) async => 'L22M4PC3');
     when(sysfs.readBatterySerialNumber).thenAnswer((_) async => '387');
+    when(sysfs.readOnPowerSupplyMode).thenAnswer((_) async => true);
   });
 
   test('retains raw status, identity, and read-only USB state', () async {
@@ -42,6 +43,7 @@ void main() {
     expect(snapshot.batteryCharging, isFalse);
     expect(snapshot.manufacturer, 'SMP');
     expect(snapshot.modelName, 'L22M4PC3');
+    expect(snapshot.onPowerSupply, isTrue);
     expect(snapshot.alwaysOnUsbEnabled, isTrue);
     expect(snapshot.alwaysOnUsbSupported, isFalse);
   });
