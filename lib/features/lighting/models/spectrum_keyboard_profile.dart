@@ -1,26 +1,19 @@
-import '../services/spectrum_protocol.dart'
-    show kSpectrumGreenGain, kSpectrumMaxLedSum;
+import '../services/spectrum_protocol.dart' show kSpectrumMaxLedSum;
 import 'keyboard_layout.dart';
 import 'spectrum_led_map.dart';
 
 /// Packet format used to send colors to the keyboard. We support Gen 7/8.
 enum SpectrumProtocol { gen7And8 }
 
-/// Adjustments applied to Direct (`0xA1`) frames on a verified keyboard.
-/// Firmware `Static` (`0xCB`/`0x0B`) calibrates white and LED power itself.
+/// Brightness range and Direct-mode (`0xA1`) per-LED power limit for a
+/// verified keyboard. Firmware `Static` (`0xCB`/`0x0B`) limits power itself.
 class SpectrumCalibration {
   const SpectrumCalibration({
     required this.maxLedSum,
-    required this.dimGreenGain,
-    required this.fullGreenGain,
-    required this.dimBrightnessLevel,
     required this.maxBrightnessLevel,
   });
 
   final int maxLedSum;
-  final double dimGreenGain;
-  final double fullGreenGain;
-  final int dimBrightnessLevel;
   final int maxBrightnessLevel;
 
   int brightnessLevel(int percent) =>
@@ -28,22 +21,11 @@ class SpectrumCalibration {
 
   int brightnessPercent(int level) =>
       (level.clamp(0, maxBrightnessLevel) * 100 / maxBrightnessLevel).round();
-
-  double greenGainForLevel(int level) {
-    final clamped = level.clamp(0, maxBrightnessLevel);
-    if (clamped <= dimBrightnessLevel) return dimGreenGain;
-    return dimGreenGain -
-        ((clamped - dimBrightnessLevel) /
-                (maxBrightnessLevel - dimBrightnessLevel)) *
-            (dimGreenGain - fullGreenGain);
-  }
-
-  double greenGainForBrightness(int percent) =>
-      greenGainForLevel(brightnessLevel(percent));
 }
 
 /// USB IDs select the keyboard. The map says which LED each key controls;
-/// the layout places keys in the preview, and calibration adjusts their colors.
+/// the layout places keys in the preview, and calibration sets brightness and
+/// Direct-mode power bounds.
 class SpectrumKeyboardProfile {
   const SpectrumKeyboardProfile({
     required this.vendorId,
@@ -66,10 +48,9 @@ const kSpectrumVendorId = 0x048D;
 const kSpectrumC987ProductId = 0xC987;
 
 /// LED addresses came from OpenRGB's Gen 7/8 ANSI and neon tables; see
-/// `spectrum_led_map.dart`. Measurements on the `c987` keyboard supplied the
-/// Direct-mode green adjustments (0.94 when dim, 0.88 at full brightness) and
-/// the 720 total RGB limit so Direct frames stay neutral and lit. Firmware
-/// `Static` (`0xCB`/`0x0B`) profiles do not use this calibration.
+/// `spectrum_led_map.dart`. Hardware checks on `c987` supplied the 0–9
+/// brightness range and the 720 total RGB limit so Direct (`0xA1`) frames stay
+/// lit. Firmware `Static` (`0xCB`/`0x0B`) profiles pass raw RGB untouched.
 const kSpectrumC987Profile = SpectrumKeyboardProfile(
   vendorId: kSpectrumVendorId,
   productId: kSpectrumC987ProductId,
@@ -78,9 +59,6 @@ const kSpectrumC987Profile = SpectrumKeyboardProfile(
   layout: kLegionAnsiLayout,
   calibration: SpectrumCalibration(
     maxLedSum: kSpectrumMaxLedSum,
-    dimGreenGain: 0.94,
-    fullGreenGain: kSpectrumGreenGain,
-    dimBrightnessLevel: 3,
     maxBrightnessLevel: 9,
   ),
 );

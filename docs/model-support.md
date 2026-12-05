@@ -117,8 +117,8 @@ unknown models do not inherit them.
 
 Native keyboard data lives in `lib/features/lighting/models/`:
 
-- `spectrum_keyboard_profile.dart`: USB IDs, packet format, and measured color
-  adjustments for each supported keyboard.
+- `spectrum_keyboard_profile.dart`: USB IDs, packet format, brightness range,
+  and Direct-mode LED power limit for each supported keyboard.
 - `spectrum_led_map.dart`: the LED address controlled by each key name.
 - `keyboard_layout.dart`: key positions and sizes used in the preview.
 

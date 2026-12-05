@@ -42,24 +42,6 @@ const int kSpectrumMaxLedSum = 720;
   return ((r * scale).round(), (g * scale).round(), (b * scale).round());
 }
 
-/// Default green multiplier for Direct (`0xA1`) frames on `048d:c987`.
-///
-/// The panel's green LEDs emit more light than red and blue at equal duty
-/// cycles, so raw equal RGB reads green in Direct mode. Scaling green to this
-/// fraction keeps white, yellow, and cyan neutral at full brightness (hardware
-/// measurement: `(255, 225, 255)`). Applies to Direct frames only; firmware
-/// `Static` (`0xCB`/`0x0B`) calibrates white on the controller.
-const double kSpectrumGreenGain = 0.88;
-
-/// Applies Direct-mode white balance by scaling green with [greenGain].
-/// Red, blue, and green-free colors pass through unchanged.
-(int, int, int) whiteBalanceRgb(
-  int r,
-  int g,
-  int b, {
-  double greenGain = kSpectrumGreenGain,
-}) => (r, (g * greenGain).round(), b);
-
 const int _reportId = 0x07;
 const int _directMode = 0xA1;
 const int _setDirectMode = 0xD0;

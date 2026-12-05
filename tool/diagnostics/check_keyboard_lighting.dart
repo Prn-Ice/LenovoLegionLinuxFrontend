@@ -38,17 +38,7 @@ final _letterKeyPattern = RegExp(r'^Key: [A-Z]$');
 }
 
 SpectrumLed _spectrumLed(int ledValue, int red, int green, int blue) {
-  // Match the app: adjust the color balance, then limit LED power use.
-  final (balancedRed, balancedGreen, balancedBlue) = whiteBalanceRgb(
-    red,
-    green,
-    blue,
-  );
-  final (cappedRed, cappedGreen, cappedBlue) = capPowerRgb(
-    balancedRed,
-    balancedGreen,
-    balancedBlue,
-  );
+  final (cappedRed, cappedGreen, cappedBlue) = capPowerRgb(red, green, blue);
   return SpectrumLed(ledValue, cappedRed, cappedGreen, cappedBlue);
 }
 
@@ -178,7 +168,7 @@ Future<void> main(List<String> args) async {
       label = 'ALL BLUE';
     case 4:
       frame = _solidColorFrame(255, 255, 255);
-      label = 'DIRECT WHITE (calibrated + LED power limited)';
+      label = 'DIRECT WHITE (LED power limited)';
     case 5:
       frame = _rainbowFrame();
       label = 'PER-KEY RAINBOW';
@@ -190,7 +180,7 @@ Future<void> main(List<String> args) async {
     case 7:
       frame = _solidColorFrame(255, 255, 255);
       brightness = 3;
-      label = 'DIRECT DIM WHITE (brightness 3, calibrated)';
+      label = 'DIRECT DIM WHITE (brightness 3, LED power limited)';
     case 8:
       frame = _escapeKeyFrame();
       label = 'SINGLE KEY (only Esc red)';
