@@ -28,14 +28,13 @@ void main() {
       ..writeAsStringSync(content);
   }
 
-  ProcessResult run(String script, {bool local = false}) => Process.runSync(
+  ProcessResult run(String script) => Process.runSync(
     'bash',
     ['-euo', 'pipefail', '-c', script],
     workingDirectory: root.path,
     environment: {
       'PATH': '${root.path}/bin:${Platform.environment['PATH']}',
       'RUNNER_TEMP': '${root.path}/temp',
-      'RUNNER_KIND': local ? 'self-hosted' : 'github-hosted',
       'HOME': root.path,
       'GITHUB_ENV': '${root.path}/env',
       'GITHUB_OUTPUT': '${root.path}/output',
@@ -115,17 +114,6 @@ cp "$source_file" "$output"
       expect(result.exitCode, isNot(0));
     });
   }
-
-  test('local package jobs reuse the archive after job cleanup', () {
-    final step = actionScript(
-      'package-inputs',
-      'Verify or download the pinned SDK',
-    );
-    expect(run(step, local: true).exitCode, 0);
-    Directory('${root.path}/temp').deleteSync(recursive: true);
-    expect(run(step, local: true).exitCode, 0);
-    expect(File('${root.path}/requests').readAsLinesSync(), hasLength(1));
-  });
 
   test('Ubuntu refreshes its checksum before selecting an image cache key', () {
     final result = run(

@@ -19,7 +19,8 @@ expression="
     flake = builtins.getFlake config.flake;
     pkgs = import flake.inputs.nixpkgs { system = \"x86_64-linux\"; };
     image = builtins.path { path = config.image; name = \"legion-frontend.AppImage\"; };
-  in import (flake.outPath + \"/control/test/appimage_nixos.nix\") { inherit pkgs image; }
+    frontend = flake.packages.x86_64-linux.frontend;
+  in import (flake.outPath + \"/control/test/appimage_nixos.nix\") { inherit pkgs image frontend; }
 "
 # Nix exposes failed sandbox outputs here without registering a valid result.
 test_output=$(nix eval --impure --raw --expr "$expression" --apply 'drv: drv.outPath')

@@ -54,6 +54,10 @@ this Linux hardware frontend; Ester's product and deployment rules do not apply.
 
 ## Standard workflows and simple solutions
 
+- **Complexity must be worth its weight.** Keep code, packaging, tests, and CI
+  as direct and cheap as possible. Before adding or keeping a job, VM, script,
+  layer, or abstraction, verify that the risk it removes justifies its runtime,
+  maintenance, and reading cost; remove it when it does not.
 - Use supported platform and upstream workflows for installation, launch, and
   runtime compatibility. Keep the user's steps as simple as the standard flow.
 - Reject custom, overcomplicated workarounds. When our design conflicts with a

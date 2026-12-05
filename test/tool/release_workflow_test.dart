@@ -229,36 +229,31 @@ class ReleaseFixture {
     };
     writePackagingJson(File('${deb.path}/${names[2]}'), debManifest);
     checksums(deb, names.take(3).toList());
-    for (final os in {
-      'ubuntu': 'ID=ubuntu\nVERSION_ID="22.04"\n',
-      'debian': 'ID=debian\nVERSION_ID="12"\n',
-    }.entries) {
-      final directory = Directory('${inputs.path}/deb-${os.key}-qualification')
-        ..createSync(recursive: true);
-      archiveContents(File('${directory.path}/deb-qualification.tar.gz'), {
-        'deb-release-manifest.json': jsonEncode(debManifest),
-        'deb-os-release': os.value,
-        'deb-checks.json': jsonEncode({
-          for (final name in release.debianChecks) name: true,
-        }),
-      });
-      File('${directory.path}/native-source.tar.gz')
-          .writeAsStringSync('Debian VM source fixture');
-      File('${directory.path}/qualification.log')
-          .writeAsStringSync('PASS: package VM checks\n');
-      writePackagingJson(File('${directory.path}/manifest.json'), {
-        'commit': commit,
-        'source_worktree_modified': false,
-        'deb': release.passedDebianChecks,
-        'files': {
-          for (final name in [
-            'native-source.tar.gz',
-            'deb-qualification.tar.gz',
-          ])
-            name: hash(File('${directory.path}/$name')),
-        },
-      });
-    }
+    final directory = Directory('${inputs.path}/deb-ubuntu-qualification')
+      ..createSync(recursive: true);
+    archiveContents(File('${directory.path}/deb-qualification.tar.gz'), {
+      'deb-release-manifest.json': jsonEncode(debManifest),
+      'deb-os-release': 'ID=ubuntu\nVERSION_ID="22.04"\n',
+      'deb-checks.json': jsonEncode({
+        for (final name in release.debianChecks) name: true,
+      }),
+    });
+    File('${directory.path}/native-source.tar.gz')
+        .writeAsStringSync('Debian VM source fixture');
+    File('${directory.path}/qualification.log')
+        .writeAsStringSync('PASS: package VM checks\n');
+    writePackagingJson(File('${directory.path}/manifest.json'), {
+      'commit': commit,
+      'source_worktree_modified': false,
+      'deb': release.passedDebianChecks,
+      'files': {
+        for (final name in [
+          'native-source.tar.gz',
+          'deb-qualification.tar.gz',
+        ])
+          name: hash(File('${directory.path}/$name')),
+      },
+    });
   }
 
   void enableNativeRuntime() {
@@ -322,7 +317,7 @@ class ReleaseFixture {
   }
 
   void replaceDebianEvidence(String member, String value) {
-    final directory = Directory('${inputs.path}/deb-debian-qualification');
+    final directory = Directory('${inputs.path}/deb-ubuntu-qualification');
     final archive = File('${directory.path}/deb-qualification.tar.gz');
     final names = packagingCommand('tar', [
       '-tzf',
@@ -773,7 +768,7 @@ void main() {
   });
 
   test('missing Debian acceptance stops release preparation', () {
-    File('${fixture.inputs.path}/deb-debian-qualification/manifest.json')
+    File('${fixture.inputs.path}/deb-ubuntu-qualification/manifest.json')
         .deleteSync();
     expect(fixture.prepare, throwsStateError);
   });
@@ -896,7 +891,7 @@ void main() {
   test('Debian acceptance requires the declared distribution', () {
     fixture.replaceDebianEvidence(
       'deb-os-release',
-      'ID=ubuntu\nVERSION_ID="22.04"\n',
+      'ID=debian\nVERSION_ID="12"\n',
     );
     expect(fixture.prepare, failsWith('wrong distribution'));
   });

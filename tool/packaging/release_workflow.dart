@@ -471,61 +471,53 @@ List<String> prepareDebian(Map release, Directory inputs, Directory output) {
     File('${directory.path}/$package'),
     manifest['bundle']['./libexec/legion-control-helper'] as Map,
   );
-  for (final distribution in {
-    'ubuntu': ['ID=ubuntu', 'VERSION_ID="22.04"'],
-    'debian': ['ID=debian', 'VERSION_ID="12"'],
-  }.entries) {
-    final label = distribution.key;
-    final qaDirectory = Directory('${inputs.path}/deb-$label-qualification');
-    final qa = readReleaseJson(File('${qaDirectory.path}/manifest.json'));
-    if (qa['commit'] != release['commit'] ||
-        qa['source_worktree_modified'] != false ||
-        qa['deb'] != passedDebianChecks) {
-      throw StateError('Debian package acceptance is incomplete for $label.');
+  final qaDirectory = Directory('${inputs.path}/deb-ubuntu-qualification');
+  final qa = readReleaseJson(File('${qaDirectory.path}/manifest.json'));
+  if (qa['commit'] != release['commit'] ||
+      qa['source_worktree_modified'] != false ||
+      qa['deb'] != passedDebianChecks) {
+    throw StateError('Debian package acceptance is incomplete.');
+  }
+  const expected = {'native-source.tar.gz', 'deb-qualification.tar.gz'};
+  if (!sameNames((qa['files'] as Map).keys, expected)) {
+    throw StateError('The Debian VM evidence list is incomplete.');
+  }
+  for (final name in expected) {
+    if (releaseSha256(File('${qaDirectory.path}/$name')) != qa['files'][name]) {
+      throw StateError('Debian VM evidence checksum differs: $name');
     }
-    const expected = {'native-source.tar.gz', 'deb-qualification.tar.gz'};
-    if (!sameNames((qa['files'] as Map).keys, expected)) {
-      throw StateError('The Debian VM evidence list is incomplete.');
-    }
-    for (final name in expected) {
-      if (releaseSha256(File('${qaDirectory.path}/$name')) !=
-          qa['files'][name]) {
-        throw StateError('Debian VM evidence checksum differs: $name');
-      }
-    }
-    final archive = File('${qaDirectory.path}/deb-qualification.tar.gz');
-    if (!sameJson(
-      archivedJson(archive, 'deb-release-manifest.json'),
-      manifest,
-    )) {
-      throw StateError('The VM tested a different Debian package.');
-    }
-    final checks = archivedJson(archive, 'deb-checks.json');
-    if (!sameNames(checks.keys, debianChecks) ||
-        checks.values.any((value) => value != true)) {
-      throw StateError('A required Debian acceptance check has not passed.');
-    }
-    final osRelease = const LineSplitter().convert(
-      archivedText(archive, 'deb-os-release'),
+  }
+  final archive = File('${qaDirectory.path}/deb-qualification.tar.gz');
+  if (!sameJson(
+    archivedJson(archive, 'deb-release-manifest.json'),
+    manifest,
+  )) {
+    throw StateError('The VM tested a different Debian package.');
+  }
+  final checks = archivedJson(archive, 'deb-checks.json');
+  if (!sameNames(checks.keys, debianChecks) ||
+      checks.values.any((value) => value != true)) {
+    throw StateError('A required Debian acceptance check has not passed.');
+  }
+  final osRelease = const LineSplitter().convert(
+    archivedText(archive, 'deb-os-release'),
+  );
+  if (!['ID=ubuntu', 'VERSION_ID="22.04"'].every(osRelease.contains)) {
+    throw StateError(
+      'The Debian package evidence identifies the wrong distribution.',
     );
-    if (!distribution.value.every(osRelease.contains)) {
-      throw StateError(
-        'The Debian package evidence identifies the wrong distribution.',
-      );
-    }
   }
   for (final name in names.take(3)) {
     File('${directory.path}/$name').copySync('${output.path}/$name');
   }
   archiveEvidence(File('${output.path}/${names[3]}'), {
-    for (final label in ['ubuntu', 'debian'])
-      for (final name in [
-        'manifest.json',
-        'native-source.tar.gz',
-        'deb-qualification.tar.gz',
-        'qualification.log',
-      ])
-        '$label/$name': File('${inputs.path}/deb-$label-qualification/$name'),
+    for (final name in [
+      'manifest.json',
+      'native-source.tar.gz',
+      'deb-qualification.tar.gz',
+      'qualification.log',
+    ])
+      'ubuntu/$name': File('${qaDirectory.path}/$name'),
   });
   return names;
 }

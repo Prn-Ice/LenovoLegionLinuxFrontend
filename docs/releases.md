@@ -157,16 +157,24 @@ that the tag still resolves to the same commit on GitHub.
 
 ## What runs
 
-The tag workflow calls the same CI workflow used for pull requests, but always
-runs the full suite for the exact tagged commit. It downloads package artifacts
-from that same release run; PR results cannot supply a release.
-See [CI checks and caching](ci.md).
+Pushing a `v*` tag starts `.github/workflows/release.yml` for the exact tagged
+commit. It always builds and qualifies fresh artifacts from that run; PR checks
+never supply release binaries. See [CI checks and caching](ci.md).
 
-The suite covers release-tool fixtures, Flutter analysis/tests and generated
-sources, native tests, NixOS lifecycle/bootstrap VMs, Linux app journeys, Nix
-frontend build/acceptance, AppImage acceptance (including Ubuntu helper checks),
-and Debian installation/upgrade/removal on Ubuntu 22.04 and Debian 12. The publish
-job starts only after the suite passes.
+The workflow runs five jobs:
+
+- `test`: Matches the tag to `pubspec.yaml`, checks generated sources, runs
+  `flutter analyze`, `flutter test`, shell support and guard checks, native
+  CMake/`ctest`, and Linux desktop integration journeys.
+- `build-packages`: Builds the Debian `.deb` and Ubuntu `.AppImage` along with
+  their source companions.
+- `accept-ubuntu`: Boots one Ubuntu 22.04 VM to qualify the AppImage (FUSE and
+  extraction without host GTK) and the Debian package (install, desktop launch,
+  helper session, upgrade, and purge).
+- `accept-nixos`: Builds the Nix package and flake checks, then boots one NixOS
+  VM to verify helper bootstrap, the Nix desktop package, and official
+  `appimage-run` execution (X11 and Wayland).
+- `publish`: Runs only after all four preceding jobs pass.
 
 The release helper then verifies the tag version, app/source hashes, complete
 helper inventory, and the VM evidence. The evidence must describe a clean
@@ -182,11 +190,10 @@ GITHUB_REPOSITORY=Prn-Ice/LenovoLegionLinuxFrontend dart tool/packaging/release_
 ```
 
 Preparation reads `appimage-release`, `appimage-qualification`, `deb-release`,
-`deb-ubuntu-qualification`, and `deb-debian-qualification` under
-`build/release-inputs`. Publishing needs authenticated `gh` access. It uploads
-to a draft, verifies the remote filenames, sizes, digests, and prerelease flag,
-then publishes and verifies the resulting release. Upload verification must
-pass before publication.
+and `deb-ubuntu-qualification` under `build/release-inputs`. Publishing needs
+authenticated `gh` access. It uploads to a draft, verifies the remote filenames,
+sizes, digests, and prerelease flag, then publishes and verifies the resulting
+release. Upload verification must pass before publication.
 
 The release contains nine assets:
 
@@ -194,7 +201,7 @@ The release contains nine assets:
 - Matching source archive, including runtime source inputs and notices
 - Build manifest
 - Acceptance evidence archive
-- Debian amd64 `.deb`, matching source archive, build manifest, and evidence from both VMs
+- Debian amd64 `.deb`, matching source archive, build manifest, and Ubuntu VM evidence
 - `SHA256SUMS` covering all eight files
 
 The build jobs use read access. Only the final publish job receives repository

@@ -67,17 +67,16 @@ Download the official image and its checksums, then run from the repository:
 curl -fL https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img -o /tmp/jammy.img
 curl -fL https://cloud-images.ubuntu.com/jammy/current/SHA256SUMS -o /tmp/jammy.SHA256SUMS
 checksum="$(awk '$2 == "*jammy-server-cloudimg-amd64.img" {print $1}' /tmp/jammy.SHA256SUMS)"
-bash tool/ci/test_distro.sh /tmp/jammy.img "$checksum" build/ubuntu-qualification
+bash tool/ci/test_distro.sh /tmp/jammy.img "$checksum" build/ubuntu-acceptance build/deb-release build/appimage-release
 ```
 
 The runner verifies the supplied image checksum and creates a temporary overlay.
 It starts QEMU as the current user with SSH bound to loopback. QEMU uses KVM when
 accessible and software emulation otherwise. CI grants the runner access to
 `/dev/kvm` when that device exists. Set `LLLF_VM_ACCELERATOR=tcg` to reproduce
-software emulation on a KVM host. The guest downloads its build dependencies
-over the network. The runner copies native source directories into the VM and runs the
-setup script there. It terminates the VM and deletes the disk overlay and
-temporary SSH key on exit. It requires an unused output directory.
+software emulation on a KVM host. The runner copies native source directories and built packages into the VM and
+runs the qualification script there. It terminates the VM and deletes the disk
+overlay and temporary SSH key on exit. It requires an unused output directory.
 
 ## Saved test results
 
@@ -90,10 +89,8 @@ It also records checksums of the source and test-result archives. A checksum
 identifies a file's contents. The release tools compare these values to confirm
 that the saved results belong to the package being released.
 
-The test-result archive contains the helper,
-ELF headers, and exact distro package versions. CI runs this check inside AppImage
-acceptance and includes `appimage-native-qualification.tar.gz` in that job's
-AppImage evidence archive, rather than repeating it in another VM.
+CI runs the Ubuntu AppImage and Debian checks sequentially inside a single
+Ubuntu 22.04 VM and records separate qualification manifests for each format.
 
 The host writes this JSON file through `tool/ci/record_package_test_results.dart` after
 the guest succeeds and its evidence archive is retrieved. CI uses the same tool
