@@ -63,7 +63,7 @@ class SpectrumEffectEngine {
     _t += 1 / fps;
     final composed = composeEffectFrame(base: _base, effects: _effects, t: _t);
     try {
-      if (!_native.paint(_leds, composed)) {
+      if (!_native.paintDirect(_leds, composed)) {
         throw StateError('The keyboard stopped accepting animation frames.');
       }
       frame.value = composed;

@@ -11,12 +11,28 @@ class _FakeService extends SpectrumHidService {
 
   String? path = '/dev/hidraw0';
   List<SpectrumLed>? lastFrame;
+  List<SpectrumEffectGroup>? lastGroups;
   int? lastBrightness;
+  int? hardwareBrightnessLevel = 9;
   int frameCount = 0;
+  int profileWriteCount = 0;
+  int restoreCount = 0;
   bool acceptFrame = true;
+  bool acceptProfile = true;
 
   @override
   String? findHidrawPath() => path;
+
+  @override
+  int? readBrightnessLevel() => hardwareBrightnessLevel;
+
+  @override
+  bool sendProfileGroups(List<SpectrumEffectGroup> groups) {
+    profileWriteCount++;
+    if (!acceptProfile) return false;
+    lastGroups = groups;
+    return true;
+  }
 
   @override
   bool sendDirectFrame(List<SpectrumLed> leds) {
@@ -29,6 +45,13 @@ class _FakeService extends SpectrumHidService {
   @override
   bool setBrightness(int brightness) {
     lastBrightness = brightness;
+    hardwareBrightnessLevel = brightness;
+    return true;
+  }
+
+  @override
+  bool restoreHardwareMode() {
+    restoreCount++;
     return true;
   }
 }
@@ -112,40 +135,86 @@ void main() {
       expect(repo.keyboardProfile, isNull);
       expect(repo.isAvailable, isFalse);
       expect(
-        repo.paint(const ['Key: Escape'], const [Color(0xFFFFFFFF)]),
+        repo.paintStatic(const ['Key: Escape'], const [Color(0xFFFFFFFF)]),
+        isFalse,
+      );
+      expect(
+        repo.paintDirect(const ['Key: Escape'], const [Color(0xFFFFFFFF)]),
+        isFalse,
+      );
+      expect(
+        repo.applyFirmwareEffect(
+          SpectrumHardwareEffect.rainbowWave,
+          ledNames: const ['Key: Escape'],
+        ),
         isFalse,
       );
       expect(repo.setBrightness(50), isFalse);
       expect(fake.frameCount, 0);
+      expect(fake.profileWriteCount, 0);
       expect(fake.lastBrightness, isNull);
     });
 
     test(
-      'c987 keeps exact calibrated frame values across brightness levels',
+      'paintStatic sends raw firmware Static groups and brightness changes skip Direct repaints',
       () {
         final fake = _FakeService();
         final repo = SpectrumRgbRepository(service: fake);
-        repo.paint(
-          const ['Key: Escape', 'Neon group 10'],
-          const [Color(0xFFFFFFFF), Color(0xFF00FF00)],
+        expect(
+          repo.paintStatic(
+            const ['Key: Escape', 'Key: F1', 'Neon group 10'],
+            const [Color(0xFFFFFFFF), Color(0xFF960800), Color(0xFFFFFFFF)],
+          ),
+          isTrue,
         );
-        expect(spectrumDirectFramePacket(fake.lastFrame!).take(14), [
-          7,
-          0xA1,
-          0xC0,
-          3,
-          1,
-          0,
-          250,
-          220,
-          250,
-          0xFE,
-          0,
-          0,
-          224,
-          0,
-        ]);
-        repo.setBrightness(33);
+        expect(fake.profileWriteCount, 1);
+        expect(fake.frameCount, 0);
+        expect(fake.lastGroups, hasLength(2));
+        expect(fake.lastGroups![0].effect, SpectrumHardwareEffect.staticColor);
+        expect(fake.lastGroups![0].colors, [const SpectrumColor(255, 255, 255)]);
+        expect(fake.lastGroups![0].ledNumbers, [0x01, 0xFE]);
+        expect(fake.lastGroups![1].colors, [const SpectrumColor(150, 8, 0)]);
+        expect(fake.lastGroups![1].ledNumbers, [0x02]);
+
+        expect(repo.setBrightness(33), isTrue);
+        expect(fake.lastBrightness, 3);
+        expect(fake.frameCount, 0);
+        expect(fake.profileWriteCount, 1);
+      },
+    );
+
+    test(
+      'paintStatic falls back to calibrated Direct mode when groups exceed one 0xCB report',
+      () {
+        final fake = _FakeService();
+        final repo = SpectrumRgbRepository(service: fake);
+        final ledNames = kSpectrumC987Profile.ledValues.keys.take(50).toList();
+        final colors = [
+          for (var i = 0; i < 50; i++) Color.fromARGB(255, i + 1, 200 - i, 90),
+        ];
+
+        expect(repo.paintStatic(ledNames, colors), isTrue);
+        expect(fake.profileWriteCount, 0);
+        expect(fake.frameCount, 1);
+
+        expect(repo.setBrightness(33), isTrue);
+        expect(fake.lastBrightness, 3);
+        expect(fake.frameCount, 2);
+      },
+    );
+
+    test(
+      'paintDirect syncs hardware brightness before calibrating Direct frames',
+      () {
+        final fake = _FakeService()..hardwareBrightnessLevel = 3;
+        final repo = SpectrumRgbRepository(service: fake);
+        expect(
+          repo.paintDirect(
+            const ['Key: Escape', 'Neon group 10'],
+            const [Color(0xFFFFFFFF), Color(0xFF00FF00)],
+          ),
+          isTrue,
+        );
         expect(spectrumDirectFramePacket(fake.lastFrame!).take(14), [
           7,
           0xA1,
@@ -162,8 +231,53 @@ void main() {
           240,
           0,
         ]);
+
+        expect(repo.setBrightness(100), isTrue);
+        expect(spectrumDirectFramePacket(fake.lastFrame!).take(14), [
+          7,
+          0xA1,
+          0xC0,
+          3,
+          1,
+          0,
+          250,
+          220,
+          250,
+          0xFE,
+          0,
+          0,
+          224,
+          0,
+        ]);
       },
     );
+
+    test('applyFirmwareEffect excludes neon LEDs for key-only effects', () {
+      final fake = _FakeService();
+      final repo = SpectrumRgbRepository(service: fake);
+      const leds = ['Key: Escape', 'Neon group 1'];
+
+      expect(
+        repo.applyFirmwareEffect(
+          SpectrumHardwareEffect.ripple,
+          ledNames: leds,
+          color: const Color(0xFF112233),
+        ),
+        isTrue,
+      );
+      expect(fake.lastGroups!.single.ledNumbers, [0x01]);
+      expect(fake.lastGroups!.single.colors, [const SpectrumColor(0x11, 0x22, 0x33)]);
+
+      expect(
+        repo.applyFirmwareEffect(
+          SpectrumHardwareEffect.rainbowWave,
+          ledNames: leds,
+        ),
+        isTrue,
+      );
+      expect(fake.lastGroups!.single.ledNumbers, [0x01, 0xF5]);
+      expect(fake.lastGroups!.single.colorMode, SpectrumColorMode.none);
+    });
 
     test('isAvailable reflects hidraw presence', () {
       final fake = _FakeService();
@@ -173,16 +287,13 @@ void main() {
       expect(repo.isAvailable, isFalse);
     });
 
-    test('paint converts colors and sends a frame', () {
+    test('paintDirect converts colors and sends a calibrated frame', () {
       final fake = _FakeService();
       final ok = SpectrumRgbRepository(service: fake)
-          .paint(const ['Key: Escape'], const [Color(0xFF00FF00)]);
+          .paintDirect(const ['Key: Escape'], const [Color(0xFF00FF00)]);
       expect(ok, isTrue);
       expect(fake.lastFrame!.single.number, 0x01);
-      expect(
-        fake.lastFrame!.single.g,
-        greaterThan(200),
-      ); // white-balanced (~224)
+      expect(fake.lastFrame!.single.g, greaterThan(200));
     });
 
     test('setBrightness maps the percentage to a device level', () {
@@ -191,13 +302,13 @@ void main() {
       expect(fake.lastBrightness, 9);
     });
 
-    test('changing brightness reuses the last accepted painting after a failed edit', () {
+    test('changing brightness reuses the last accepted Direct painting after a failed edit', () {
       final fake = _FakeService();
       final repo = SpectrumRgbRepository(service: fake);
       const keys = ['Key: Escape'];
-      expect(repo.paint(keys, const [Color(0xffff0000)]), isTrue);
+      expect(repo.paintDirect(keys, const [Color(0xffff0000)]), isTrue);
       fake.acceptFrame = false;
-      expect(repo.paint(keys, const [Color(0xff0000ff)]), isFalse);
+      expect(repo.paintDirect(keys, const [Color(0xff0000ff)]), isFalse);
       fake.acceptFrame = true;
       expect(repo.setBrightness(33), isTrue);
       expect(fake.lastFrame!.single.r, greaterThan(0));
@@ -205,11 +316,11 @@ void main() {
     });
 
     test(
-      'brightness changes repaint the last frame with the adjusted gain',
+      'brightness changes repaint the last Direct frame with the adjusted gain',
       () {
         final fake = _FakeService();
         final repo = SpectrumRgbRepository(service: fake);
-        repo.paint(const ['Key: Escape'], const [Color(0xFFFFFFFF)]);
+        repo.paintDirect(const ['Key: Escape'], const [Color(0xFFFFFFFF)]);
         final fullBrightnessGreen = fake.lastFrame!.single.g;
 
         expect(repo.setBrightness(33), isTrue);

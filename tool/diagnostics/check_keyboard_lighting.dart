@@ -132,6 +132,26 @@ List<SpectrumLed> _whiteBandsWithGreenScales(List<double> greenScales) {
   ];
 }
 
+List<SpectrumLed> _rawSolidColorFrame(int red, int green, int blue) => [
+  for (final ledValue in kSpectrumLedValues.values)
+    SpectrumLed(ledValue, red, green, blue),
+];
+
+List<SpectrumLed> _rawRedAndWhiteLayoutFrame() {
+  final whiteKeys = <String>{
+    ...?kKeyboardRegions['WASD'],
+    ...?kKeyboardRegions['Arrows'],
+    ...?kKeyboardRegions['Numpad'],
+  };
+  return [
+    for (final entry in kSpectrumLedValues.entries)
+      if (!kNeonLeds.contains(entry.key))
+        whiteKeys.contains(entry.key)
+            ? SpectrumLed(entry.value, 255, 255, 255)
+            : SpectrumLed(entry.value, 150, 8, 0),
+  ];
+}
+
 Future<void> main(List<String> args) async {
   final step = args.isNotEmpty ? (int.tryParse(args[0]) ?? 1) : 1;
   final keyboard = SpectrumHidService();
@@ -144,6 +164,7 @@ Future<void> main(List<String> args) async {
   }
   List<SpectrumLed> frame;
   var brightness = 9;
+  var useFirmwareStatic = false;
   String label;
   switch (step) {
     case 1:
@@ -157,7 +178,7 @@ Future<void> main(List<String> args) async {
       label = 'ALL BLUE';
     case 4:
       frame = _solidColorFrame(255, 255, 255);
-      label = 'ALL WHITE (LED power limited)';
+      label = 'DIRECT WHITE (calibrated + LED power limited)';
     case 5:
       frame = _rainbowFrame();
       label = 'PER-KEY RAINBOW';
@@ -169,7 +190,7 @@ Future<void> main(List<String> args) async {
     case 7:
       frame = _solidColorFrame(255, 255, 255);
       brightness = 3;
-      label = 'DIM WHITE (brightness 3 — same white, dimmer)';
+      label = 'DIRECT DIM WHITE (brightness 3, calibrated)';
     case 8:
       frame = _escapeKeyFrame();
       label = 'SINGLE KEY (only Esc red)';
@@ -203,13 +224,24 @@ Future<void> main(List<String> args) async {
       );
       keyboard.close();
       return;
+    case 13:
+      frame = _rawSolidColorFrame(255, 255, 255);
+      useFirmwareStatic = true;
+      label = 'FIRMWARE STATIC WHITE (controller-calibrated)';
+    case 14:
+      frame = _rawRedAndWhiteLayoutFrame();
+      brightness = 3;
+      useFirmwareStatic = true;
+      label = 'FIRMWARE STATIC RED + WHITE (brightness 3, controller-calibrated)';
     default:
       stderr.writeln('unknown step $step');
       keyboard.close();
       return;
   }
   keyboard.setBrightness(brightness);
-  final ok = keyboard.sendDirectFrame(frame);
+  final ok = useFirmwareStatic
+      ? keyboard.sendProfileGroups(spectrumStaticGroups(frame))
+      : keyboard.sendDirectFrame(frame);
   stdout.writeln(
     'STEP $step: $label  (${frame.length} LEDs, sent=$ok, brightness=$brightness)',
   );

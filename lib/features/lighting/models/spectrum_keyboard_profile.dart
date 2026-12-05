@@ -6,8 +6,8 @@ import 'spectrum_led_map.dart';
 /// Packet format used to send colors to the keyboard. We support Gen 7/8.
 enum SpectrumProtocol { gen7And8 }
 
-/// Numbers used to adjust green brightness and limit each LED's total RGB
-/// output, based on measurements from the keyboard.
+/// Adjustments applied to Direct (`0xA1`) frames on a verified keyboard.
+/// Firmware `Static` (`0xCB`/`0x0B`) calibrates white and LED power itself.
 class SpectrumCalibration {
   const SpectrumCalibration({
     required this.maxLedSum,
@@ -26,14 +26,20 @@ class SpectrumCalibration {
   int brightnessLevel(int percent) =>
       (percent.clamp(0, 100) * maxBrightnessLevel / 100).round();
 
-  double greenGainForBrightness(int percent) {
-    final level = brightnessLevel(percent);
-    if (level <= dimBrightnessLevel) return dimGreenGain;
+  int brightnessPercent(int level) =>
+      (level.clamp(0, maxBrightnessLevel) * 100 / maxBrightnessLevel).round();
+
+  double greenGainForLevel(int level) {
+    final clamped = level.clamp(0, maxBrightnessLevel);
+    if (clamped <= dimBrightnessLevel) return dimGreenGain;
     return dimGreenGain -
-        ((level - dimBrightnessLevel) /
+        ((clamped - dimBrightnessLevel) /
                 (maxBrightnessLevel - dimBrightnessLevel)) *
             (dimGreenGain - fullGreenGain);
   }
+
+  double greenGainForBrightness(int percent) =>
+      greenGainForLevel(brightnessLevel(percent));
 }
 
 /// USB IDs select the keyboard. The map says which LED each key controls;
@@ -60,9 +66,10 @@ const kSpectrumVendorId = 0x048D;
 const kSpectrumC987ProductId = 0xC987;
 
 /// LED addresses came from OpenRGB's Gen 7/8 ANSI and neon tables; see
-/// spectrum_led_map.dart. Measurements on the c987 keyboard supplied the green
-/// brightness adjustments (0.94 when dim, 0.88 at full brightness) and the
-/// 720 total RGB limit. We use these numbers to keep white neutral and lit.
+/// `spectrum_led_map.dart`. Measurements on the `c987` keyboard supplied the
+/// Direct-mode green adjustments (0.94 when dim, 0.88 at full brightness) and
+/// the 720 total RGB limit so Direct frames stay neutral and lit. Firmware
+/// `Static` (`0xCB`/`0x0B`) profiles do not use this calibration.
 const kSpectrumC987Profile = SpectrumKeyboardProfile(
   vendorId: kSpectrumVendorId,
   productId: kSpectrumC987ProductId,

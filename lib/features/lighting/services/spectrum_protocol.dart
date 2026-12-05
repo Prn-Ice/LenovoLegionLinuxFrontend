@@ -8,24 +8,28 @@
 import 'dart:typed_data';
 
 /// Wire format for the Lenovo Legion "Spectrum" per-key keyboard, **Gen 7/8**
-/// (ITE 8258, e.g. 048d:c987). Ported from OpenRGB's `LenovoUSBController_Gen7_8`.
-/// Pure byte-packing so it's unit-tested without touching the device.
+/// (ITE 8258, e.g. `048d:c987`). Ported from OpenRGB's
+/// `LenovoUSBController_Gen7_8` with protocol additions from
+/// `LenovoLegionToolkit`. Pure byte-packing so unit tests run without a device.
 ///
-/// Every feature report is 960 bytes, report id `0x07`, with a `0xC0, 0x03`
-/// preamble after the opcode. Per-key direct flow: enable direct mode (`0xD0`),
-/// then push a frame (`0xA1`) of `[ledValue(LE16), R, G, B]` blocks — all ~113
-/// keys fit in one packet. LED values start at 1 (`0` terminates the frame).
+/// Every feature report is 960 bytes with report id `0x07` and a `0xC0, 0x03`
+/// header after the opcode. Static per-key colors and built-in animations write
+/// effect groups to the active profile (`0xCB`), where the controller calibrates
+/// white balance, brightness curves, and LED power. Real-time software frames
+/// enable Direct mode (`0xD0`), configure a `0x0D` profile, and stream `0xA1`
+/// packets of `[ledValue(LE16), R, G, B]` blocks.
 
 const int kSpectrumPacketSize = 960;
 
-/// Max per-LED total (R+G+B) the keyboard will actually light. Above this the
-/// firmware drops the LED (a per-key power cap), so full white (765) shows as
-/// nothing — measured on hardware: 720 lights, 762 doesn't.
+/// Maximum per-LED channel sum (R + G + B) that Direct (`0xA1`) mode lights on
+/// `048d:c987`. Above this limit the firmware turns the LED off, so raw white
+/// (765) appears dark; hardware checks found 720 lights while 762 drops out.
+/// Applies to Direct frames only—firmware `Static` (`0xCB`/`0x0B`) limits LED
+/// power on the controller.
 const int kSpectrumMaxLedSum = 720;
 
-/// Caps an LED's [r],[g],[b] to the per-key power budget, scaling all channels
-/// proportionally (so hue is preserved) only when the total exceeds the budget.
-/// Colors under it pass through unchanged.
+/// Scales an LED's [r], [g], and [b] proportionally when their sum exceeds
+/// [maxLedSum] so Direct (`0xA1`) frames stay lit without shifting hue.
 (int, int, int) capPowerRgb(
   int r,
   int g,
@@ -38,15 +42,17 @@ const int kSpectrumMaxLedSum = 720;
   return ((r * scale).round(), (g * scale).round(), (b * scale).round());
 }
 
-/// The panel's green LEDs are much brighter than red/blue, so equal RGB reads
-/// green in Direct mode (the firmware's own modes apply this balance for us, but
-/// Direct is a raw passthrough). Scaling green to this fraction makes white -
-/// and yellows/cyans - read neutral. Measured on hardware: (255,225,255) ~=
-/// neutral white, i.e. green ≈ 0.88× red/blue.
+/// Default green multiplier for Direct (`0xA1`) frames on `048d:c987`.
+///
+/// The panel's green LEDs emit more light than red and blue at equal duty
+/// cycles, so raw equal RGB reads green in Direct mode. Scaling green to this
+/// fraction keeps white, yellow, and cyan neutral at full brightness (hardware
+/// measurement: `(255, 225, 255)`). Applies to Direct frames only; firmware
+/// `Static` (`0xCB`/`0x0B`) calibrates white on the controller.
 const double kSpectrumGreenGain = 0.88;
 
-/// Applies the panel white-balance: pulls green down so equal RGB reads neutral.
-/// Red/blue pass through; a green-free color is unchanged.
+/// Applies Direct-mode white balance by scaling green with [greenGain].
+/// Red, blue, and green-free colors pass through unchanged.
 (int, int, int) whiteBalanceRgb(
   int r,
   int g,
@@ -55,14 +61,132 @@ const double kSpectrumGreenGain = 0.88;
 }) => (r, (g * greenGain).round(), b);
 
 const int _reportId = 0x07;
-const int _directMode = 0xA1; // push a direct frame
-const int _setDirectMode = 0xD0; // enable/disable direct mode
+const int _directMode = 0xA1;
+const int _setDirectMode = 0xD0;
 const int _setProfile = 0xCB;
 const int _getBrightness = 0xCD;
 const int _setBrightness = 0xCE;
 const int _getActiveProfile = 0xCA;
 
-/// One LED's hardware [number] (uint16) and RGB for a direct frame.
+/// Firmware effect opcodes for Gen 7/8 Spectrum profiles (`0xCB`).
+enum SpectrumHardwareEffect {
+  screwRainbow(0x01, 'Screw Rainbow'),
+  rainbowWave(0x02, 'Rainbow Wave'),
+  colorChange(0x03, 'Color Change'),
+  colorPulse(0x04, 'Color Pulse'),
+  colorWave(0x05, 'Color Wave'),
+  smooth(0x06, 'Smooth'),
+  rain(0x07, 'Rain'),
+  ripple(0x08, 'Ripple'),
+  staticColor(0x0B, 'Static'),
+  typeLighting(0x0C, 'Type Lighting'),
+  direct(0x0D, 'Direct');
+
+  const SpectrumHardwareEffect(this.code, this.modeName);
+
+  final int code;
+  final String modeName;
+
+  /// Ripple and Type Lighting respond to key presses and exclude chassis zones.
+  bool get keyboardKeysOnly => this == ripple || this == typeLighting;
+
+  /// Whether this firmware effect accepts a custom color list.
+  bool get supportsColorList =>
+      this != screwRainbow && this != rainbowWave && this != direct;
+}
+
+/// Whole-keyboard firmware animations exposed on native Spectrum keyboards.
+const List<String> kSpectrumFirmwareEffectModes = [
+  'Rainbow Wave',
+  'Color Pulse',
+  'Color Wave',
+  'Smooth',
+  'Ripple',
+  'Rain',
+  'Color Change',
+  'Type Lighting',
+];
+
+/// Looks up the [SpectrumHardwareEffect] for a UI [mode] name, or null if none.
+SpectrumHardwareEffect? spectrumHardwareEffectFromMode(String mode) {
+  for (final effect in SpectrumHardwareEffect.values) {
+    if (effect.modeName == mode) return effect;
+  }
+  return null;
+}
+
+enum SpectrumColorMode {
+  none(0x00),
+  random(0x01),
+  colorList(0x02);
+
+  const SpectrumColorMode(this.code);
+  final int code;
+}
+
+enum SpectrumDirection {
+  none(0x00),
+  bottomToTop(0x01),
+  topToBottom(0x02),
+  rightToLeft(0x03),
+  leftToRight(0x04);
+
+  const SpectrumDirection(this.code);
+  final int code;
+}
+
+enum SpectrumSpin {
+  none(0x00),
+  clockwise(0x01),
+  counterClockwise(0x02);
+
+  const SpectrumSpin(this.code);
+  final int code;
+}
+
+/// An 8-bit RGB triple used in Spectrum profile packets.
+class SpectrumColor {
+  const SpectrumColor(int r, int g, int b)
+    : r = r & 0xFF,
+      g = g & 0xFF,
+      b = b & 0xFF;
+
+  final int r;
+  final int g;
+  final int b;
+
+  bool get isOff => r == 0 && g == 0 && b == 0;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SpectrumColor && r == other.r && g == other.g && b == other.b;
+
+  @override
+  int get hashCode => Object.hash(r, g, b);
+}
+
+/// One effect group inside a Spectrum `0xCB` profile packet.
+class SpectrumEffectGroup {
+  const SpectrumEffectGroup({
+    required this.effect,
+    this.speed = 0,
+    this.spin = SpectrumSpin.none,
+    this.direction = SpectrumDirection.none,
+    this.colorMode = SpectrumColorMode.none,
+    this.colors = const [],
+    required this.ledNumbers,
+  });
+
+  final SpectrumHardwareEffect effect;
+  final int speed;
+  final SpectrumSpin spin;
+  final SpectrumDirection direction;
+  final SpectrumColorMode colorMode;
+  final List<SpectrumColor> colors;
+  final List<int> ledNumbers;
+}
+
+/// One LED's hardware [number] (uint16) and RGB bytes for a Direct frame.
 class SpectrumLed {
   const SpectrumLed(this.number, this.r, this.g, this.b);
 
@@ -78,8 +202,7 @@ Uint8List _packet(List<int> head) {
   return buffer;
 }
 
-/// Enables (or disables) direct mode for [profile] — required before pushing
-/// direct frames so the keyboard listens to per-key colors.
+/// Builds a `0xD0` report that enables or disables Direct mode on [profile].
 Uint8List spectrumDirectModePacket({required bool enable, int profile = 1}) =>
     _packet([
       _reportId,
@@ -87,65 +210,166 @@ Uint8List spectrumDirectModePacket({required bool enable, int profile = 1}) =>
       0xC0,
       0x03,
       enable ? 0x01 : 0x02,
-      profile,
+      profile & 0xFF,
     ]);
 
-/// Configures [profile] for Aura Sync/Direct mode (`0x0D`) and assigns [leds]
-/// to its single lighting group. Required once before streaming direct frames.
-Uint8List spectrumDirectProfilePacket({
+/// Encodes [groups] into a single 960-byte Gen 7/8 `0xCB` profile packet.
+/// Returns null if the groups exceed one packet or any byte-sized count limit.
+Uint8List? spectrumProfilePacket({
   required int profile,
-  required List<SpectrumLed> leds,
+  required List<SpectrumEffectGroup> groups,
 }) {
+  if (groups.length > 255) return null;
   final buffer = _packet([
     _reportId,
     _setProfile,
-    26 + leds.length * 2,
+    0xC0,
     0x03,
-    profile,
+    profile & 0xFF,
     0x01,
     0x01,
-    0x01,
-    0x06,
-    0x01,
-    0x0D,
-    0x02,
-    0x00,
-    0x03,
-    0x00,
-    0x04,
-    0x00,
-    0x05,
-    0x02,
-    0x06,
-    0x00,
-    0x01,
-    0x00,
-    0x00,
-    0x00,
-    leds.length,
   ]);
-  var offset = 26;
-  for (final led in leds) {
-    buffer[offset++] = led.number & 0xFF;
-    buffer[offset++] = (led.number >> 8) & 0xFF;
+  var offset = 7;
+  for (var i = 0; i < groups.length; i++) {
+    final group = groups[i];
+    if (group.colors.length > 255 || group.ledNumbers.length > 255) {
+      return null;
+    }
+    final groupBytes =
+        16 + group.colors.length * 3 + group.ledNumbers.length * 2;
+    if (offset + groupBytes > kSpectrumPacketSize) return null;
+
+    buffer[offset++] = i + 1;
+    buffer[offset++] = 0x06;
+    buffer[offset++] = 0x01;
+    buffer[offset++] = group.effect.code;
+    buffer[offset++] = 0x02;
+    buffer[offset++] = group.speed & 0xFF;
+    buffer[offset++] = 0x03;
+    buffer[offset++] = group.spin.code;
+    buffer[offset++] = 0x04;
+    buffer[offset++] = group.direction.code;
+    buffer[offset++] = 0x05;
+    buffer[offset++] = group.colorMode.code;
+    buffer[offset++] = 0x06;
+    buffer[offset++] = 0x00;
+
+    buffer[offset++] = group.colors.length;
+    for (final color in group.colors) {
+      buffer[offset++] = color.r;
+      buffer[offset++] = color.g;
+      buffer[offset++] = color.b;
+    }
+
+    buffer[offset++] = group.ledNumbers.length;
+    for (final number in group.ledNumbers) {
+      buffer[offset++] = number & 0xFF;
+      buffer[offset++] = (number >> 8) & 0xFF;
+    }
   }
+  buffer[2] = offset & 0xFF;
   return buffer;
 }
 
-/// Sets keyboard brightness (0–255; the device exposes 0–9 in practice).
+/// Groups non-off [leds] by RGB color for firmware `Static` (`0x0B`) profiles.
+/// Off LEDs are omitted because unlisted LEDs stay dark on the controller.
+List<SpectrumEffectGroup> spectrumStaticGroups(List<SpectrumLed> leds) {
+  final byColor = <SpectrumColor, List<int>>{};
+  for (final led in leds) {
+    final color = SpectrumColor(led.r, led.g, led.b);
+    if (color.isOff) continue;
+    (byColor[color] ??= []).add(led.number);
+  }
+  return [
+    for (final entry in byColor.entries)
+      SpectrumEffectGroup(
+        effect: SpectrumHardwareEffect.staticColor,
+        colorMode: SpectrumColorMode.colorList,
+        colors: [entry.key],
+        ledNumbers: entry.value,
+      ),
+  ];
+}
+
+/// Encodes per-LED static colors into one `0xCB` profile packet, or returns
+/// null if the layout has too many color groups to fit in one report.
+Uint8List? spectrumStaticProfilePacket({
+  required int profile,
+  required List<SpectrumLed> leds,
+}) => spectrumProfilePacket(
+  profile: profile,
+  groups: spectrumStaticGroups(leds),
+);
+
+/// Builds a whole-keyboard firmware effect group for [effect] over [ledNumbers].
+SpectrumEffectGroup spectrumFirmwareEffectGroup(
+  SpectrumHardwareEffect effect, {
+  required List<int> ledNumbers,
+  SpectrumColor? color,
+}) {
+  final direction =
+      (effect == SpectrumHardwareEffect.rainbowWave ||
+          effect == SpectrumHardwareEffect.colorWave)
+      ? SpectrumDirection.leftToRight
+      : SpectrumDirection.none;
+  final spin = effect == SpectrumHardwareEffect.screwRainbow
+      ? SpectrumSpin.clockwise
+      : SpectrumSpin.none;
+  final SpectrumColorMode colorMode;
+  final List<SpectrumColor> colors;
+  if (!effect.supportsColorList) {
+    colorMode = SpectrumColorMode.none;
+    colors = const [];
+  } else if (color == null || color.isOff) {
+    colorMode = SpectrumColorMode.random;
+    colors = const [];
+  } else {
+    colorMode = SpectrumColorMode.colorList;
+    colors = [color];
+  }
+  return SpectrumEffectGroup(
+    effect: effect,
+    speed: 2,
+    spin: spin,
+    direction: direction,
+    colorMode: colorMode,
+    colors: colors,
+    ledNumbers: ledNumbers,
+  );
+}
+
+/// Configures [profile] for Direct mode (`0x0D`) and assigns [leds] to its
+/// single group. Send once before streaming Direct (`0xA1`) frames.
+Uint8List spectrumDirectProfilePacket({
+  required int profile,
+  required List<SpectrumLed> leds,
+}) => spectrumProfilePacket(
+  profile: profile,
+  groups: [
+    SpectrumEffectGroup(
+      effect: SpectrumHardwareEffect.direct,
+      colorMode: SpectrumColorMode.colorList,
+      colors: const [SpectrumColor(0, 0, 0)],
+      ledNumbers: [for (final led in leds) led.number],
+    ),
+  ],
+)!;
+
+/// Builds a `0xCE` report to set keyboard brightness (`0–9` on `048d:c987`).
 Uint8List spectrumBrightnessPacket(int brightness) =>
     _packet([_reportId, _setBrightness, 0xC0, 0x03, brightness & 0xFF]);
 
+/// Builds a `0xCD` report to query keyboard brightness.
 Uint8List spectrumGetBrightnessPacket() =>
     _packet([_reportId, _getBrightness, 0xC0, 0x03]);
 
-/// Reads the active profile id — send via HIDIOCGFEATURE; profile is byte 4 of
-/// the response.
+/// Builds a `0xCA` report to query the active hardware profile id (byte 4 of the
+/// `HIDIOCGFEATURE` response).
 Uint8List spectrumGetActiveProfilePacket() =>
     _packet([_reportId, _getActiveProfile, 0xC0, 0x03]);
 
-/// Builds the direct frame for [leds]: `[0x07, 0xA1, 0xC0, 0x03,
-/// (valueLo, valueHi, R, G, B)…]`, the rest zero-padded (a zero value ends it).
+/// Builds a `0xA1` Direct frame of `[valueLo, valueHi, R, G, B]` blocks,
+/// zero-padded (`0x0000` terminates the frame).
 Uint8List spectrumDirectFramePacket(List<SpectrumLed> leds) {
   final buffer = Uint8List(kSpectrumPacketSize);
   buffer[0] = _reportId;

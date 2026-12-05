@@ -30,7 +30,7 @@ void main() {
         () =>
             find.byType(LightingPage).evaluate().isNotEmpty &&
             find.text('Legion Keyboard').evaluate().isNotEmpty &&
-            find.textContaining('real-time').evaluate().isNotEmpty,
+            find.textContaining('Native Spectrum').evaluate().isNotEmpty,
         description:
             'native Spectrum identity selected by the real discovery path',
       );
@@ -47,23 +47,23 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await waitFor(
         tester,
-        () => spectrum.io.reports.length >= 4,
-        description: 'native Spectrum feature reports after a UI paint',
+        () => spectrum.io.reports.any((report) => report[1] == 0xcb),
+        description: 'native Spectrum firmware Static profile report after a UI paint',
       );
-      final frame = spectrum.io.reports.firstWhere(
+      // Solid whole-keyboard #12A4EF uses firmware Static (0xCB / 0x0B) with
+      // raw RGB bytes [0x12, 0xA4, 0xEF] and no Direct (0xA1) frame.
+      expect(spectrum.io.reports.where((r) => r[1] == 0xa1), isEmpty);
+      final staticReport = spectrum.io.reports.firstWhere(
         (report) =>
-            report[1] == 0xa1 &&
-            report[4] == 0x01 &&
-            report[5] == 0x00 &&
-            report[6] == 0x12 &&
-            report[7] == 0x90 &&
-            report[8] == 0xef,
+            report[1] == 0xcb &&
+            report[10] == 0x0b &&
+            report[22] == 0x12 &&
+            report[23] == 0xa4 &&
+            report[24] == 0xef,
       );
-      expect(frame.sublist(0, 4), [7, 0xa1, 0xc0, 3]);
-      expect(frame.sublist(4, 6), [1, 0]);
-      // UI #12A4EF at 100% uses the calibrated 0.88 green gain:
-      // round(0xA4 * .88) = 0x90; the sum is below the power cap.
-      expect(frame.sublist(6, 9), [0x12, 0x90, 0xef]);
+      expect(staticReport.sublist(0, 2), [7, 0xcb]);
+      expect(staticReport[4], 2);
+      expect(staticReport.sublist(22, 25), [0x12, 0xa4, 0xef]);
       expect(spectrum.openRgbProbes, [
         ['--list-devices'],
       ]);
@@ -81,6 +81,12 @@ void main() {
             framesBeforePulse + 3,
         description:
             'multiple software animation frames through native Spectrum',
+      );
+      expect(
+        spectrum.io.reports.any(
+          (report) => report[1] == 0xd0 && report[4] == 0x01,
+        ),
+        isTrue,
       );
       await tester.pumpWidget(const SizedBox.shrink());
       await waitFor(

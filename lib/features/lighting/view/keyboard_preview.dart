@@ -3,11 +3,11 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 
 import '../models/keyboard_layout.dart';
 
-/// A stylized, paintable keyboard. Each key is colored from [keyColors] (by the
-/// LED index of its name in [leds]). Click a key — or press and **drag** across
-/// keys — to paint with the active color ([onPaint]). Hold **Shift** to erase
-/// ([onErase]) or **Alt** to eyedrop a key's color ([onPick]); all take the LED
-/// index. The strip above the keys shows the available chassis lighting zones.
+/// Interactive, paintable keyboard preview. Each key takes its color from
+/// [keyColors] using its LED index in [leds]. Click or drag across keys to
+/// paint ([onPaint]), hold Shift to erase ([onErase]), or hold Alt to pick a
+/// key's color ([onPick]). The strip above the keys shows available chassis
+/// lighting zones.
 class KeyboardPreview extends StatefulWidget {
   const KeyboardPreview({
     super.key,
@@ -17,6 +17,7 @@ class KeyboardPreview extends StatefulWidget {
     required this.onPaint,
     required this.onErase,
     required this.onPick,
+    this.hint,
     this.highlighted = const {},
     this.layout = kLegionAnsiLayout,
   });
@@ -29,8 +30,11 @@ class KeyboardPreview extends StatefulWidget {
   final ValueChanged<int> onErase;
   final ValueChanged<int> onPick;
 
-  /// LED indices in the active scope: outlined in accent, the rest dimmed. Empty
-  /// = no scope highlight (every key shown normally).
+  /// Guidance shown above the keyboard; defaults to the paint modifier hint.
+  final String? hint;
+
+  /// LED indices in the active scope: outlined in accent, the rest dimmed.
+  /// When empty, every key renders at full opacity.
   final Set<int> highlighted;
 
   @override
@@ -86,7 +90,8 @@ class _KeyboardPreviewState extends State<KeyboardPreview> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(
-                  'Click or drag to paint  ·  Shift = erase  ·  Alt = pick color',
+                  widget.hint ??
+                      'Click or drag to paint  ·  Shift erases  ·  Alt picks color',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: scheme.onSurface.withValues(alpha: 0.5),
                   ),
