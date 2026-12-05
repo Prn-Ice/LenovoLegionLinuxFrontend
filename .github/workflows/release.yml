@@ -12,10 +12,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  version:
-    name: Check release tag
+  test:
+    name: Test and check
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       commit: ${{ steps.version.outputs.commit }}
@@ -25,26 +25,236 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: '3.50.1'
           cache: true
-          pub-cache: false
+
       - name: Match the tag to pubspec.yaml and the checked-out commit
         id: version
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: dart tool/packaging/release_workflow.dart check-tag "$RELEASE_TAG"
 
-  checks:
-    name: Release checks and artifacts
-    needs: version
-    uses: ./.github/workflows/ci.yml
+      - name: Install Linux and native test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build g++ make pkg-config \
+            libgtk-3-dev wayland-protocols libwayland-dev libstdc++-12-dev \
+            libglib2.0-dev dbus gsettings-desktop-schemas dpkg squashfs-tools \
+            xvfb xauth jq openssh-client
+
+      - name: Enable Linux desktop
+        run: flutter config --enable-linux-desktop
+
+      - name: Install Flutter dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Check generated sources
+        run: |
+          dart run build_runner build
+          git diff --exit-code -- lib
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Run Flutter tests
+        run: flutter test --reporter=expanded
+
+      - name: Run shell support and guard tests
+        run: |
+          bash control/test/acceptance_support_test.sh
+          bash test/tool/appimage_nixos_wrapper_test.sh
+          bash test/tool/distro_evidence_test.sh
+          bash test/tool/distro_readiness_test.sh
+          bash tool/diagnostics/test_check_graphics_tty.sh
+          bash tool/diagnostics/test_auto_battery_tty_json.sh
+
+      - name: Build and run native tests
+        timeout-minutes: 5
+        run: |
+          cmake -S control -B build/native -G Ninja \
+            -DBUILD_TESTING=ON \
+            -DBUILD_CONTROL_PROTOTYPE=ON -DBUILD_CONTROL_HELPER=ON
+          cmake --build build/native --parallel 2 --target \
+            package_power_sampler_test control_commands_test managed_command_test \
+            executable_snapshot_test helper_lifetime_test control_peer_test \
+            trusted_executable_test helper_cli_test \
+            control_probe legion_control_helper
+          ctest --test-dir build/native --output-on-failure --no-tests=error
+          dart run tool/diagnostics/probe_control.dart --helper build/native/control_probe
+
+      - name: Run Linux integration journeys
+        env:
+          GSETTINGS_BACKEND: memory
+        run: |
+          set -o pipefail
+          xvfb-run -a --server-args='-screen 0 1280x800x24' \
+            bash tool/ci/test_linux_journeys.sh \
+            2>&1 | tee linux-integration.log
+          flutter build linux --debug --no-pub
+          cmake --build build/linux/x64/debug --target control_channel_test
+          xvfb-run -a build/linux/x64/debug/runner/control_channel_test
+
+      - name: Upload integration log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-native-integration-log
+          path: linux-integration.log
+          if-no-files-found: ignore
+
+  build-packages:
+    name: Build Debian and AppImage packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check tag against pubspec.yaml
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version="$(awk '/^version:[ \t]*/ { print $2; exit }' pubspec.yaml)"
+          expected="v${version%%+*}"
+          if [[ "$RELEASE_TAG" != "$expected" ]]; then
+            echo "Expected tag $expected for pubspec version $version; received $RELEASE_TAG." >&2
+            exit 1
+          fi
+
+      - uses: ./.github/actions/package-inputs
+
+      - name: Build the Debian package and source companion
+        run: bash tool/packaging/build_deb.sh "$PACKAGE_FLUTTER_ARCHIVE" build/deb-release
+
+      - name: Build the AppImage and source companion
+        run: bash tool/packaging/build_appimage.sh "$PACKAGE_FLUTTER_ARCHIVE" "$PACKAGE_RUNTIME_INPUTS" build/appimage-release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: |
+            build/deb-release
+            build/appimage-release
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  accept-ubuntu:
+    name: Test AppImage and Debian package in Ubuntu VM
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      LLLF_VM_ACCELERATOR: kvm
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: build
+
+      - name: Restore the AppImage executable bit after artifact download
+        run: chmod +x build/appimage-release/*.AppImage
+
+      - name: Install Dart to record package test results
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+
+      - name: Install disposable VM tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils openssh-client jq iproute2
+
+      - name: Enable KVM for the acceptance VM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          test -r /dev/kvm
+          test -w /dev/kvm
+
+      - uses: ./.github/actions/ubuntu-image
+        id: ubuntu
+
+      - name: Test AppImage and Debian package in Ubuntu 22.04 VM
+        env:
+          IMAGE: ${{ steps.ubuntu.outputs.image }}
+          CHECKSUM: ${{ steps.ubuntu.outputs.checksum }}
+        run: |
+          bash tool/ci/test_distro.sh "$IMAGE" "$CHECKSUM" \
+            build/ubuntu-acceptance build/deb-release build/appimage-release
+
+      - name: Upload Ubuntu acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ubuntu-acceptance
+          overwrite: true
+          compression-level: 0
+          path: build/ubuntu-acceptance
+          if-no-files-found: ignore
+
+  accept-nixos:
+    name: Build and test Nix package and AppImage in NixOS VM
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          pattern: appimage-release/*
+          path: build
+
+      - name: Restore the AppImage executable bit after artifact download
+        run: chmod +x build/appimage-release/*.AppImage
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          enable_kvm: true
+
+      - name: Build the Nix package, sources, metadata, and release checks
+        run: >-
+          nix build .#frontend .#frontend-source
+          .#checks.x86_64-linux.nix-metadata
+          .#checks.x86_64-linux.appimage-package
+          .#checks.x86_64-linux.release-tag --print-build-logs
+
+      - name: Test helper bootstrap, Nix frontend, and AppImage in NixOS VM
+        run: bash tool/ci/test_appimage_nixos.sh build/appimage-release/*.AppImage build/appimage-nixos-qualification
+
+      - name: Upload NixOS acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nixos-acceptance
+          overwrite: true
+          compression-level: 0
+          path: build/appimage-nixos-qualification
+          if-no-files-found: ignore
 
   publish:
     name: Publish GitHub release
-    needs: [version, checks]
+    needs: [test, build-packages, accept-ubuntu, accept-nixos]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -52,37 +262,50 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.version.outputs.commit }}
+          ref: ${{ needs.test.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: subosito/flutter-action@v2
+
+      - uses: dart-lang/setup-dart@v1
         with:
-          channel: stable
-          flutter-version: '3.50.1'
-          cache: true
-          pub-cache: false
-      - name: Download the checked AppImage and acceptance evidence
-        uses: actions/download-artifact@v8
-        with:
-          name: appimage-ubuntu-22.04
-          path: build/release-inputs
-      - name: Download the checked Debian package and both VM results
-        uses: actions/download-artifact@v8
-        with:
-          name: debian-amd64
-          path: build/release-inputs
+          sdk: '3.14.0'
+
       - name: Install the AppImage inspection tool
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends squashfs-tools
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: build/release-inputs
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ubuntu-acceptance
+          path: build/release-inputs
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: nixos-acceptance
+          path: build/release-inputs/appimage-nixos-qualification
+
+      - name: Record NixOS acceptance evidence
+        run: |
+          cp build/release-inputs/appimage-nixos-qualification/appimage-nixos-qualification.tar.gz \
+            build/release-inputs/appimage-qualification/
+          dart tool/ci/record_package_test_results.dart nixos \
+            build/release-inputs/appimage-qualification
+
       - name: Validate the source, artifact, and VM evidence together
         env:
-          RELEASE_TAG: ${{ needs.version.outputs.tag }}
+          RELEASE_TAG: ${{ needs.test.outputs.tag }}
         run: >-
           dart tool/packaging/release_workflow.dart prepare "$RELEASE_TAG"
           build/release-inputs build/tag-release
+
       - name: Upload, verify, and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.version.outputs.tag }}
+          RELEASE_TAG: ${{ needs.test.outputs.tag }}
         run: dart tool/packaging/release_workflow.dart publish "$RELEASE_TAG" build/tag-release

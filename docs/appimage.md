@@ -185,22 +185,25 @@ remaining desktop check in `lllf-dt0.5.18`.
 
 ## Test the artifact
 
-Use the [Ubuntu VM runner](architecture/control-helper-tests.md) with the
-additional release directory:
+Use the [Ubuntu VM runner](architecture/control-helper-tests.md) with both built
+package directories:
 
 ```bash
 bash tool/ci/test_distro.sh /tmp/jammy.img "$checksum" \
-  build/appimage-qualification --appimage build/appimage-release
+  build/ubuntu-acceptance build/deb-release build/appimage-release
 ```
 
-The VM first runs the native helper checks. It then verifies artifact hashes,
-opens a real Flutter window under Xvfb through FUSE and through extraction, and
-uses the bundled helper from both locations for synthetic write/readback/restore.
-Paths contain spaces. The acceptance guest has no GTK, JVM, or installed Legion
-service. Both normal launches must display the Dashboard and map GTK, GLib,
-and Pango from the AppImage. The tests press the X button and require exit status
-zero. They retain screenshots, logs, and desktop memory maps. The helper must
-load no shared libraries; the test also checks the bundled directory command.
+The VM first verifies artifact hashes, opens a real Flutter window under Xvfb
+through FUSE and through extraction, and uses the bundled helper from both
+locations for synthetic write/readback/restore. Paths contain spaces. The
+AppImage phase runs before host GTK is installed and has no JVM or installed
+Legion service. Both normal launches must display the Dashboard and map GTK,
+GLib, and Pango from the AppImage. The tests press the X button and require exit
+status zero. They retain screenshots, logs, and desktop memory maps. The helper
+must load no shared libraries; the test also checks the bundled directory
+command. After archiving AppImage evidence, the same VM installs host GTK and
+qualifies the Debian package.
+
 The VM uses QEMU's host CPU profile with KVM, or the named 64-bit `Nehalem`
 profile with software emulation. Mesa's LLVM can misidentify the generic `max`
 profile as a 32-bit AMD processor. The evidence records the selected profile and
@@ -215,15 +218,17 @@ Test the same artifact through the NixOS launcher:
 bash tool/ci/test_appimage_nixos.sh build/appimage-release/*.AppImage build/appimage-nixos-qualification
 ```
 
-This separate NixOS VM launches the actual app through official `appimage-run`.
+This NixOS VM runs helper bootstrap checks, verifies the Nix frontend package,
+and launches the AppImage through official `appimage-run`.
 It uses the helper on first launch and changes and restores a synthetic setting
 on the Battery page. It checks private GTK libraries,
 the runner's user namespace, static helper execution, cleanup, denied approval,
-and a missing authentication agent. It also tests fixed-location CLI discovery
-inside the runner. The synthetic CLI and kernel files exist only in the VM, and
-the test touches no real hardware. CI runs both VM checks and keeps their
-evidence. Tag-release preparation requires both checks for this bundled format
-and verifies that they tested the same AppImage hash and source commit.
+a missing authentication agent, and normal close on both X11 and Wayland. It
+also tests fixed-location CLI discovery inside the runner. The synthetic CLI and
+kernel files exist only in the VM, and the test touches no real hardware. CI runs
+both VM jobs and keeps their evidence. Tag-release preparation requires both
+results for this bundled format and verifies that they tested the same AppImage
+hash and source commit.
 
 ## Known shutdown issue
 

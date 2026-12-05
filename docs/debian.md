@@ -61,15 +61,16 @@ upgrade ordering.
 
 ## Qualification
 
-The disposable Ubuntu 22.04 and Debian 12 checks install through apt, render
-the first Flutter frame, exercise synthetic helper write/readback/restore,
-upgrade the package, and purge it. They compare persistent integration files
-throughout. The guests have no Legion driver or JVM. Real hardware and desktop
-password dialogs need separate testing.
+The disposable Ubuntu 22.04 VM check installs the package through `apt`,
+renders the first Flutter frame, exercises synthetic helper
+write/readback/restore, upgrades the package, and purges it. It checks
+persistent integration files throughout. The guest has no Legion driver or JVM.
+Debian 12 does not run as a separate CI VM; real hardware, Debian hosts, and
+desktop password dialogs need separate testing.
 
-CI runs this build and both VMs for relevant PR changes and every release tag,
-not again on merge. Tag releases include the checked package and its source,
-manifest, and acceptance evidence in the release.
+CI runs this build and Ubuntu VM acceptance for every `v*` release tag. Tag
+releases include the checked package and its source, manifest, and acceptance
+evidence.
 
 Remove the package with:
 
