@@ -10,11 +10,12 @@ import 'spectrum_protocol.dart';
 const int _oRdwr = 2;
 
 /// Drives the Legion Spectrum keyboard (Gen 7/8) over `/dev/hidraw*` via libc
-/// `ioctl(HIDIOCSFEATURE/HIDIOCGFEATURE)` — no libhidapi. Real-time: a full
-/// per-key frame is one direct-mode enable + one frame write.
+/// `ioctl(HIDIOCSFEATURE/HIDIOCGFEATURE)` without libhidapi. Writes static
+/// colors and built-in animations to hardware profiles (`0xCB`), and streams
+/// real-time per-key frames (`0xA1`) while Direct mode (`0xD0`) is active.
 ///
-/// Frame bytes come from `spectrum_protocol.dart`. Discovery reads Linux's
-/// hidraw device files; tests supply directories containing sample uevents.
+/// Packet bytes come from `spectrum_protocol.dart`. Discovery reads Linux
+/// hidraw `uevent` files; tests supply directories with sample uevents.
 class SpectrumHidService {
   SpectrumHidService({
     this.vendorId = kSpectrumVendorId,
@@ -34,9 +35,10 @@ class SpectrumHidService {
       spectrumKeyboardProfile(vendorId, productId);
 
   int _fd = -1;
-  bool _directEnabled = false;
+  int? _directProfile;
 
   bool get isOpen => _fd >= 0;
+  bool get isDirectModeActive => _directProfile != null;
 
   /// The `/dev/hidraw*` node whose HID_ID matches [vendorId]:[productId], or
   /// null when the keyboard isn't present.
@@ -192,7 +194,7 @@ class SpectrumHidService {
     );
   }
 
-  /// Opens the keyboard's hidraw node. False when absent or permission-denied.
+  /// Opens the keyboard's hidraw node. Returns false when absent or unreadable.
   bool open() {
     final profile = keyboardProfile;
     if (profile == null || profile.protocol != SpectrumProtocol.gen7And8) {
@@ -202,7 +204,7 @@ class SpectrumHidService {
     final path = findHidrawPath();
     if (path == null) return false;
     _fd = _io.open(path, _oRdwr);
-    _directEnabled = false;
+    _directProfile = null;
     return _fd >= 0;
   }
 
@@ -210,15 +212,35 @@ class SpectrumHidService {
     if (_fd >= 0) {
       _io.close(_fd);
       _fd = -1;
-      _directEnabled = false;
+      _directProfile = null;
     }
   }
 
-  /// Pushes a full per-key frame ([leds] carry hardware uint16 LED values),
-  /// enabling direct mode on the active profile first. True if all writes ok.
+  /// Writes firmware [groups] to the active hardware profile (`0xCB`),
+  /// disabling Direct mode first when active. Returns false if the packet is
+  /// oversized or any write fails.
+  bool sendProfileGroups(List<SpectrumEffectGroup> groups) {
+    if (!open()) return false;
+    final profile = _activeProfile();
+    final packet = spectrumProfilePacket(profile: profile, groups: groups);
+    if (packet == null) return false;
+    if (_directProfile case final directProfile?) {
+      final off = spectrumDirectModePacket(
+        enable: false,
+        profile: directProfile,
+      );
+      if (!_setFeature(off)) return false;
+      _directProfile = null;
+    }
+    return _setFeature(packet);
+  }
+
+  /// Pushes a per-key Direct frame (`0xA1`), enabling Direct mode (`0xD0`) and
+  /// configuring the `0x0D` profile once per session. Returns true when all
+  /// writes succeed.
   bool sendDirectFrame(List<SpectrumLed> leds) {
     if (!open()) return false;
-    if (!_directEnabled) {
+    if (_directProfile == null) {
       final profile = _activeProfile();
       final on = spectrumDirectModePacket(enable: true, profile: profile);
       if (!_setFeature(on)) return false;
@@ -227,7 +249,7 @@ class SpectrumHidService {
         leds: leds,
       );
       if (!_setFeature(directProfile)) return false;
-      _directEnabled = true;
+      _directProfile = profile;
     }
     return _setFeature(spectrumDirectFramePacket(leds));
   }
@@ -246,7 +268,7 @@ class SpectrumHidService {
     return response[4];
   }
 
-  /// Sets keyboard brightness (device range 0–9).
+  /// Sets keyboard brightness (`0–9` on `048d:c987`).
   bool setBrightness(int brightness) {
     if (!open()) return false;
     return _setFeature(spectrumBrightnessPacket(brightness));
@@ -257,10 +279,10 @@ class SpectrumHidService {
     if (!open()) return false;
     final off = spectrumDirectModePacket(
       enable: false,
-      profile: _activeProfile(),
+      profile: _directProfile ?? _activeProfile(),
     );
     final ok = _setFeature(off);
-    _directEnabled = false;
+    _directProfile = null;
     return ok;
   }
 

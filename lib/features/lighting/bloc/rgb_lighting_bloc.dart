@@ -50,6 +50,29 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
           await _idleMonitor?.stop();
           await _restoreFromIdle(emit);
           _pauseAnimation();
+          if (state.nativeAvailable &&
+              state.effects.isNotEmpty &&
+              state.hasPainting &&
+              state.device != null &&
+              !state.idleOff) {
+            try {
+              await _repository.applyLighting(
+                state.device!,
+                RgbLightingSnapshot(
+                  keyColors: state.keyColors,
+                  selectedColor: state.selectedColor,
+                  modeColor: state.activeMode == 'Direct'
+                      ? null
+                      : state.modeColor,
+                  brightness: state.brightness,
+                  activeMode: state.activeMode,
+                  effects: const [],
+                ),
+              );
+            } catch (_) {
+              // Best-effort restore before window teardown.
+            }
+          }
           _quitting = true;
           event.done.complete();
         case RgbIdleSettingChanged():
@@ -267,7 +290,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
     emit(discovered);
     final saved = _store?.load();
     final snapshot = saved?.keyColors.length == device.ledCount ? saved : null;
-    final brightness =
+    final savedBrightness =
         snapshot?.brightness ?? (saved == null ? _store?.brightness : null);
     if (snapshot != null) {
       _validateProfile(device, snapshot);
@@ -276,13 +299,15 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
         snapshot,
         restoreBrightness: true,
       );
-    } else if (brightness != null) {
+    } else if (savedBrightness != null) {
       await _repository.setBrightness(
         device,
-        brightness,
+        savedBrightness,
         mode: device.activeMode,
       );
     }
+    final brightness =
+        savedBrightness ?? _repository.readInitialBrightnessPercent();
     if (_closing) return;
     emit(
       discovered.copyWith(

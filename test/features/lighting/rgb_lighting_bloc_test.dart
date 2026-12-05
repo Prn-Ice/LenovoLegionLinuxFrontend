@@ -115,7 +115,10 @@ class _RecordingHid extends SpectrumHidService {
   _RecordingHid({super.productId});
 
   List<SpectrumLed>? lastFrame;
+  List<SpectrumEffectGroup>? lastGroups;
   int paints = 0;
+  int profileWrites = 0;
+  int directWrites = 0;
   int level = 4;
   @override
   int? readBrightnessLevel() => level;
@@ -124,8 +127,17 @@ class _RecordingHid extends SpectrumHidService {
   String? findHidrawPath() => '/dev/hidraw0';
 
   @override
+  bool sendProfileGroups(List<SpectrumEffectGroup> groups) {
+    lastGroups = groups;
+    profileWrites++;
+    paints++;
+    return true;
+  }
+
+  @override
   bool sendDirectFrame(List<SpectrumLed> leds) {
     lastFrame = leds;
+    directWrites++;
     paints++;
     return true;
   }
@@ -171,16 +183,51 @@ class _PendingKeyboard extends _FakeOpenRgb {
 
 class _NativeKeyboard extends SpectrumRgbRepository {
   int writes = 0;
+  int staticWrites = 0;
+  int directWrites = 0;
+  int firmwareEffectWrites = 0;
+  SpectrumHardwareEffect? lastFirmwareEffect;
+  Color? lastFirmwareColor;
+  List<Color>? lastStaticColors;
+  int? initialBrightnessPercent;
   bool fail = false;
+
   @override
   bool get isAvailable => true;
+
   @override
   SpectrumKeyboardProfile get keyboardProfile => kSpectrumC987Profile;
+
   @override
-  bool paint(List<String> leds, List<Color> colors) {
+  bool paintStatic(List<String> ledNames, List<Color> colors) {
     writes++;
+    staticWrites++;
+    lastStaticColors = List.of(colors);
     return !fail;
   }
+
+  @override
+  bool paintDirect(List<String> ledNames, List<Color> colors) {
+    writes++;
+    directWrites++;
+    return !fail;
+  }
+
+  @override
+  bool applyFirmwareEffect(
+    SpectrumHardwareEffect effect, {
+    required List<String> ledNames,
+    Color? color,
+  }) {
+    writes++;
+    firmwareEffectWrites++;
+    lastFirmwareEffect = effect;
+    lastFirmwareColor = color;
+    return !fail;
+  }
+
+  @override
+  int? readBrightnessPercent() => initialBrightnessPercent;
 
   @override
   bool setBrightness(int percent) => !fail;
@@ -932,6 +979,10 @@ LEDs: a b c
         );
         expect(b.state.keyboardLayout, same(kSpectrumC987Profile.layout));
         expect(b.state.device?.name, 'Legion Keyboard');
+        expect(
+          b.state.device?.modes,
+          containsAll(['Direct', 'Static', ...kSpectrumFirmwareEffectModes]),
+        );
       },
     );
 
@@ -1271,12 +1322,110 @@ LEDs: a b c
         await _startThen(bloc, () {});
         bloc.add(const RgbAllKeysFilled(Color(0xFFFFFFFF)));
         await Future<void>.delayed(Duration.zero);
-        final before = hid.paints;
-        // Re-fill the SAME color — must still push a frame to the keyboard.
+        final before = hid.profileWrites;
+        // Re-fill the SAME color — must still push the static profile.
         bloc.add(const RgbAllKeysFilled(Color(0xFFFFFFFF)));
         await Future<void>.delayed(Duration.zero);
-        expect(hid.paints, greaterThan(before));
+        expect(hid.profileWrites, greaterThan(before));
+        expect(hid.directWrites, 0);
         await bloc.close();
+      },
+    );
+
+    test(
+      'native Spectrum applies built-in firmware effects without OpenRGB',
+      () async {
+        final native = _NativeKeyboard();
+        final openRgb = _FakeOpenRgb(device: null);
+        final bloc = _buildBloc(openRgb: openRgb, nativeRepository: native);
+        addTearDown(bloc.close);
+
+        await _startThen(bloc, () {
+          bloc.add(const RgbColorSelected(Color(0xFF112233)));
+          bloc.add(const RgbModeSelected('Color Pulse'));
+        });
+        await Future<void>.delayed(Duration.zero);
+
+        expect(bloc.state.activeMode, 'Color Pulse');
+        expect(native.firmwareEffectWrites, 1);
+        expect(native.lastFirmwareEffect, SpectrumHardwareEffect.colorPulse);
+        expect(native.lastFirmwareColor, const Color(0xFF112233));
+        expect(openRgb.lastMode, isNull);
+      },
+    );
+
+    test(
+      'assigning a software effect uses Direct mode and clearing restores firmware Static',
+      () async {
+        final native = _NativeKeyboard();
+        final engine = SpectrumEffectEngine(native);
+        final bloc = _buildBloc(
+          openRgb: _FakeOpenRgb(device: null),
+          nativeRepository: native,
+          effectEngine: engine,
+        );
+        addTearDown(() async {
+          if (!bloc.isClosed) await bloc.close();
+          engine.dispose();
+        });
+
+        await _startThen(bloc, () {
+          bloc.add(const RgbAllKeysFilled(Color(0xFFFFFFFF)));
+          bloc.add(const RgbEffectAssigned('Numpad', [0, 1], SpectrumEffect.pulse));
+        });
+        await Future<void>.delayed(Duration.zero);
+        expect(native.staticWrites, 1);
+        expect(native.directWrites, greaterThanOrEqualTo(1));
+
+        final staticBeforeClear = native.staticWrites;
+        bloc.add(const RgbScopeEffectCleared('Numpad'));
+        await Future<void>.delayed(Duration.zero);
+        expect(native.staticWrites, staticBeforeClear + 1);
+        expect(engine.isRunning, isFalse);
+      },
+    );
+
+    test(
+      'quitting during a software animation restores the base static painting on firmware',
+      () async {
+        final native = _NativeKeyboard();
+        final engine = SpectrumEffectEngine(native);
+        final bloc = _buildBloc(
+          openRgb: _FakeOpenRgb(device: null),
+          nativeRepository: native,
+          effectEngine: engine,
+        );
+        addTearDown(() async {
+          if (!bloc.isClosed) await bloc.close();
+          engine.dispose();
+        });
+
+        await _startThen(bloc, () {
+          bloc.add(const RgbAllKeysFilled(Color(0xFFFFFFFF)));
+          bloc.add(const RgbEffectAssigned('All', [0, 1], SpectrumEffect.pulse));
+        });
+        await Future<void>.delayed(Duration.zero);
+        final staticBeforeQuit = native.staticWrites;
+
+        await bloc.prepareToQuit();
+        expect(native.staticWrites, staticBeforeQuit + 1);
+        expect(engine.isRunning, isFalse);
+      },
+    );
+
+    test(
+      'startup reads hardware brightness when no brightness is saved yet',
+      () async {
+        final native = _NativeKeyboard()..initialBrightnessPercent = 33;
+        final bloc = _buildBloc(
+          openRgb: _FakeOpenRgb(device: null),
+          nativeRepository: native,
+        );
+        addTearDown(bloc.close);
+
+        bloc.add(const RgbLightingStarted());
+        final started = await bloc.stream.firstWhere((s) => !s.isLoading);
+        expect(started.brightness, 33);
       },
     );
   });

@@ -5,6 +5,7 @@ import '../models/rgb_lighting_device.dart';
 import '../models/rgb_lighting_snapshot.dart';
 import '../models/spectrum_keyboard_profile.dart';
 import '../services/openrgb_cli_service.dart';
+import '../services/spectrum_protocol.dart';
 import 'spectrum_rgb_repository.dart';
 
 /// Selects a keyboard backend and reports a failed hardware write to the caller.
@@ -50,7 +51,7 @@ class RgbLightingRepository {
         index: 0,
         name: 'Legion Keyboard',
         type: 'Keyboard',
-        modes: const ['Direct', 'Static'],
+        modes: const ['Direct', 'Static', ...kSpectrumFirmwareEffectModes],
         activeMode: 'Direct',
         leds: profile.ledValues.keys.toList(),
       );
@@ -77,11 +78,38 @@ class RgbLightingRepository {
     final mode = lighting.activeMode ?? 'Direct';
     final spectrum = _activeSpectrum;
     if (spectrum != null && (mode == 'Direct' || mode == 'Static')) {
-      if (!spectrum.paint(device.leds, lighting.keyColors)) {
+      final accepted = lighting.effects.isEmpty
+          ? spectrum.paintStatic(device.leds, lighting.keyColors)
+          : spectrum.paintDirect(device.leds, lighting.keyColors);
+      if (!accepted) {
         throw StateError('The keyboard did not accept its colors.');
       }
       if (restoreBrightness) {
         await setBrightness(device, lighting.brightness, mode: mode);
+      }
+    } else if (spectrum != null) {
+      final hardwareEffect = spectrumHardwareEffectFromMode(mode);
+      if (hardwareEffect != null) {
+        if (!spectrum.applyFirmwareEffect(
+          hardwareEffect,
+          ledNames: device.leds,
+          color: lighting.modeColor ?? lighting.selectedColor,
+        )) {
+          throw StateError('The keyboard did not accept the lighting effect.');
+        }
+        if (restoreBrightness) {
+          await setBrightness(device, lighting.brightness, mode: mode);
+        }
+      } else {
+        if (restoreBrightness && !spectrum.setBrightness(lighting.brightness)) {
+          throw StateError('The keyboard did not accept its brightness.');
+        }
+        await _openRgb.applyMode(
+          device,
+          mode,
+          color: lighting.modeColor ?? lighting.selectedColor,
+          brightness: lighting.brightness,
+        );
       }
     } else if (mode == 'Direct') {
       await _openRgb.applyDirect(
@@ -90,11 +118,6 @@ class RgbLightingRepository {
         brightness: lighting.brightness,
       );
     } else {
-      if (restoreBrightness &&
-          spectrum != null &&
-          !spectrum.setHardwareBrightness(lighting.brightness)) {
-        throw StateError('The keyboard did not accept its brightness.');
-      }
       await _openRgb.applyMode(
         device,
         mode,
@@ -114,15 +137,13 @@ class RgbLightingRepository {
       await _openRgb.setBrightness(device, percent);
       return;
     }
-    // Spectrum repaints Direct colors for brightness calibration. Firmware
-    // effects keep running when we change only the hardware level.
-    final accepted = mode == null || mode == 'Direct' || mode == 'Static'
-        ? spectrum.setBrightness(percent)
-        : spectrum.setHardwareBrightness(percent);
-    if (!accepted) {
+    if (!spectrum.setBrightness(percent)) {
       throw StateError('The keyboard did not accept its brightness.');
     }
   }
+
+  int? readInitialBrightnessPercent() =>
+      _activeSpectrum?.readBrightnessPercent();
 
   /// Spectrum can dim and restore the exact hardware level without repainting.
   int? readBrightnessBeforeIdle() {

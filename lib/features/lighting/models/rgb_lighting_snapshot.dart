@@ -10,10 +10,10 @@ int _encodeColor(Color c) =>
 
 Color _decodeColor(int v) => Color(v);
 
-/// A persistable snapshot of the per-key RGB state: the Direct buffer, the
-/// selected color, brightness, the active mode, and any software effects. The
-/// keyboard can't report its per-key colors, so we remember them ourselves and
-/// re-apply on launch. Round-trips through a primitive [Map] for Hive.
+/// Persistable per-key RGB state: key colors, selected brush, brightness,
+/// active mode, and software effects. Because the keyboard cannot report its
+/// per-key colors reliably across modes, the app stores them and reapplies them
+/// on launch. Round-trips through a primitive [Map] for Hive.
 class RgbLightingSnapshot {
   const RgbLightingSnapshot({
     required this.keyColors,
