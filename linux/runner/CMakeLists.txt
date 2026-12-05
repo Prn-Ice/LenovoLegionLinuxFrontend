@@ -2,9 +2,19 @@ cmake_minimum_required(VERSION 3.13)
 project(runner LANGUAGES C CXX)
 
 pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
-pkg_get_variable(protocols_dir wayland-protocols pkgdatadir)
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
-set(idle_xml "${protocols_dir}/staging/ext-idle-notify/ext-idle-notify-v1.xml")
+pkg_check_modules(WAYLAND_PROTOCOLS wayland-protocols)
+set(idle_xml "")
+if(WAYLAND_PROTOCOLS_FOUND)
+  pkg_get_variable(protocols_dir wayland-protocols pkgdatadir)
+  if(EXISTS "${protocols_dir}/staging/ext-idle-notify/ext-idle-notify-v1.xml")
+    set(idle_xml "${protocols_dir}/staging/ext-idle-notify/ext-idle-notify-v1.xml")
+  endif()
+endif()
+if(NOT idle_xml)
+  # Ubuntu 22.04 ships wayland-protocols 1.25, before ext-idle-notify-v1 existed.
+  set(idle_xml "${CMAKE_CURRENT_SOURCE_DIR}/protocols/ext-idle-notify-v1.xml")
+endif()
 add_custom_command(OUTPUT idle-protocol.h idle-protocol.c
   COMMAND ${WAYLAND_SCANNER} client-header ${idle_xml} idle-protocol.h
   COMMAND ${WAYLAND_SCANNER} private-code ${idle_xml} idle-protocol.c

@@ -36,6 +36,15 @@ neon tables joined with
 [`RGBControllerKeyNames.cpp`](https://github.com/CalcProgrammer1/OpenRGB/blob/a8a97fa38d103d4aaba75c815f87522603a5c0fb/RGBController/RGBControllerKeyNames.cpp),
 credited to Chris M (Dr_No), 25 Jan 2022, `GPL-2.0-or-later`.
 
+## Wayland protocol definitions
+
+- `linux/runner/protocols/ext-idle-notify-v1.xml`: copied verbatim from
+  [`wayland-protocols` 1.49](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/1.49/staging/ext-idle-notify/ext-idle-notify-v1.xml).
+  The build uses this copy as a fallback when the system `wayland-protocols`
+  package lacks `ext-idle-notify-v1.xml`, such as on Ubuntu 22.04. The file
+  retains its MIT license and copyright notices (Copyright © 2015 Martin Gräßlin;
+  Copyright © 2022 Simon Ser).
+
 ## Assets and fonts
 
 - `assets/gpu_vendors/{amd,intel,nvidia}.svg`: the
