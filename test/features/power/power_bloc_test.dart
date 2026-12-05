@@ -1,5 +1,6 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:legion_frontend/core/models/app_failure.dart';
 import 'package:legion_frontend/features/power/bloc/power_bloc.dart';
 import 'package:legion_frontend/features/power/bloc/power_event.dart';
 import 'package:legion_frontend/features/power/bloc/power_state.dart';
@@ -88,4 +89,133 @@ void main() {
       expect(states[2].noticeMessage, isNull);
     },
   );
+
+  group('overclock readback confirmation', () {
+    for (final (label, isCpu, initial, requested, readback, expectedError)
+        in [
+      ('CPU confirms enable', true, false, true, true, null),
+      ('GPU confirms disable', false, true, false, false, null),
+      (
+        'CPU reports unconfirmed enable when firmware stays off',
+        true,
+        false,
+        true,
+        false,
+        'Could not confirm enabling CPU overclock. '
+            'The firmware still reports it as off. '
+            'Check the current setting before retrying.',
+      ),
+      (
+        'GPU reports unconfirmed disable when firmware stays on',
+        false,
+        true,
+        false,
+        true,
+        'Could not confirm disabling GPU overclock. '
+            'The firmware still reports it as on. '
+            'Check the current setting before retrying.',
+      ),
+      (
+        'CPU reports unavailable setting after write',
+        true,
+        false,
+        true,
+        null,
+        'Could not confirm enabling CPU overclock. '
+            'The firmware setting is unavailable. '
+            'Check the current setting before retrying.',
+      ),
+      (
+        'GPU reports unavailable setting after write',
+        false,
+        true,
+        false,
+        null,
+        'Could not confirm disabling GPU overclock. '
+            'The firmware setting is unavailable. '
+            'Check the current setting before retrying.',
+      ),
+    ]) {
+      test(label, () async {
+        PowerSnapshot makeSnapshot(bool? value) => PowerSnapshot(
+          currentMode: const PowerMode('balanced'),
+          availableModes: const [PowerMode('balanced')],
+          powerLimits: const [],
+          cpuOverclockEnabled: isCpu ? value : null,
+          gpuOverclockEnabled: isCpu ? null : value,
+        );
+
+        var current = makeSnapshot(initial);
+        when(() => repo.loadSnapshot()).thenAnswer((_) async => current);
+        if (isCpu) {
+          when(() => repo.setCpuOverclock(requested)).thenAnswer((_) async {
+            current = makeSnapshot(readback);
+          });
+        } else {
+          when(() => repo.setGpuOverclock(requested)).thenAnswer((_) async {
+            current = makeSnapshot(readback);
+          });
+        }
+
+        final bloc = PowerBloc(repository: repo);
+        addTearDown(bloc.close);
+        bloc.add(const PowerStarted());
+        await bloc.stream.firstWhere((s) => !s.isLoading);
+
+        bloc.add(
+          isCpu
+              ? CpuOverclockSetRequested(requested)
+              : GpuOverclockSetRequested(requested),
+        );
+        final settled = await bloc.stream.firstWhere((s) => !s.isApplying);
+
+        final actual = isCpu
+            ? settled.cpuOverclockEnabled
+            : settled.gpuOverclockEnabled;
+        expect(actual, readback);
+        if (expectedError == null) {
+          expect(settled.errorMessage, isNull);
+          expect(
+            settled.noticeMessage,
+            '${isCpu ? 'CPU' : 'GPU'} overclock '
+            '${requested ? 'enabled' : 'disabled'}.',
+          );
+        } else {
+          expect(settled.errorMessage?.message, expectedError);
+          expect(settled.noticeMessage, isNull);
+        }
+      });
+    }
+
+    test('CPU write failure surfaces error without notice', () async {
+      when(() => repo.loadSnapshot()).thenAnswer(
+        (_) async => const PowerSnapshot(
+          currentMode: PowerMode('balanced'),
+          availableModes: [PowerMode('balanced')],
+          powerLimits: [],
+          cpuOverclockEnabled: false,
+          gpuOverclockEnabled: null,
+        ),
+      );
+      when(() => repo.setCpuOverclock(true)).thenThrow(
+        const PowerRepositoryException(
+          'Could not set CPU overclock.',
+          kind: AppFailureKind.commandFailed,
+        ),
+      );
+
+      final bloc = PowerBloc(repository: repo);
+      addTearDown(bloc.close);
+      bloc.add(const PowerStarted());
+      await bloc.stream.firstWhere((s) => !s.isLoading);
+
+      bloc.add(const CpuOverclockSetRequested(true));
+      final settled = await bloc.stream.firstWhere((s) => !s.isApplying);
+
+      expect(settled.cpuOverclockEnabled, isFalse);
+      expect(settled.errorMessage?.message, 'Could not set CPU overclock.');
+      expect(settled.errorMessage?.kind, AppFailureKind.commandFailed);
+      expect(settled.noticeMessage, isNull);
+    });
+  });
 }

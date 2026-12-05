@@ -515,6 +515,9 @@ void main() {
     tester,
   ) async {
     final harness = await _pumpPage(tester, width: 800);
+    when(() => harness.repository.loadSnapshot()).thenAnswer(
+      (_) async => _snapshot(cpuOverclockEnabled: true),
+    );
 
     expect(
       find.text(
@@ -537,15 +540,15 @@ void main() {
     );
     expect(
       find.text(
-        'CPU overclocking can increase heat, power use, and instability. '
-        'This change requires privileged access.',
+        'This changes the firmware’s CPU overclock setting. '
+        'Overclocking can increase heat, power use, and instability.',
       ),
       findsOneWidget,
     );
     expect(
       find.text(
-        'GPU overclocking can increase heat, power use, and instability. '
-        'This change requires privileged access.',
+        'This changes the firmware’s GPU overclock setting. '
+        'Overclocking can increase heat, power use, and instability.',
       ),
       findsNothing,
     );
@@ -553,6 +556,90 @@ void main() {
     await tester.tap(find.text('Enable'));
     await tester.pumpAndSettle();
     verify(() => harness.repository.setCpuOverclock(true)).called(1);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(
+      tester
+          .widget<YaruSwitch>(
+            find.descendant(
+              of: find.byKey(const ValueKey('cpu-overclock')),
+              matching: find.byType(YaruSwitch),
+            ),
+          )
+          .value,
+      isTrue,
+    );
+  });
+
+  testWidgets('CPU overclock disable confirmation uses calm turn-off copy', (
+    tester,
+  ) async {
+    final harness = await _pumpPage(
+      tester,
+      width: 800,
+      snapshot: _snapshot(cpuOverclockEnabled: true),
+    );
+    when(() => harness.repository.loadSnapshot()).thenAnswer(
+      (_) async => _snapshot(cpuOverclockEnabled: false),
+    );
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('cpu-overclock')),
+        matching: find.byType(YaruSwitch),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Disable CPU overclock'), findsOneWidget);
+    expect(
+      find.text('This turns off the firmware’s CPU overclock setting.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('heat, power use'), findsNothing);
+
+    await tester.tap(find.text('Disable'));
+    await tester.pumpAndSettle();
+    verify(() => harness.repository.setCpuOverclock(false)).called(1);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('CPU overclock reports unconfirmed firmware change', (
+    tester,
+  ) async {
+    final harness = await _pumpPage(tester, width: 800);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('cpu-overclock')),
+        matching: find.byType(YaruSwitch),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enable'));
+    await tester.pumpAndSettle();
+
+    verify(() => harness.repository.setCpuOverclock(true)).called(1);
+    expect(
+      find.textContaining(
+        'Could not confirm enabling CPU overclock. '
+        'The firmware still reports it as off.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(
+      tester
+          .widget<YaruSwitch>(
+            find.descendant(
+              of: find.byKey(const ValueKey('cpu-overclock')),
+              matching: find.byType(YaruSwitch),
+            ),
+          )
+          .value,
+      isFalse,
+    );
   });
 
   testWidgets('GPU overclock confirmation uses GPU warning copy', (
@@ -562,6 +649,10 @@ void main() {
       tester,
       width: 800,
       snapshot: _snapshot(gpuOverclockSupported: true),
+    );
+    when(() => harness.repository.loadSnapshot()).thenAnswer(
+      (_) async =>
+          _snapshot(gpuOverclockSupported: true, gpuOverclockEnabled: true),
     );
 
     await tester.tap(
@@ -575,15 +666,15 @@ void main() {
     expect(find.text('Enable GPU overclock'), findsOneWidget);
     expect(
       find.text(
-        'GPU overclocking can increase heat, power use, and instability. '
-        'This change requires privileged access.',
+        'This changes the firmware’s GPU overclock setting. '
+        'Overclocking can increase heat, power use, and instability.',
       ),
       findsOneWidget,
     );
     expect(
       find.text(
-        'CPU overclocking can increase heat, power use, and instability. '
-        'This change requires privileged access.',
+        'This changes the firmware’s CPU overclock setting. '
+        'Overclocking can increase heat, power use, and instability.',
       ),
       findsNothing,
     );
@@ -591,6 +682,7 @@ void main() {
     await tester.tap(find.text('Enable'));
     await tester.pumpAndSettle();
     verify(() => harness.repository.setGpuOverclock(true)).called(1);
+    expect(find.byType(AlertDialog), findsNothing);
   });
 }
 
@@ -685,7 +777,9 @@ Future<_PowerHarness> _pumpPage(
 PowerSnapshot _snapshot({
   PowerMode currentMode = const PowerMode('balanced'),
   bool? onPowerSupply = true,
+  bool cpuOverclockEnabled = false,
   bool gpuOverclockSupported = false,
+  bool gpuOverclockEnabled = false,
   PowerProfilesDaemonSnapshot? daemonSnapshot,
   CpuPolicySnapshot? cpuPolicy,
   Set<String> omitPowerLimitIds = const {},
@@ -715,8 +809,8 @@ PowerSnapshot _snapshot({
       reading('gpu_temperature', 87, 87),
       reading('gpu_power_target_offset', 45, 45),
     ].where((reading) => !omitPowerLimitIds.contains(reading.spec.id)).toList(),
-    cpuOverclockEnabled: false,
-    gpuOverclockEnabled: gpuOverclockSupported ? false : null,
+    cpuOverclockEnabled: cpuOverclockEnabled,
+    gpuOverclockEnabled: gpuOverclockSupported ? gpuOverclockEnabled : null,
     onPowerSupply: onPowerSupply,
     daemonSnapshot: daemonSnapshot,
     cpuPolicy: cpuPolicy,
