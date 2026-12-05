@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yaru/yaru.dart';
 
+import '../../../../core/widgets/metric_text.dart';
 import '../../../../core/widgets/surface_card.dart';
 import '../../bloc/analytics_event.dart';
 import '../../bloc/analytics_state.dart';
@@ -223,8 +224,7 @@ class _TelemetryHistoryCardState extends State<TelemetryHistoryCard> {
                                   sampleTime(value.round()),
                                   widget.window,
                                 ),
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(color: scheme.onSurfaceVariant),
+                                style: monoMetaStyle(scheme),
                               ),
                             ),
                           ),
@@ -241,8 +241,7 @@ class _TelemetryHistoryCardState extends State<TelemetryHistoryCard> {
                               }
                               return Text(
                                 value.toStringAsFixed(0),
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(color: scheme.onSurfaceVariant),
+                                style: monoMetaStyle(scheme),
                               );
                             },
                           ),
@@ -251,7 +250,7 @@ class _TelemetryHistoryCardState extends State<TelemetryHistoryCard> {
                       gridData: FlGridData(
                         drawVerticalLine: false,
                         getDrawingHorizontalLine: (_) => FlLine(
-                          color: scheme.outlineVariant.withValues(alpha: 0.55),
+                          color: scheme.onSurface.withValues(alpha: 0.08),
                           strokeWidth: 1,
                         ),
                       ),
