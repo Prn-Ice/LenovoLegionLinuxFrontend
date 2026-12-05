@@ -6,6 +6,15 @@ import '../repository/lighting_repository.dart';
 import 'lighting_event.dart';
 import 'lighting_state.dart';
 
+enum _HardwareLightTarget {
+  yLogo('Y-logo light'),
+  ioPort('IO-port light');
+
+  const _HardwareLightTarget(this.label);
+
+  final String label;
+}
+
 class LightingBloc extends Bloc<LightingEvent, LightingState> {
   LightingBloc({
     required this._repository,
@@ -29,9 +38,17 @@ class LightingBloc extends Bloc<LightingEvent, LightingState> {
           case WhiteKeyboardBacklightSetRequested():
             await _onWhiteKeyboardBacklightSetRequested(event, emit);
           case YLogoLightSetRequested():
-            await _onYLogoLightSetRequested(event, emit);
+            await _setHardwareLight(
+              _HardwareLightTarget.yLogo,
+              event.enabled,
+              emit,
+            );
           case IoPortLightSetRequested():
-            await _onIoPortLightSetRequested(event, emit);
+            await _setHardwareLight(
+              _HardwareLightTarget.ioPort,
+              event.enabled,
+              emit,
+            );
         }
       },
       // One queue orders polling, writes, and each write's readback.
@@ -122,11 +139,16 @@ class LightingBloc extends Bloc<LightingEvent, LightingState> {
     }
   }
 
-  Future<void> _onYLogoLightSetRequested(
-    YLogoLightSetRequested event,
+  Future<void> _setHardwareLight(
+    _HardwareLightTarget target,
+    bool enabled,
     Emitter<LightingState> emit,
   ) async {
-    if (state.isApplying || !state.yLogoLightSupported) {
+    final supported = switch (target) {
+      _HardwareLightTarget.yLogo => state.yLogoLightSupported,
+      _HardwareLightTarget.ioPort => state.ioPortLightSupported,
+    };
+    if (state.isApplying || !supported) {
       return;
     }
 
@@ -135,51 +157,43 @@ class LightingBloc extends Bloc<LightingEvent, LightingState> {
     );
 
     try {
-      await _repository.setYLogoLight(event.enabled);
+      await switch (target) {
+        _HardwareLightTarget.yLogo => _repository.setYLogoLight(enabled),
+        _HardwareLightTarget.ioPort => _repository.setIoPortLight(enabled),
+      };
       final loaded = await _reloadState(emit, showLoading: false);
       if (_closing || emit.isDone) return;
       if (!loaded) {
         emit(state.copyWith(isApplying: false));
         return;
       }
-      emit(
-        state.copyWith(
-          isApplying: false,
-          noticeMessage:
-              'Y-logo light ${event.enabled ? 'enabled' : 'disabled'}.',
-        ),
-      );
-    } catch (error) {
-      if (_closing || emit.isDone) return;
-      emit(state.copyWith(isApplying: false, errorMessage: error));
-    }
-  }
-
-  Future<void> _onIoPortLightSetRequested(
-    IoPortLightSetRequested event,
-    Emitter<LightingState> emit,
-  ) async {
-    if (state.isApplying || !state.ioPortLightSupported) {
-      return;
-    }
-
-    emit(
-      state.copyWith(isApplying: true, errorMessage: null, noticeMessage: null),
-    );
-
-    try {
-      await _repository.setIoPortLight(event.enabled);
-      final loaded = await _reloadState(emit, showLoading: false);
-      if (_closing || emit.isDone) return;
-      if (!loaded) {
-        emit(state.copyWith(isApplying: false));
+      final actual = switch (target) {
+        _HardwareLightTarget.yLogo => state.yLogoLightEnabled,
+        _HardwareLightTarget.ioPort => state.ioPortLightEnabled,
+      };
+      if (actual != enabled) {
+        final action = enabled ? 'enabling' : 'disabling';
+        final result = switch (actual) {
+          true => 'The firmware still reports it as on.',
+          false => 'The firmware still reports it as off.',
+          null => 'The firmware setting is unavailable.',
+        };
+        emit(
+          state.copyWith(
+            isApplying: false,
+            errorMessage: AppFailure(
+              'Could not confirm $action ${target.label}. '
+              '$result Check the current setting before retrying.',
+            ),
+          ),
+        );
         return;
       }
       emit(
         state.copyWith(
           isApplying: false,
           noticeMessage:
-              'IO-port light ${event.enabled ? 'enabled' : 'disabled'}.',
+              '${target.label} ${enabled ? 'enabled' : 'disabled'}.',
         ),
       );
     } catch (error) {
