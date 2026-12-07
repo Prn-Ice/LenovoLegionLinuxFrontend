@@ -9,8 +9,7 @@ hardware diagnostics.
   builds, license-notice bundling, Nix metadata updates, and release tagging.
 - [`ci/`](ci/) — Change-based CI selection, commit checks, Flutter archive
   caching, Linux journey runners, and distro/VM qualification harnesses.
-- [`diagnostics/`](diagnostics/) — Hardware probes and TTY scripts for graphics,
-  keyboard lighting, sleep events, and shutdown diagnostics.
+- [`diagnostics/`](diagnostics/) — Hardware probes for native control helper testing and keyboard lighting.
 
 For Dart scripting conventions, see [Dart scripting](../docs/dart-scripting.md).
 For CI and release workflows, see [CI](../docs/ci.md) and

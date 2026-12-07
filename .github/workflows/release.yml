@@ -70,8 +70,6 @@ jobs:
           bash test/tool/appimage_nixos_wrapper_test.sh
           bash test/tool/distro_evidence_test.sh
           bash test/tool/distro_readiness_test.sh
-          bash tool/diagnostics/test_check_graphics_tty.sh
-          bash tool/diagnostics/test_auto_battery_tty_json.sh
 
       - name: Build and run native tests
         timeout-minutes: 5
