@@ -26,8 +26,9 @@ setting off removes the entry that Legion created.
 
 Legion exports a StatusNotifierItem at `/StatusNotifierItem` and its menu at
 `/MenuBar` on the session bus. Before hiding the window, it checks that the
-watcher lists the item, reports a host, and that a host owns a bus name.
-The desktop controls icon placement and visibility.
+watcher lists the item, reports a host, and that a host owns a bus name (or
+that GNOME Shell owns the watcher directly). The desktop controls icon placement
+and visibility.
 
 The menu uses the [Status Notifier Item specification](https://specifications.freedesktop.org/status-notifier-item/latest-single)
 and the [DBusMenu interface](https://github.com/Alexays/Waybar/blob/master/protocol/dbus-menu.xml).

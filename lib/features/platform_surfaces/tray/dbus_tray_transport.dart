@@ -85,19 +85,32 @@ class DBusTrayTransport implements TrayTransport {
       'IsStatusNotifierHostRegistered',
       signature: DBusSignature('b'),
     );
+    if (!registered.asBoolean()) return false;
+
     // Plasma's watcher reports true even while the tray process is absent.
-    if (!registered.asBoolean() ||
-        !(await _client.listNames()).any(_isHostName)) {
+    // GNOME's AppIndicator extension hosts the tray inside gnome-shell itself.
+    final hasHostName = (await _client.listNames()).any(_isHostName);
+    if (!hasHostName && !(await _isGnomeShellWatcher())) {
       return false;
     }
+
     final items = await _watcherObject.getProperty(
       _watcher,
       'RegisteredStatusNotifierItems',
       signature: DBusSignature('as'),
     );
-    return items.asStringArray().contains(
-      '${_client.uniqueName}/StatusNotifierItem',
-    );
+    final registeredItems = items.asStringArray().toSet();
+    return registeredItems.contains(
+          '${_client.uniqueName}/StatusNotifierItem',
+        ) ||
+        registeredItems.contains('/StatusNotifierItem');
+  }
+
+  Future<bool> _isGnomeShellWatcher() async {
+    final watcherOwner = await _client.getNameOwner(_watcher);
+    if (watcherOwner == null) return false;
+    final shellOwner = await _client.getNameOwner('org.gnome.Shell');
+    return watcherOwner == shellOwner;
   }
 
   bool _isHostName(String name) =>

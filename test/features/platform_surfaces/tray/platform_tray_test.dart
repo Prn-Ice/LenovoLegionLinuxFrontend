@@ -45,7 +45,9 @@ class FakeTransport implements TrayTransport {
 }
 
 class FakeWatcher extends DBusObject {
-  FakeWatcher() : super(DBusObjectPath('/StatusNotifierWatcher'));
+  FakeWatcher({this.storeRawService = false})
+    : super(DBusObjectPath('/StatusNotifierWatcher'));
+  final bool storeRawService;
   final registration = Completer<DBusMethodCall>();
   final items = <String>[];
 
@@ -70,7 +72,8 @@ class FakeWatcher extends DBusObject {
     if (call.interface == 'org.kde.StatusNotifierWatcher' &&
         call.name == 'RegisterStatusNotifierItem' &&
         call.signature == DBusSignature('s')) {
-      items.add('${call.sender}${call.values.single.asString()}');
+      final service = call.values.single.asString();
+      items.add(storeRawService ? service : '${call.sender}$service');
       registration.complete(call);
       return DBusMethodSuccessResponse();
     }
@@ -305,5 +308,62 @@ void main() {
       ]);
     }
     expect(calls, 1);
+  });
+
+  test('recognizes GNOME Shell as host when it owns the watcher and lists /StatusNotifierItem', () async {
+    final directory = await Directory.systemTemp.createTemp('tray-');
+    addTearDown(() => directory.delete(recursive: true));
+    final server = DBusServer();
+    addTearDown(server.close);
+    final address = await server.listenAddress(
+      DBusAddress.unix(dir: directory),
+    );
+    final gnomeShell = DBusClient(address);
+    addTearDown(gnomeShell.close);
+    final watcher = FakeWatcher(storeRawService: true);
+    await gnomeShell.registerObject(watcher);
+    await gnomeShell.requestName('org.gnome.Shell');
+    await gnomeShell.requestName('org.kde.StatusNotifierWatcher');
+
+    final client = DBusClient(address);
+    final tray = PlatformTray(DBusTrayTransport(client: client));
+    addTearDown(tray.dispose);
+    final hosted = tray.changes.firstWhere(
+      (state) => state == TrayRegistration.hosted,
+    );
+    await tray.start();
+    await watcher.registration.future;
+    await hosted;
+    expect(tray.state, TrayRegistration.hosted);
+  });
+
+  test('does not treat another watcher as hosted merely because GNOME Shell is running', () async {
+    final directory = await Directory.systemTemp.createTemp('tray-');
+    addTearDown(() => directory.delete(recursive: true));
+    final server = DBusServer();
+    addTearDown(server.close);
+    final address = await server.listenAddress(
+      DBusAddress.unix(dir: directory),
+    );
+    final gnomeShell = DBusClient(address);
+    addTearDown(gnomeShell.close);
+    await gnomeShell.requestName('org.gnome.Shell');
+
+    final watcherClient = DBusClient(address);
+    addTearDown(watcherClient.close);
+    final watcher = FakeWatcher();
+    await watcherClient.registerObject(watcher);
+    await watcherClient.requestName('org.kde.StatusNotifierWatcher');
+
+    final client = DBusClient(address);
+    final tray = PlatformTray(DBusTrayTransport(client: client));
+    addTearDown(tray.dispose);
+    final registered = tray.changes.firstWhere(
+      (state) => state == TrayRegistration.registered,
+    );
+    await tray.start();
+    await watcher.registration.future;
+    await registered;
+    expect(tray.state, TrayRegistration.registered);
   });
 }
