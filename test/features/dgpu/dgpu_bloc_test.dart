@@ -476,6 +476,53 @@ void main() {
       ]);
     },
   );
+
+  blocTest<DgpuBloc, DgpuState>(
+    'sets always-start integrated mode and reloads authoritative state',
+    build: () {
+      when(() => repo.setAlwaysStartIntegrated(true)).thenAnswer((_) async {});
+      return DgpuBloc(repository: repo);
+    },
+    seed: _loadedState,
+    act: (bloc) => bloc.add(const DgpuAlwaysStartIntegratedSetRequested(true)),
+    expect: () => [
+      isA<DgpuState>().having((state) => state.isApplying, 'applying', true),
+      isA<DgpuState>()
+          .having((state) => state.isApplying, 'applying', false)
+          .having((state) => state.errorMessage, 'error', isNull),
+    ],
+    verify: (_) {
+      verify(() => repo.setAlwaysStartIntegrated(true)).called(1);
+      verify(() => repo.loadGraphicsModeStatus(required: true)).called(1);
+    },
+  );
+
+  blocTest<DgpuBloc, DgpuState>(
+    'surfaces failure when setting always-start integrated mode fails',
+    build: () {
+      when(() => repo.setAlwaysStartIntegrated(true)).thenThrow(
+        const DgpuRepositoryException(
+          'Could not enable starting in integrated graphics only.',
+          kind: AppFailureKind.commandFailed,
+        ),
+      );
+      return DgpuBloc(repository: repo);
+    },
+    seed: _loadedState,
+    act: (bloc) => bloc.add(const DgpuAlwaysStartIntegratedSetRequested(true)),
+    expect: () => [
+      isA<DgpuState>().having((state) => state.isApplying, 'applying', true),
+      isA<DgpuState>()
+          .having((state) => state.isApplying, 'applying', false)
+          .having(
+            (state) => state.errorMessage?.kind,
+            'kind',
+            AppFailureKind.commandFailed,
+          ),
+    ],
+    verify: (_) =>
+        verify(() => repo.loadGraphicsModeStatus(required: true)).called(1),
+  );
 }
 
 const _liveHybridStatus = GraphicsModeStatus(

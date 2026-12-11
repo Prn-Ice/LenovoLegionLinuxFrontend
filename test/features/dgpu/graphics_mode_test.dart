@@ -67,12 +67,67 @@ void main() {
       expect(status.effectiveState, DgpuTopology.attached);
       expect(status.bootSupport?.enabled, isTrue);
       expect(status.bootSupport?.appImageEnabled, isTrue);
+      expect(status.bootSupport?.alwaysStartIgpuOnly, isNull);
+      expect(status.supportsAlwaysStartIntegrated, isFalse);
     });
 
-    test(
-      'offers a live switch when startup recovery is unavailable',
-      () {
+    test('parses always_start_igpu_only inside boot_support', () {
+      for (final enabled in [true, false]) {
         final status = GraphicsModeStatus.parse('''
+{
+  "schema_version": 2,
+  "selected_mode": "hybrid",
+  "dgpu_state": "attached",
+  "available_modes": ["hybrid", "hybrid-igpu-only"],
+  "boot_support": {
+    "enabled": true,
+    "appimage_enabled": false,
+    "setup_unavailable": null,
+    "always_start_igpu_only": $enabled
+  }
+}
+''');
+        expect(status.bootSupport?.alwaysStartIgpuOnly, enabled);
+        expect(status.supportsAlwaysStartIntegrated, isTrue);
+      }
+
+      final noIgpuMode = GraphicsModeStatus.parse('''
+{
+  "schema_version": 2,
+  "selected_mode": "hybrid",
+  "dgpu_state": "attached",
+  "available_modes": ["hybrid", "discrete"],
+  "boot_support": {
+    "enabled": true,
+    "appimage_enabled": false,
+    "setup_unavailable": null,
+    "always_start_igpu_only": true
+  }
+}
+''');
+      expect(noIgpuMode.supportsAlwaysStartIntegrated, isFalse);
+
+      expect(
+        () => GraphicsModeStatus.parse('''
+{
+  "schema_version": 2,
+  "selected_mode": "hybrid",
+  "dgpu_state": "attached",
+  "available_modes": ["hybrid", "hybrid-igpu-only"],
+  "boot_support": {
+    "enabled": true,
+    "appimage_enabled": false,
+    "setup_unavailable": null,
+    "always_start_igpu_only": "yes"
+  }
+}
+'''),
+        throwsFormatException,
+      );
+    });
+
+    test('offers a live switch when startup recovery is unavailable', () {
+      final status = GraphicsModeStatus.parse('''
 {
   "schema_version": 2,
   "selected_mode": "hybrid",
@@ -82,10 +137,9 @@ void main() {
   "boot_support": {"enabled": true, "appimage_enabled": false, "setup_unavailable": "missing-lsof"}
 }
 ''');
-        expect(status.canTryLiveSwitch, isTrue);
-        expect(status.canScheduleAtStartup, isFalse);
-      },
-    );
+      expect(status.canTryLiveSwitch, isTrue);
+      expect(status.canScheduleAtStartup, isFalse);
+    });
 
     test('rejects unknown selected mode', () {
       expect(

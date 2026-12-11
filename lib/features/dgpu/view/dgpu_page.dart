@@ -97,6 +97,8 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
       onModeSelected: (mode) => _setGraphicsMode(context, bloc, state, mode),
       onBootSupportChanged: (enabled) =>
           _setGraphicsBootSupport(context, bloc, enabled),
+      onAlwaysStartIntegratedChanged: (enabled) =>
+          _setAlwaysStartIntegrated(context, bloc, enabled),
     );
 
     return AppPageBody(
@@ -298,6 +300,29 @@ class _DgpuPageState extends ConsumerState<DgpuPage> {
     );
     if (!context.mounted || !confirmed) return;
     bloc.add(DgpuGraphicsBootSupportSetRequested(enabled));
+  }
+
+  Future<void> _setAlwaysStartIntegrated(
+    BuildContext context,
+    DgpuBloc bloc,
+    bool enabled,
+  ) async {
+    final confirmed = await confirmPrivilegedAction(
+      context,
+      title: enabled
+          ? 'Always start in integrated graphics only'
+          : 'Keep last graphics mode at startup',
+      message: enabled
+          ? 'Start every boot with NVIDIA disconnected, even after switching '
+                'to Hybrid. Displays connected through NVIDIA stay off until '
+                'you switch back to Hybrid. Resuming from hibernate keeps your '
+                'current session mode.'
+          : 'Stop forcing integrated graphics on every boot. The laptop will '
+                'start in whichever graphics mode was last active.',
+      confirmLabel: enabled ? 'Enable' : 'Disable',
+    );
+    if (!context.mounted || !confirmed) return;
+    bloc.add(DgpuAlwaysStartIntegratedSetRequested(enabled));
   }
 }
 
@@ -769,12 +794,14 @@ class _GraphicsModeCard extends StatelessWidget {
     required this.isAppImage,
     required this.onModeSelected,
     required this.onBootSupportChanged,
+    required this.onAlwaysStartIntegratedChanged,
   });
 
   final DgpuState state;
   final bool isAppImage;
   final ValueChanged<GraphicsMode> onModeSelected;
   final ValueChanged<bool> onBootSupportChanged;
+  final ValueChanged<bool> onAlwaysStartIntegratedChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -981,6 +1008,24 @@ class _GraphicsModeCard extends StatelessWidget {
                 ],
               ),
             ],
+            if (status.supportsAlwaysStartIntegrated) ...[
+              const SizedBox(height: 16),
+              const Divider(height: 1),
+              _DgpuSwitchRow(
+                switchKey: const ValueKey('always-start-integrated-switch'),
+                value: bootSupport!.alwaysStartIgpuOnly == true,
+                onChanged: !state.isApplying && bootSupport.enabled
+                    ? onAlwaysStartIntegratedChanged
+                    : null,
+                title: 'Always start in integrated graphics only',
+                subtitle: bootSupport.enabled
+                    ? 'Start every boot with NVIDIA disconnected, even after '
+                          'switching to Hybrid. Displays on NVIDIA stay off '
+                          'until you switch back.'
+                    : 'Set up iGPU-only at startup first to apply this at boot.',
+                accent: scheme.primary,
+              ),
+            ],
             if (status.effectiveState != status.expectedState) ...[
               const SizedBox(height: 16),
               YaruExpandable(
@@ -1089,6 +1134,7 @@ class _GpuPerformanceCard extends StatelessWidget {
 
 class _DgpuSwitchRow extends StatelessWidget {
   const _DgpuSwitchRow({
+    this.switchKey,
     required this.value,
     required this.onChanged,
     required this.title,
@@ -1096,6 +1142,7 @@ class _DgpuSwitchRow extends StatelessWidget {
     required this.accent,
   });
 
+  final Key? switchKey;
   final bool value;
   final ValueChanged<bool>? onChanged;
   final String title;
@@ -1122,7 +1169,12 @@ class _DgpuSwitchRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        YaruSwitch(value: value, selectedColor: accent, onChanged: onChanged),
+        YaruSwitch(
+          key: switchKey,
+          value: value,
+          selectedColor: accent,
+          onChanged: onChanged,
+        ),
       ],
     ),
   );

@@ -15,6 +15,7 @@ constexpr char control_xml[] =
       <method name="SetGraphicsMode"><arg type="s" direction="in"/></method>
       <method name="SwitchIntegratedLive"/>
       <method name="SetGraphicsBootSupport"><arg type="b" direction="in"/></method>
+      <method name="SetAlwaysStartIntegrated"><arg type="b" direction="in"/></method>
       <method name="ApplyFanPreset"><arg type="s" direction="in"/></method>
       <method name="ApplyCurrentFanPreset"/>
       <method name="ApplyFanCurve"><arg type="ay" direction="in"/></method>

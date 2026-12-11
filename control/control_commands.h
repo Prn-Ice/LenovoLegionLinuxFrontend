@@ -36,6 +36,7 @@ Command RestoreBootLogoCommand();
 Command ConservationCommand(uint32_t lower, uint32_t upper);
 bool ValidateGraphicsMode(const std::string &mode, std::string *error);
 Command GraphicsModeCommand(const std::string &mode);
+Command AlwaysStartIntegratedCommand(bool enabled);
 GraphicsExit ClassifyGraphicsExit(int exit_status);
 CliExit ClassifyCliExit(int exit_status);
 }  // namespace legion_control

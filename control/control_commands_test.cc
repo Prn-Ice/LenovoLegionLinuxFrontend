@@ -152,6 +152,17 @@ static void test_graphics_modes() {
     g_assert_cmpstr(error.c_str(), ==, "unsupported graphics mode");
   }
 
+  const auto enable_boot_default = AlwaysStartIntegratedCommand(true).argv;
+  const std::vector<std::string> expected_enable = {
+      "--donotexpecthwmon", "graphics-mode", "boot-default",
+      "hybrid-igpu-only"};
+  g_assert_true(enable_boot_default == expected_enable);
+
+  const auto disable_boot_default = AlwaysStartIntegratedCommand(false).argv;
+  const std::vector<std::string> expected_disable = {
+      "--donotexpecthwmon", "graphics-mode", "boot-default", "keep"};
+  g_assert_true(disable_boot_default == expected_disable);
+
   g_assert_true(ClassifyGraphicsExit(0) == GraphicsExit::kSuccess);
   g_assert_true(ClassifyGraphicsExit(2) == GraphicsExit::kBlocked);
   g_assert_true(ClassifyGraphicsExit(3) == GraphicsExit::kPending);

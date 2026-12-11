@@ -310,10 +310,14 @@ class LegionControlClient {
     return _call('SetGraphicsMode', [mode.wireValue]);
   }
 
-  Future<void> switchIntegratedLive() => _call('SwitchIntegratedLive', const []);
+  Future<void> switchIntegratedLive() =>
+      _call('SwitchIntegratedLive', const []);
 
   Future<void> setGraphicsBootSupport(bool enabled) =>
       _call('SetGraphicsBootSupport', [enabled]);
+
+  Future<void> setAlwaysStartIntegrated(bool enabled) =>
+      _call('SetAlwaysStartIntegrated', [enabled]);
 
   Future<void> applyFanPreset(ControlFanPreset preset) {
     return _call('ApplyFanPreset', [preset.wireValue]);
