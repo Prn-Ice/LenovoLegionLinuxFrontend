@@ -87,6 +87,21 @@ final class RgbBrightnessChanged extends RgbLightingEvent {
   List<Object?> get props => [brightness];
 }
 
+/// Enable or disable the fixed time-of-day keyboard brightness schedule.
+final class RgbBrightnessScheduleChanged extends RgbLightingEvent {
+  const RgbBrightnessScheduleChanged(this.enabled);
+
+  final bool enabled;
+
+  @override
+  List<Object?> get props => [enabled];
+}
+
+/// Periodic check for a new time-of-day brightness period.
+final class RgbBrightnessScheduleTicked extends RgbLightingEvent {
+  const RgbBrightnessScheduleTicked();
+}
+
 /// Paint a single LED with the selected color (Direct mode).
 final class RgbKeyPainted extends RgbLightingEvent {
   const RgbKeyPainted(this.ledIndex);

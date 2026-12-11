@@ -17,6 +17,7 @@ import '../repository/rgb_lighting_store.dart';
 import '../repository/spectrum_rgb_repository.dart';
 import '../services/openrgb_cli_service.dart';
 import '../services/desktop_idle_monitor.dart';
+import '../repository/keyboard_brightness_schedule_store.dart';
 import '../repository/keyboard_idle_store.dart';
 import '../services/spectrum_effect_engine.dart';
 import '../services/spectrum_hid_service.dart';
@@ -70,6 +71,8 @@ final rgbLightingStoreProvider = Provider<RgbLightingStore>(
   (ref) => RgbLightingStore(Hive.box<dynamic>('rgb_lighting')),
 );
 
+final keyboardBrightnessScheduleStoreProvider =
+    Provider<KeyboardBrightnessScheduleStore?>((ref) => null);
 final keyboardIdleStoreProvider = Provider<KeyboardIdleStore?>((ref) => null);
 final desktopIdleMonitorProvider = Provider<DesktopIdleMonitor>(
   (ref) => DesktopIdleMonitor(),
@@ -92,6 +95,9 @@ final rgbLightingBlocProvider = BlocProvider<RgbLightingBloc, RgbLightingState>(
       store: store,
       idleMonitor: ref.watch(desktopIdleMonitorProvider),
       idleStore: ref.watch(keyboardIdleStoreProvider),
+      brightnessScheduleStore: ref.watch(
+        keyboardBrightnessScheduleStoreProvider,
+      ),
       effectEngine: ref.watch(spectrumEffectEngineProvider),
     )..add(const RgbLightingStarted());
   },

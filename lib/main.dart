@@ -15,6 +15,7 @@ import 'features/analytics/models/sensor_record.dart';
 import 'features/dashboard/providers/dashboard_readings_provider.dart';
 import 'features/dashboard/repository/dashboard_readings_store.dart';
 import 'features/lighting/providers/lighting_provider.dart';
+import 'features/lighting/repository/keyboard_brightness_schedule_store.dart';
 import 'features/lighting/repository/keyboard_idle_store.dart';
 import 'features/navigation/view/navigation_shell.dart';
 import 'features/platform_surfaces/tray/app_window_tray.dart';
@@ -70,6 +71,9 @@ Future<ProviderContainer> _openStoresAndCreateContainer() async {
   final preferences = await Hive.openBox<dynamic>('preferences');
   return ProviderContainer(
     overrides: [
+      keyboardBrightnessScheduleStoreProvider.overrideWithValue(
+        KeyboardBrightnessScheduleStore(preferences),
+      ),
       keyboardIdleStoreProvider.overrideWithValue(
         KeyboardIdleStore(preferences),
       ),

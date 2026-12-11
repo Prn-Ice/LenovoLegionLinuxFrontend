@@ -35,6 +35,22 @@ frame. Your saved lighting and named profiles keep their colors. If a power
 mode selects a new profile while the keyboard is dark, that profile appears
 when activity resumes.
 
+## Time-of-day brightness
+
+In **Lighting**, turn on **Adjust by time of day** under **Brightness** to step
+keyboard brightness automatically through the day:
+
+- **Daytime (07:00):** 100%
+- **Evening (19:00):** 50%
+- **Night (22:00):** 10%
+
+When this schedule is active, power-mode profile changes keep the scheduled
+brightness instead of the brightness saved inside the profile. Moving the
+brightness slider manually holds your chosen level until the next scheduled
+period starts. Scheduled changes respect idle lighting and do not wake a dark
+keyboard; the updated level applies when activity resumes. Keep Legion running
+or close it to the tray for automatic updates.
+
 ## Previous automation settings
 
 We removed the old fan-preset, conservation, rapid-charging, and shell-command
