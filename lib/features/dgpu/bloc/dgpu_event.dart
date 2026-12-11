@@ -45,6 +45,15 @@ final class DgpuGraphicsBootSupportSetRequested extends DgpuEvent {
   List<Object?> get props => [enabled];
 }
 
+final class DgpuAlwaysStartIntegratedSetRequested extends DgpuEvent {
+  const DgpuAlwaysStartIntegratedSetRequested(this.enabled);
+
+  final bool enabled;
+
+  @override
+  List<Object?> get props => [enabled];
+}
+
 /// Kill all compute processes using the GPU (privileged).
 final class DgpuKillProcessesRequested extends DgpuEvent {
   const DgpuKillProcessesRequested(this.expectedPids);

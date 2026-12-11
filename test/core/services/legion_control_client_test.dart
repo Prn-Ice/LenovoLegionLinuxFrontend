@@ -406,6 +406,19 @@ void main() {
     expect(transport.calls.map((call) => call.$2.single), [true, false]);
   });
 
+  test('uses typed requests for always-start integrated mode', () async {
+    final transport = _FakeTransport();
+    final client = LegionControlClient(transport: transport);
+    await client.setAlwaysStartIntegrated(true);
+    await client.setAlwaysStartIntegrated(false);
+
+    expect(transport.calls.map((call) => call.$1), [
+      'SetAlwaysStartIntegrated',
+      'SetAlwaysStartIntegrated',
+    ]);
+    expect(transport.calls.map((call) => call.$2.single), [true, false]);
+  });
+
   test('validates byte payload boundaries', () async {
     final transport = _FakeTransport();
     final client = LegionControlClient(transport: transport);
@@ -589,30 +602,27 @@ void main() {
     },
   );
 
-  test(
-    'session expiration between capability check and authorization rechecks capabilities',
-    () async {
-      final transport = _FakeTransport();
-      final metadata = Completer<ControlCapabilities>();
-      transport.pendingCapabilities = metadata.future;
-      final client = LegionControlClient(transport: transport);
-      addTearDown(client.close);
+  test('session expiration between capability check and authorization rechecks capabilities', () async {
+    final transport = _FakeTransport();
+    final metadata = Completer<ControlCapabilities>();
+    transport.pendingCapabilities = metadata.future;
+    final client = LegionControlClient(transport: transport);
+    addTearDown(client.close);
 
-      final authorizing = client.authorize();
-      await transport.metadataStarted.future;
-      unawaited(
-        metadata.future.then((_) {
-          transport.pendingCapabilities = null;
-          scheduleMicrotask(transport.expireSession);
-        }),
-      );
-      metadata.complete(transport.capabilities);
-      await authorizing;
+    final authorizing = client.authorize();
+    await transport.metadataStarted.future;
+    unawaited(
+      metadata.future.then((_) {
+        transport.pendingCapabilities = null;
+        scheduleMicrotask(transport.expireSession);
+      }),
+    );
+    metadata.complete(transport.capabilities);
+    await authorizing;
 
-      expect(transport.capabilityCalls, 2);
-      expect(transport.authorizationCalls, 1);
-    },
-  );
+    expect(transport.capabilityCalls, 2);
+    expect(transport.authorizationCalls, 1);
+  });
 }
 
 class _PendingAuthorizationTransport extends _FakeTransport {

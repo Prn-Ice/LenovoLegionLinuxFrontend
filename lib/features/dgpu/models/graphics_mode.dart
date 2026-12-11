@@ -90,11 +90,13 @@ class GraphicsBootSupport extends Equatable {
     required this.enabled,
     required this.appImageEnabled,
     required this.setupUnavailable,
+    this.alwaysStartIgpuOnly,
   });
 
   final bool enabled;
   final bool appImageEnabled;
   final GraphicsBootSetupUnavailable? setupUnavailable;
+  final bool? alwaysStartIgpuOnly;
 
   factory GraphicsBootSupport.parse(Object? value) {
     if (value case {
@@ -102,17 +104,27 @@ class GraphicsBootSupport extends Equatable {
       'appimage_enabled': final bool appImage,
       'setup_unavailable': final reason,
     }) {
+      final alwaysStart = value['always_start_igpu_only'];
+      if (alwaysStart is! bool?) {
+        throw const FormatException('Invalid graphics boot support status.');
+      }
       return GraphicsBootSupport(
         enabled: enabled,
         appImageEnabled: appImage,
         setupUnavailable: GraphicsBootSetupUnavailable.parse(reason),
+        alwaysStartIgpuOnly: alwaysStart,
       );
     }
     throw const FormatException('Invalid graphics boot support status.');
   }
 
   @override
-  List<Object?> get props => [enabled, appImageEnabled, setupUnavailable];
+  List<Object?> get props => [
+    enabled,
+    appImageEnabled,
+    setupUnavailable,
+    alwaysStartIgpuOnly,
+  ];
 }
 
 class GraphicsModeClient extends Equatable {
@@ -182,6 +194,10 @@ class GraphicsModeStatus extends Equatable {
 
   bool get canScheduleAtStartup =>
       bootSupport?.enabled == true && bootSupport?.setupUnavailable == null;
+
+  bool get supportsAlwaysStartIntegrated =>
+      bootSupport?.alwaysStartIgpuOnly != null &&
+      availableModes.contains(GraphicsMode.hybridIgpuOnly);
 
   GraphicsMode? get scheduledMode =>
       bootSupport?.enabled == false ? null : pendingMode;

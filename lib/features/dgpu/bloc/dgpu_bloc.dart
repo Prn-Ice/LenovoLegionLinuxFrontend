@@ -23,6 +23,9 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
     on<DgpuDeviceDetailsRequested>(_onDeviceDetailsRequested);
     on<DgpuGraphicsModeSetRequested>(_onGraphicsModeSetRequested);
     on<DgpuGraphicsBootSupportSetRequested>(_onGraphicsBootSupportSetRequested);
+    on<DgpuAlwaysStartIntegratedSetRequested>(
+      _onAlwaysStartIntegratedSetRequested,
+    );
     on<DgpuKillProcessesRequested>(_onKillProcessesRequested);
     on<DgpuRestartPciRequested>(_onRestartPciRequested);
     on<DgpuErrorDismissed>(_onErrorDismissed);
@@ -172,6 +175,28 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
     AppFailure? failure;
     try {
       await _repository.setGraphicsBootSupport(event.enabled);
+    } on DgpuRepositoryException catch (error) {
+      failure = error;
+    }
+    await _reloadState(
+      emit,
+      showLoading: false,
+      actionErrorMessage: failure,
+      requireGraphicsModeStatus: true,
+      force: true,
+      clearApplying: true,
+    );
+  }
+
+  Future<void> _onAlwaysStartIntegratedSetRequested(
+    DgpuAlwaysStartIntegratedSetRequested event,
+    Emitter<DgpuState> emit,
+  ) async {
+    if (state.isApplying) return;
+    emit(state.copyWith(isApplying: true, errorMessage: null));
+    AppFailure? failure;
+    try {
+      await _repository.setAlwaysStartIntegrated(event.enabled);
     } on DgpuRepositoryException catch (error) {
       failure = error;
     }
