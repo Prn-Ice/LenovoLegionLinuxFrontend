@@ -9,6 +9,17 @@ and the [community backlog](../BACKLOG.md) for current limits and work.
 Diagnostics help identify available readings and missing support; they do not
 certify a model or verify hardware writes.
 
+## Driver-supported models
+
+The `legion-laptop` kernel driver matches laptops by BIOS version prefix rather
+than marketing name. Check the upstream LenovoLegionLinux
+[compatible models guide](https://github.com/johnfanv2/LenovoLegionLinux/blob/main/docs/compatible-models.md)
+and [`kernel_module/legion-laptop.c`](https://github.com/johnfanv2/LenovoLegionLinux/blob/main/kernel_module/legion-laptop.c)
+to see whether your BIOS family is in the driver's DMI allowlist.
+
+Driver support means the kernel module recognizes the hardware; it does not
+verify every feature in this app.
+
 ## Collect a discovery report
 
 Open **Diagnostics**, refresh, then choose **Copy report JSON** in Environment.

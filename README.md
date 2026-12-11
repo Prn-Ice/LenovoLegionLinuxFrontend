@@ -7,6 +7,19 @@ the project owner's **Legion Slim 7 16APH8 (82Y4, BIOS M1CN48WW)**. Not every
 feature has been verified even on that laptop. Other models and BIOS versions
 have not been tested. See [model support and recorded checks](docs/model-support.md).
 
+## Supported devices
+
+The `legion-laptop` kernel driver matches laptops by BIOS version prefix. Check
+the upstream LenovoLegionLinux
+[compatible models guide](https://github.com/johnfanv2/LenovoLegionLinux/blob/main/docs/compatible-models.md)
+and the DMI allowlist in
+[`kernel_module/legion-laptop.c`](https://github.com/johnfanv2/LenovoLegionLinux/blob/main/kernel_module/legion-laptop.c)
+for laptops the driver recognizes.
+
+Driver support does not verify every feature in this app. Only the
+**Legion Slim 7 16APH8 (82Y4, BIOS M1CN48WW)** has been tested with Legion
+Linux Frontend. See [model support and recorded checks](docs/model-support.md).
+
 ## Install
 
 Choose an installation format:
