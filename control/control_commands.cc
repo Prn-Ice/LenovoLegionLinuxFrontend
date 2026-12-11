@@ -192,6 +192,11 @@ Command GraphicsModeCommand(const std::string &mode) {
   return {{"--donotexpecthwmon", "graphics-mode", "set", mode}};
 }
 
+Command AlwaysStartIntegratedCommand(bool enabled) {
+  return {{"--donotexpecthwmon", "graphics-mode", "boot-default",
+           enabled ? "hybrid-igpu-only" : "keep"}};
+}
+
 // legion_cli uses these exit codes to distinguish a blocked change from a
 // change that is still settling.
 GraphicsExit ClassifyGraphicsExit(int exit_status) {

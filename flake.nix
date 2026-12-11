@@ -162,7 +162,7 @@
 
             status=0
             if /run/current-system/sw/bin/legion_cli graphics-mode apply --help >/dev/null 2>&1; then
-              ${pkgs.coreutils}/bin/timeout --kill-after=5s 90s \
+              LEGION_GRAPHICS_APPLY_TRIGGER=resume ${pkgs.coreutils}/bin/timeout --kill-after=5s 90s \
                 /run/current-system/sw/bin/legion_cli graphics-mode apply || status=$?
             fi
 
@@ -193,6 +193,7 @@
             serviceConfig = {
               Type = "oneshot";
               RemainAfterExit = true;
+              Environment = "LEGION_GRAPHICS_APPLY_TRIGGER=boot";
               ExecCondition = "${pkgs.runtimeShell} -c '/run/current-system/sw/bin/legion_cli graphics-mode apply --help >/dev/null 2>&1'";
               ExecStart = "/run/current-system/sw/bin/legion_cli graphics-mode apply";
               TimeoutStartSec = "90s";

@@ -283,6 +283,14 @@ void dispatch(ControlContext *context, const gchar *method,
     return;
   }
 
+  if (g_strcmp0(method, "SetAlwaysStartIntegrated") == 0) {
+    gboolean enabled = FALSE;
+    g_variant_get(parameters, "(b)", &enabled);
+    start_operation(context, invocation, AlwaysStartIntegratedCommand(enabled),
+                    {}, false, ManagedCommandStorage::graphicsState);
+    return;
+  }
+
   if (g_strcmp0(method, "ApplyFanPreset") == 0) {
     const gchar *preset_raw = nullptr;
     g_variant_get(parameters, "(&s)", &preset_raw);

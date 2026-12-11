@@ -1168,6 +1168,122 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'GPU page hides always-start integrated switch when backend omits it',
+    (tester) async {
+      await _pumpPage(
+        tester,
+        width: 800,
+        processes: const [],
+        graphicsModeStatus: const GraphicsModeStatus(
+          selectedMode: GraphicsMode.hybrid,
+          effectiveState: DgpuTopology.attached,
+          expectedState: DgpuTopology.attached,
+          reconciliation: GraphicsReconciliation.settled,
+          clientInspectionComplete: false,
+          activeClients: [],
+          availableModes: GraphicsMode.values,
+          reconciliationAttempts: null,
+          bootSupport: GraphicsBootSupport(
+            enabled: true,
+            appImageEnabled: false,
+            setupUnavailable: null,
+          ),
+        ),
+      );
+
+      expect(
+        find.byKey(const ValueKey('always-start-integrated-switch')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'GPU page shows always-start integrated switch, confirms, and dispatches change',
+    (tester) async {
+      final repo = await _pumpPage(
+        tester,
+        width: 800,
+        processes: const [],
+        graphicsModeStatus: const GraphicsModeStatus(
+          selectedMode: GraphicsMode.hybrid,
+          effectiveState: DgpuTopology.attached,
+          expectedState: DgpuTopology.attached,
+          reconciliation: GraphicsReconciliation.settled,
+          clientInspectionComplete: false,
+          activeClients: [],
+          availableModes: GraphicsMode.values,
+          reconciliationAttempts: null,
+          bootSupport: GraphicsBootSupport(
+            enabled: true,
+            appImageEnabled: false,
+            setupUnavailable: null,
+            alwaysStartIgpuOnly: false,
+          ),
+        ),
+      );
+      when(() => repo.setAlwaysStartIntegrated(true)).thenAnswer((_) async {});
+
+      final toggle = find.byKey(
+        const ValueKey('always-start-integrated-switch'),
+      );
+      expect(toggle, findsOneWidget);
+      expect(tester.widget<YaruSwitch>(toggle).value, isFalse);
+      expect(tester.widget<YaruSwitch>(toggle).onChanged, isNotNull);
+
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Always start in integrated graphics only'),
+        findsWidgets,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Enable'));
+      await tester.pumpAndSettle();
+
+      verify(() => repo.setAlwaysStartIntegrated(true)).called(1);
+    },
+  );
+
+  testWidgets(
+    'GPU page disables always-start integrated switch when boot support is missing',
+    (tester) async {
+      await _pumpPage(
+        tester,
+        width: 800,
+        processes: const [],
+        graphicsModeStatus: const GraphicsModeStatus(
+          selectedMode: GraphicsMode.hybrid,
+          effectiveState: DgpuTopology.attached,
+          expectedState: DgpuTopology.attached,
+          reconciliation: GraphicsReconciliation.settled,
+          clientInspectionComplete: false,
+          activeClients: [],
+          availableModes: GraphicsMode.values,
+          reconciliationAttempts: null,
+          bootSupport: GraphicsBootSupport(
+            enabled: false,
+            appImageEnabled: false,
+            setupUnavailable: null,
+            alwaysStartIgpuOnly: false,
+          ),
+        ),
+      );
+
+      final toggle = find.byKey(
+        const ValueKey('always-start-integrated-switch'),
+      );
+      expect(toggle, findsOneWidget);
+      expect(tester.widget<YaruSwitch>(toggle).onChanged, isNull);
+      expect(
+        find.text('Set up iGPU-only at startup first to apply this at boot.'),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 Future<_MockDgpuRepository> _pumpPage(

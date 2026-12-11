@@ -355,6 +355,24 @@ class DgpuRepository extends PrivilegedRepository {
     }
   }
 
+  Future<void> setAlwaysStartIntegrated(bool enabled) async {
+    try {
+      await bridgeService.runControlOperation(
+        operation: (client) => client.setAlwaysStartIntegrated(enabled),
+        method: 'graphics_mode.boot_default',
+        args: [enabled ? 'hybrid-igpu-only' : 'keep'],
+      );
+    } on LegionBridgeException catch (error) {
+      throw DgpuRepositoryException(
+        enabled
+            ? 'Could not enable starting in integrated graphics only. Refresh to check the current setup.'
+            : 'Could not turn off starting in integrated graphics only. Refresh to check the current setup.',
+        kind: AppFailure.from(error).kind,
+        details: error.details,
+      );
+    }
+  }
+
   Future<void> killGpuProcesses(List<int> expectedPids) async {
     final currentPids =
         (await (queryComputeProcesses?.call() ?? _queryComputeProcesses()))

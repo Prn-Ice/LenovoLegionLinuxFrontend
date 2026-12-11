@@ -502,6 +502,62 @@ void main() {
       },
     );
   }
+
+  test(
+    'dispatches always-start integrated boot default and wraps failures',
+    () async {
+      when(
+        () => bridge.runControlOperation(
+          operation: any(named: 'operation'),
+          method: any(named: 'method'),
+          args: any(named: 'args'),
+          timeout: any(named: 'timeout'),
+        ),
+      ).thenAnswer((_) async {});
+
+      await repository.setAlwaysStartIntegrated(true);
+      await repository.setAlwaysStartIntegrated(false);
+
+      verify(
+        () => bridge.runControlOperation(
+          operation: any(named: 'operation'),
+          method: 'graphics_mode.boot_default',
+          args: const ['hybrid-igpu-only'],
+        ),
+      ).called(1);
+      verify(
+        () => bridge.runControlOperation(
+          operation: any(named: 'operation'),
+          method: 'graphics_mode.boot_default',
+          args: const ['keep'],
+        ),
+      ).called(1);
+
+      when(
+        () => bridge.runControlOperation(
+          operation: any(named: 'operation'),
+          method: any(named: 'method'),
+          args: any(named: 'args'),
+          timeout: any(named: 'timeout'),
+        ),
+      ).thenThrow(
+        const LegionBridgeException(
+          code: LegionBridgeErrorCode.commandFailed,
+          method: 'graphics_mode.boot_default',
+          message: 'failed',
+          stderr: 'cli error',
+        ),
+      );
+      await expectLater(
+        repository.setAlwaysStartIntegrated(true),
+        throwsA(
+          isA<DgpuRepositoryException>()
+              .having((e) => e.kind, 'kind', AppFailureKind.commandFailed)
+              .having((e) => e.details, 'details', 'cli error'),
+        ),
+      );
+    },
+  );
 }
 
 const _statusJson = '''
