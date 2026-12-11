@@ -11,6 +11,7 @@ import '../repository/rgb_lighting_repository.dart';
 import '../repository/rgb_lighting_store.dart';
 import '../services/spectrum_effects.dart';
 import '../services/desktop_idle_monitor.dart';
+import '../repository/keyboard_brightness_schedule_store.dart';
 import '../repository/keyboard_idle_store.dart';
 import '../services/spectrum_effect_engine.dart';
 import 'rgb_lighting_event.dart';
@@ -26,10 +27,16 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
     this._effectEngine,
     this._idleMonitor,
     this._idleStore,
-  }) : super(
+    this._brightnessScheduleStore,
+    DateTime Function()? now,
+    this.brightnessScheduleInterval = const Duration(minutes: 1),
+  }) : _now = now ?? DateTime.now,
+       super(
          RgbLightingState(
            idleEnabled: _idleStore?.enabled ?? false,
            idleTimeout: _idleStore?.timeout ?? KeyboardIdleTimeout.oneMinute,
+           brightnessScheduleEnabled:
+               _brightnessScheduleStore?.enabled ?? false,
          ),
        ) {
     // Startup, manual edits and mode-triggered profiles share one write queue.
@@ -47,6 +54,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
     try {
       switch (event) {
         case RgbLightingQuitting():
+          _stopBrightnessScheduleTimer();
           await _idleMonitor?.stop();
           await _restoreFromIdle(emit);
           _pauseAnimation();
@@ -124,6 +132,10 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
           await _onColorSelected(event, emit);
         case RgbBrightnessChanged():
           await _onBrightnessChanged(event, emit);
+        case RgbBrightnessScheduleChanged():
+          await _onBrightnessScheduleChanged(event, emit);
+        case RgbBrightnessScheduleTicked():
+          await _onBrightnessScheduleTicked(emit);
         case RgbKeyPainted():
           await _onKeyPainted(event, emit);
         case RgbKeyErased():
@@ -166,10 +178,33 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
   final SpectrumEffectEngine? _effectEngine;
   final DesktopIdleMonitor? _idleMonitor;
   final KeyboardIdleStore? _idleStore;
+  final KeyboardBrightnessScheduleStore? _brightnessScheduleStore;
+  final DateTime Function() _now;
+  final Duration brightnessScheduleInterval;
   bool _closing = false;
   bool _quitting = false;
   int? _previousHardwareLevel;
   _IdleRestore _idleRestore = _IdleRestore.painting;
+  Timer? _brightnessScheduleTimer;
+  KeyboardBrightnessPeriod? _lastScheduledPeriod;
+
+  void _stopBrightnessScheduleTimer() {
+    _brightnessScheduleTimer?.cancel();
+    _brightnessScheduleTimer = null;
+  }
+
+  void _startBrightnessScheduleTimer() {
+    _stopBrightnessScheduleTimer();
+    if (!state.brightnessScheduleEnabled ||
+        _closing ||
+        _quitting ||
+        state.device == null) {
+      return;
+    }
+    _brightnessScheduleTimer = Timer.periodic(brightnessScheduleInterval, (_) {
+      if (!_closing && !_quitting) add(const RgbBrightnessScheduleTicked());
+    });
+  }
 
   Future<void> _startIdleWatch() async {
     final monitor = _idleMonitor;
@@ -263,6 +298,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
   );
 
   Future<void> _onStarted(Emitter<RgbLightingState> emit) async {
+    _stopBrightnessScheduleTimer();
     _pauseAnimation();
     emit(
       state.copyWith(
@@ -292,37 +328,64 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
     final snapshot = saved?.keyColors.length == device.ledCount ? saved : null;
     final savedBrightness =
         snapshot?.brightness ?? (saved == null ? _store?.brightness : null);
-    if (snapshot != null) {
-      _validateProfile(device, snapshot);
+    final schedulePeriod = state.brightnessScheduleEnabled
+        ? KeyboardBrightnessPeriod.forTime(_now())
+        : null;
+    if (schedulePeriod != null) {
+      _lastScheduledPeriod = schedulePeriod;
+    } else {
+      _lastScheduledPeriod = null;
+    }
+    final effectiveBrightness =
+        schedulePeriod?.brightnessPercent ?? savedBrightness;
+    final initialSnapshot = snapshot != null && effectiveBrightness != null
+        ? RgbLightingSnapshot(
+            keyColors: snapshot.keyColors,
+            selectedColor: snapshot.selectedColor,
+            modeColor: snapshot.modeColor,
+            brightness: effectiveBrightness,
+            activeMode: snapshot.activeMode,
+            effects: snapshot.effects,
+          )
+        : snapshot;
+    if (initialSnapshot != null) {
+      _validateProfile(device, initialSnapshot);
       await _repository.applyLighting(
         device,
-        snapshot,
+        initialSnapshot,
         restoreBrightness: true,
       );
-    } else if (savedBrightness != null) {
+    } else if (effectiveBrightness != null) {
       await _repository.setBrightness(
         device,
-        savedBrightness,
+        effectiveBrightness,
         mode: device.activeMode,
       );
     }
+    if (schedulePeriod != null) {
+      await _store?.saveBrightness(schedulePeriod.brightnessPercent);
+    }
     final brightness =
-        savedBrightness ?? _repository.readInitialBrightnessPercent();
+        effectiveBrightness ?? _repository.readInitialBrightnessPercent();
     if (_closing) return;
     emit(
       discovered.copyWith(
         isLoading: false,
-        hasPainting: snapshot != null,
-        activeMode: snapshot?.activeMode ?? device.activeMode,
-        selectedColor: _store?.brushColor ?? snapshot?.selectedColor,
-        modeColor: snapshot?.modeColor ?? snapshot?.selectedColor,
+        hasPainting: initialSnapshot != null,
+        activeMode: initialSnapshot?.activeMode ?? device.activeMode,
+        selectedColor: _store?.brushColor ?? initialSnapshot?.selectedColor,
+        modeColor: initialSnapshot?.modeColor ?? initialSnapshot?.selectedColor,
         directColors: const [],
         brightness: brightness,
-        keyColors: snapshot?.keyColors ?? List.filled(device.ledCount, _off),
-        effects: snapshot?.effects ?? const [],
+        brightnessSchedulePeriod: schedulePeriod,
+        brightnessScheduleManualOverride: false,
+        keyColors:
+            initialSnapshot?.keyColors ?? List.filled(device.ledCount, _off),
+        effects: initialSnapshot?.effects ?? const [],
       ),
     );
     _updateAnimation();
+    _startBrightnessScheduleTimer();
   }
 
   Future<void> _onModeSelected(
@@ -383,6 +446,77 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
     RgbBrightnessChanged event,
     Emitter<RgbLightingState> emit,
   ) async {
+    final period = state.brightnessSchedulePeriod;
+    final manualOverride =
+        state.brightnessScheduleEnabled &&
+        period != null &&
+        event.brightness != period.brightnessPercent;
+    await _applyBrightness(
+      emit,
+      event.brightness,
+      manualOverride: manualOverride,
+    );
+  }
+
+  Future<void> _onBrightnessScheduleChanged(
+    RgbBrightnessScheduleChanged event,
+    Emitter<RgbLightingState> emit,
+  ) async {
+    await _brightnessScheduleStore?.save(event.enabled);
+    if (_closing) return;
+    if (!event.enabled) {
+      _stopBrightnessScheduleTimer();
+      _lastScheduledPeriod = null;
+      emit(
+        state.copyWith(
+          brightnessScheduleEnabled: false,
+          brightnessSchedulePeriod: null,
+          brightnessScheduleManualOverride: false,
+        ),
+      );
+      return;
+    }
+    final period = KeyboardBrightnessPeriod.forTime(_now());
+    _lastScheduledPeriod = period;
+    emit(
+      state.copyWith(
+        brightnessScheduleEnabled: true,
+        brightnessSchedulePeriod: period,
+        brightnessScheduleManualOverride: false,
+      ),
+    );
+    if (state.device != null) {
+      await _applyBrightness(
+        emit,
+        period.brightnessPercent,
+        manualOverride: false,
+        period: period,
+      );
+      _startBrightnessScheduleTimer();
+    }
+  }
+
+  Future<void> _onBrightnessScheduleTicked(
+    Emitter<RgbLightingState> emit,
+  ) async {
+    if (!state.brightnessScheduleEnabled || state.device == null) return;
+    final period = KeyboardBrightnessPeriod.forTime(_now());
+    if (period == _lastScheduledPeriod) return;
+    _lastScheduledPeriod = period;
+    await _applyBrightness(
+      emit,
+      period.brightnessPercent,
+      manualOverride: false,
+      period: period,
+    );
+  }
+
+  Future<void> _applyBrightness(
+    Emitter<RgbLightingState> emit,
+    int brightness, {
+    required bool manualOverride,
+    KeyboardBrightnessPeriod? period,
+  }) async {
     final device = state.device;
     if (device == null) return;
     if (state.idleOff) {
@@ -394,19 +528,21 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
       emit(state.copyWith(isApplying: true, errorMessage: null));
       await _repository.setBrightness(
         device,
-        event.brightness,
+        brightness,
         mode: state.activeMode,
       );
     }
     if (_closing) return;
     emit(
       state.copyWith(
-        brightness: event.brightness,
+        brightness: brightness,
+        brightnessScheduleManualOverride: manualOverride,
+        brightnessSchedulePeriod: period ?? state.brightnessSchedulePeriod,
         isApplying: false,
         errorMessage: null,
       ),
     );
-    await _store?.saveBrightness(event.brightness);
+    await _store?.saveBrightness(brightness);
     if (!_closing) _updateAnimation();
   }
 
@@ -561,6 +697,9 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
         );
       }
       _validateProfile(device, snapshot);
+      final effectiveBrightness = state.brightnessScheduleEnabled
+          ? state.brightness
+          : snapshot.brightness;
       await _applyPainting(
         emit,
         state.copyWith(
@@ -568,7 +707,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
           directColors: snapshot.keyColors,
           selectedColor: snapshot.selectedColor,
           modeColor: snapshot.modeColor ?? snapshot.selectedColor,
-          brightness: snapshot.brightness,
+          brightness: effectiveBrightness,
           activeMode: snapshot.activeMode ?? 'Direct',
           effects: snapshot.effects,
         ),
@@ -669,6 +808,7 @@ class RgbLightingBloc extends Bloc<RgbLightingEvent, RgbLightingState> {
 
   @override
   Future<void> close() async {
+    _stopBrightnessScheduleTimer();
     if (!_quitting && (_idleMonitor?.isWatching == true || state.idleOff)) {
       await prepareToQuit();
     }

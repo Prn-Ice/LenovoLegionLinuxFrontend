@@ -7,10 +7,14 @@ import 'package:legion_frontend/features/lighting/bloc/lighting_bloc.dart';
 import 'package:legion_frontend/features/lighting/bloc/lighting_event.dart';
 import 'package:legion_frontend/features/lighting/bloc/lighting_state.dart';
 import 'package:legion_frontend/features/lighting/models/lighting_snapshot.dart';
+import 'package:legion_frontend/features/lighting/bloc/rgb_lighting_bloc.dart';
+import 'package:legion_frontend/features/lighting/bloc/rgb_lighting_event.dart';
 import 'package:legion_frontend/features/lighting/models/rgb_lighting_device.dart';
 import 'package:legion_frontend/features/lighting/providers/lighting_provider.dart';
 import 'package:legion_frontend/features/lighting/repository/lighting_repository.dart';
+import 'package:legion_frontend/features/lighting/repository/rgb_lighting_repository.dart';
 import 'package:legion_frontend/features/lighting/services/openrgb_cli_service.dart';
+import 'package:legion_frontend/features/lighting/services/spectrum_effect_engine.dart';
 import 'package:legion_frontend/features/lighting/view/lighting_page.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:yaru/yaru.dart';
@@ -25,6 +29,20 @@ class _MockSysfsService extends Mock implements LegionSysfsService {}
 class _NoOpenRgbService extends OpenRgbCliService {
   @override
   Future<RgbLightingDevice?> loadKeyboard() async => null;
+}
+
+class _SingleOpenRgbService extends OpenRgbCliService {
+  @override
+  Future<RgbLightingDevice?> loadKeyboard() async => const RgbLightingDevice(
+    index: 0,
+    name: 'Legion KB',
+    type: 'Keyboard',
+    modes: ['Direct', 'Static'],
+    leds: ['Key: Escape', 'Key: F1'],
+  );
+
+  @override
+  Future<void> setBrightness(RgbLightingDevice device, int percent) async {}
 }
 
 void main() {
@@ -192,6 +210,96 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(tester.widget<YaruSwitch>(toggle).value, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'LightingPage toggles time-of-day brightness schedule and shows manual override status',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repository = MockLightingPageRepository();
+      when(repository.loadSnapshot).thenAnswer(
+        (_) async => const LightingSnapshot(
+          whiteKeyboardBacklightEnabled: null,
+          whiteKeyboardBacklightSupported: false,
+          yLogoLightEnabled: null,
+          yLogoLightSupported: false,
+          ioPortLightEnabled: null,
+          ioPortLightSupported: false,
+        ),
+      );
+      final sysfs = _MockSysfsService();
+      when(sysfs.readDeviceProductName).thenAnswer((_) async => null);
+      final lightingBloc = LightingBloc(
+        repository: repository,
+        pollInterval: const Duration(days: 1),
+      )..add(const LightingStarted());
+      final rgbRepository = RgbLightingRepository(
+        openRgb: _SingleOpenRgbService(),
+        spectrum: NoNativeKeyboard(),
+      );
+      final rgbBloc = RgbLightingBloc(
+        repository: rgbRepository,
+        now: () => DateTime(2026, 12, 11, 14, 0),
+      )..add(const RgbLightingStarted());
+      await rgbBloc.stream.firstWhere((s) => s.available && !s.isLoading);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            lightingBlocProvider.overrideWith((ref) => lightingBloc),
+            rgbLightingBlocProvider.overrideWith((ref) => rgbBloc),
+            legionSysfsServiceProvider.overrideWithValue(sysfs),
+            spectrumEffectEngineProvider.overrideWithValue(
+              SpectrumEffectEngine(NoNativeKeyboard()),
+            ),
+            desktopIdleMonitorProvider.overrideWithValue(
+              FakeDesktopIdleMonitor(supported: false),
+            ),
+            rgbLightingStoreProvider.overrideWithValue(
+              MemoryLightingProfiles(),
+            ),
+          ],
+          child: YaruTheme(
+            data: const YaruThemeData(),
+            builder: (context, yaru, child) => MaterialApp(
+              theme: yaru.theme,
+              darkTheme: yaru.darkTheme,
+              home: const Scaffold(body: LightingPage()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final scheduleSwitch = find.byKey(
+        const ValueKey('brightness-schedule-switch'),
+      );
+      await tester.ensureVisible(scheduleSwitch);
+      await tester.pumpAndSettle();
+      expect(tester.widget<YaruSwitch>(scheduleSwitch).value, isFalse);
+      expect(
+        find.text(
+          '100% daytime (07:00), 50% evening (19:00), 10% night (22:00).',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(scheduleSwitch);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<YaruSwitch>(scheduleSwitch).value, isTrue);
+      expect(find.text('Daytime (100%) · 50% at 19:00.'), findsOneWidget);
+
+      rgbBloc.add(const RgbBrightnessChanged(40));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Manual brightness until 19:00 (50%).'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

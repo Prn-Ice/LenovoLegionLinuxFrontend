@@ -12,6 +12,7 @@ import '../models/keyboard_layout.dart';
 import '../models/rgb_lighting_device.dart';
 import '../providers/lighting_provider.dart';
 import '../services/openrgb_cli_service.dart';
+import '../repository/keyboard_brightness_schedule_store.dart';
 import '../repository/keyboard_idle_store.dart';
 import '../services/spectrum_effects.dart';
 import '../services/spectrum_protocol.dart';
@@ -114,9 +115,8 @@ class _LightingPageState extends ConsumerState<LightingPage> {
 
     return AppPageBody(
       errorMessage: rgb.visibleErrorMessage ?? lighting.errorMessage,
-      onErrorDismissed: (error) => ref
-          .read(rgbLightingBlocProvider.bloc)
-          .add(RgbErrorDismissed(error)),
+      onErrorDismissed: (error) =>
+          ref.read(rgbLightingBlocProvider.bloc).add(RgbErrorDismissed(error)),
       children: [
         if (rgb.available && device != null) ...[
           _DeviceCard(
@@ -142,103 +142,107 @@ class _LightingPageState extends ConsumerState<LightingPage> {
               onPick: (index) => rgbBloc.add(RgbKeyPicked(index)),
             ),
           ),
-            const SizedBox(height: 16),
-            _ApplyToCard(
-              hasNeon: hasNeon,
-              scope: scope,
-              enabled: !rgb.isApplying,
-              onScope: (next) => setState(() => _scope = next),
-            ),
-            const SizedBox(height: 16),
-            _ColorCard(
-              selected: rgb.selectedColor,
-              scope: scope,
-              enabled: !rgb.isApplying,
-              onSelected: applyColor,
-            ),
-            const SizedBox(height: 16),
-            _SoftwareEffectCard(
-              scope: scope,
-              isCustom: isCustom,
-              active: scopeEffect,
-              enabled: !rgb.isApplying,
-              onSelected: applyEffect,
-            ),
-            if (firmwareModes.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              _ControlCard(
-                title: 'Firmware effects · whole keyboard',
-                child: _EffectPicker(
-                  modes: firmwareModes,
-                  activeMode: rgb.activeMode,
-                  enabled: !rgb.isApplying,
-                  onSelected: (mode) => rgbBloc.add(RgbModeSelected(mode)),
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            _BrightnessCard(
-              brightness: rgb.brightness,
-              enabled: !rgb.isApplying,
-              onChanged: (value) => rgbBloc.add(RgbBrightnessChanged(value)),
-            ),
-            const SizedBox(height: 16),
-            _ProfilesCard(
-              profileNames: rgb.profileNames,
-              enabled: !rgb.isApplying,
-              onSave: (name) => rgbBloc.add(RgbProfileSaved(name)),
-              onLoad: (name) => rgbBloc.add(RgbProfileLoaded(name)),
-              onDelete: (name) => rgbBloc.add(RgbProfileDeleted(name)),
-            ),
-          ] else
-            _UnavailableCard(
-              nativeAvailabilityError: rgb.nativeAvailabilityError,
-            ),
           const SizedBox(height: 16),
-          _ControlCard(
-            title: 'Idle lighting',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _LightingSwitchRow(
-                  icon: YaruIcons.clock,
-                  title: 'Turn off when idle',
-                  subtitle:
-                      rgb.idleUnavailableReason ??
-                      'Typing or moving the pointer restores your lighting.',
-                  value: rgb.idleEnabled,
-                  onChanged:
-                      rgb.idleUnavailableReason == null || rgb.idleEnabled
-                      ? (enabled) => rgbBloc.add(
-                          RgbIdleSettingChanged(enabled, rgb.idleTimeout),
-                        )
-                      : null,
-                ),
-                if (rgb.idleEnabled) ...[
-                  const SizedBox(height: 12),
-                  YaruPopupMenuButton<KeyboardIdleTimeout>(
-                    tooltip: 'Idle timeout',
-                    initialValue: rgb.idleTimeout,
-                    enabled: rgb.idleUnavailableReason == null,
-                    itemBuilder: (context) => [
-                      for (final timeout in KeyboardIdleTimeout.values)
-                        YaruCheckedPopupMenuItem(
-                          value: timeout,
-                          checked: timeout == rgb.idleTimeout,
-                          child: Text(timeout.label),
-                        ),
-                    ],
-                    onSelected: (timeout) =>
-                        rgbBloc.add(RgbIdleSettingChanged(true, timeout)),
-                    child: Text(rgb.idleTimeout.label),
-                  ),
-                ],
-              ],
-            ),
+          _ApplyToCard(
+            hasNeon: hasNeon,
+            scope: scope,
+            enabled: !rgb.isApplying,
+            onScope: (next) => setState(() => _scope = next),
           ),
           const SizedBox(height: 16),
-          BacklightSection(state: lighting, bloc: lightingBloc),
-        ],
+          _ColorCard(
+            selected: rgb.selectedColor,
+            scope: scope,
+            enabled: !rgb.isApplying,
+            onSelected: applyColor,
+          ),
+          const SizedBox(height: 16),
+          _SoftwareEffectCard(
+            scope: scope,
+            isCustom: isCustom,
+            active: scopeEffect,
+            enabled: !rgb.isApplying,
+            onSelected: applyEffect,
+          ),
+          if (firmwareModes.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _ControlCard(
+              title: 'Firmware effects · whole keyboard',
+              child: _EffectPicker(
+                modes: firmwareModes,
+                activeMode: rgb.activeMode,
+                enabled: !rgb.isApplying,
+                onSelected: (mode) => rgbBloc.add(RgbModeSelected(mode)),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          _BrightnessCard(
+            brightness: rgb.brightness,
+            enabled: !rgb.isApplying,
+            scheduleEnabled: rgb.brightnessScheduleEnabled,
+            schedulePeriod: rgb.brightnessSchedulePeriod,
+            scheduleManualOverride: rgb.brightnessScheduleManualOverride,
+            onChanged: (value) => rgbBloc.add(RgbBrightnessChanged(value)),
+            onScheduleChanged: (enabled) =>
+                rgbBloc.add(RgbBrightnessScheduleChanged(enabled)),
+          ),
+          const SizedBox(height: 16),
+          _ProfilesCard(
+            profileNames: rgb.profileNames,
+            enabled: !rgb.isApplying,
+            onSave: (name) => rgbBloc.add(RgbProfileSaved(name)),
+            onLoad: (name) => rgbBloc.add(RgbProfileLoaded(name)),
+            onDelete: (name) => rgbBloc.add(RgbProfileDeleted(name)),
+          ),
+        ] else
+          _UnavailableCard(
+            nativeAvailabilityError: rgb.nativeAvailabilityError,
+          ),
+        const SizedBox(height: 16),
+        _ControlCard(
+          title: 'Idle lighting',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _LightingSwitchRow(
+                icon: YaruIcons.clock,
+                title: 'Turn off when idle',
+                subtitle:
+                    rgb.idleUnavailableReason ??
+                    'Typing or moving the pointer restores your lighting.',
+                value: rgb.idleEnabled,
+                onChanged: rgb.idleUnavailableReason == null || rgb.idleEnabled
+                    ? (enabled) => rgbBloc.add(
+                        RgbIdleSettingChanged(enabled, rgb.idleTimeout),
+                      )
+                    : null,
+              ),
+              if (rgb.idleEnabled) ...[
+                const SizedBox(height: 12),
+                YaruPopupMenuButton<KeyboardIdleTimeout>(
+                  tooltip: 'Idle timeout',
+                  initialValue: rgb.idleTimeout,
+                  enabled: rgb.idleUnavailableReason == null,
+                  itemBuilder: (context) => [
+                    for (final timeout in KeyboardIdleTimeout.values)
+                      YaruCheckedPopupMenuItem(
+                        value: timeout,
+                        checked: timeout == rgb.idleTimeout,
+                        child: Text(timeout.label),
+                      ),
+                  ],
+                  onSelected: (timeout) =>
+                      rgbBloc.add(RgbIdleSettingChanged(true, timeout)),
+                  child: Text(rgb.idleTimeout.label),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        BacklightSection(state: lighting, bloc: lightingBloc),
+      ],
     );
   }
 }
@@ -949,12 +953,20 @@ class _BrightnessCard extends StatefulWidget {
   const _BrightnessCard({
     required this.brightness,
     required this.enabled,
+    required this.scheduleEnabled,
+    required this.schedulePeriod,
+    required this.scheduleManualOverride,
     required this.onChanged,
+    required this.onScheduleChanged,
   });
 
   final int brightness;
   final bool enabled;
+  final bool scheduleEnabled;
+  final KeyboardBrightnessPeriod? schedulePeriod;
+  final bool scheduleManualOverride;
   final ValueChanged<int> onChanged;
+  final ValueChanged<bool> onScheduleChanged;
 
   @override
   State<_BrightnessCard> createState() => _BrightnessCardState();
@@ -969,6 +981,17 @@ class _BrightnessCardState extends State<_BrightnessCard> {
     if (old.brightness != widget.brightness) {
       _value = widget.brightness.toDouble();
     }
+  }
+
+  String _scheduleSubtitle() {
+    final period = widget.schedulePeriod;
+    if (!widget.scheduleEnabled || period == null) {
+      return '100% daytime (07:00), 50% evening (19:00), 10% night (22:00).';
+    }
+    if (widget.scheduleManualOverride) {
+      return 'Manual brightness until ${period.next.formattedStartHour} (${period.next.brightnessPercent}%).';
+    }
+    return '${period.label} (${period.brightnessPercent}%) · ${period.next.brightnessPercent}% at ${period.next.formattedStartHour}.';
   }
 
   @override
@@ -994,6 +1017,15 @@ class _BrightnessCardState extends State<_BrightnessCard> {
                 ? (value) => setState(() => _value = value)
                 : null,
             onChangeEnd: (value) => widget.onChanged(value.round()),
+          ),
+          const Divider(height: 24),
+          _LightingSwitchRow(
+            switchKey: const ValueKey('brightness-schedule-switch'),
+            icon: YaruIcons.clock,
+            title: 'Adjust by time of day',
+            subtitle: _scheduleSubtitle(),
+            value: widget.scheduleEnabled,
+            onChanged: widget.enabled ? widget.onScheduleChanged : null,
           ),
         ],
       ),
@@ -1147,12 +1179,14 @@ class _BacklightToggleRow extends StatelessWidget {
 
 class _LightingSwitchRow extends StatelessWidget {
   const _LightingSwitchRow({
+    this.switchKey,
     required this.icon,
     required this.title,
     required this.subtitle,
     required this.value,
     required this.onChanged,
   });
+  final Key? switchKey;
   final IconData icon;
   final String title;
   final String subtitle;
@@ -1198,7 +1232,7 @@ class _LightingSwitchRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          YaruSwitch(value: value, onChanged: onChanged),
+          YaruSwitch(key: switchKey, value: value, onChanged: onChanged),
         ],
       ),
     );
