@@ -77,7 +77,8 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
     );
     // Start Lighting on launch so it reapplies the user's last keyboard edit.
     if (ref.read(rgbLightingStoreProvider).hasSavedLighting ||
-        ref.read(keyboardIdleStoreProvider)?.enabled == true) {
+        ref.read(keyboardIdleStoreProvider)?.enabled == true ||
+        ref.read(keyboardBrightnessScheduleStoreProvider)?.enabled == true) {
       ref.read(rgbLightingBlocProvider.bloc);
     }
     final initialIndex = NavShellEntries.indexFor(

@@ -3,6 +3,7 @@ import 'dart:ui' show Color;
 import 'package:equatable/equatable.dart';
 
 import '../../../core/models/app_failure.dart';
+import '../repository/keyboard_brightness_schedule_store.dart';
 import '../repository/keyboard_idle_store.dart';
 import '../models/keyboard_layout.dart';
 import '../models/rgb_lighting_device.dart';
@@ -21,6 +22,9 @@ class RgbLightingState extends Equatable {
     this.device,
     this.activeMode,
     this.brightness = 100,
+    this.brightnessScheduleEnabled = false,
+    this.brightnessSchedulePeriod,
+    this.brightnessScheduleManualOverride = false,
     this.modeColor,
     this.selectedColor = const Color(0xFFD6409F),
     this.keyColors = const [],
@@ -70,6 +74,10 @@ class RgbLightingState extends Equatable {
 
   /// Brightness 0–100; defaults to full.
   final int brightness;
+
+  final bool brightnessScheduleEnabled;
+  final KeyboardBrightnessPeriod? brightnessSchedulePeriod;
+  final bool brightnessScheduleManualOverride;
 
   /// The color used to paint keys / tint color-modes.
   final Color selectedColor;
@@ -121,6 +129,9 @@ class RgbLightingState extends Equatable {
     Object? device = _unset,
     Object? activeMode = _unset,
     int? brightness,
+    bool? brightnessScheduleEnabled,
+    Object? brightnessSchedulePeriod = _unset,
+    bool? brightnessScheduleManualOverride,
     Color? selectedColor,
     Color? modeColor,
     List<Color>? keyColors,
@@ -147,6 +158,14 @@ class RgbLightingState extends Equatable {
           ? this.activeMode
           : activeMode as String?,
       brightness: brightness ?? this.brightness,
+      brightnessScheduleEnabled:
+          brightnessScheduleEnabled ?? this.brightnessScheduleEnabled,
+      brightnessSchedulePeriod: brightnessSchedulePeriod == _unset
+          ? this.brightnessSchedulePeriod
+          : brightnessSchedulePeriod as KeyboardBrightnessPeriod?,
+      brightnessScheduleManualOverride:
+          brightnessScheduleManualOverride ??
+          this.brightnessScheduleManualOverride,
       selectedColor: selectedColor ?? this.selectedColor,
       modeColor: modeColor ?? this.modeColor,
       keyColors: keyColors ?? this.keyColors,
@@ -180,6 +199,9 @@ class RgbLightingState extends Equatable {
     device,
     activeMode,
     brightness,
+    brightnessScheduleEnabled,
+    brightnessSchedulePeriod,
+    brightnessScheduleManualOverride,
     selectedColor,
     modeColor,
     keyColors,
