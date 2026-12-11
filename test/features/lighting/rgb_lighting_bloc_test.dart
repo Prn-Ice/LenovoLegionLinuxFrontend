@@ -21,6 +21,7 @@ import 'package:legion_frontend/features/lighting/services/spectrum_protocol.dar
 import 'package:legion_frontend/features/lighting/services/spectrum_effect_engine.dart';
 import 'package:legion_frontend/features/lighting/services/openrgb_cli_service.dart';
 
+import 'package:legion_frontend/features/lighting/repository/keyboard_brightness_schedule_store.dart';
 import 'package:legion_frontend/features/lighting/repository/keyboard_idle_store.dart';
 
 import '../../support/fake_desktop_idle_monitor.dart';
@@ -246,6 +247,9 @@ RgbLightingBloc _buildBloc({
   RgbLightingStore? store,
   SpectrumEffectEngine? effectEngine,
   FakeDesktopIdleMonitor? idleMonitor,
+  KeyboardBrightnessScheduleStore? brightnessScheduleStore,
+  DateTime Function()? now,
+  Duration brightnessScheduleInterval = const Duration(minutes: 1),
 }) => RgbLightingBloc(
   repository: RgbLightingRepository(
     openRgb: openRgb,
@@ -254,6 +258,9 @@ RgbLightingBloc _buildBloc({
   store: store,
   effectEngine: effectEngine,
   idleMonitor: idleMonitor,
+  brightnessScheduleStore: brightnessScheduleStore,
+  now: now,
+  brightnessScheduleInterval: brightnessScheduleInterval,
 );
 
 void main() {
@@ -1354,64 +1361,60 @@ LEDs: a b c
       },
     );
 
-    test(
-      'assigning a software effect uses Direct mode and clearing restores firmware Static',
-      () async {
-        final native = _NativeKeyboard();
-        final engine = SpectrumEffectEngine(native);
-        final bloc = _buildBloc(
-          openRgb: _FakeOpenRgb(device: null),
-          nativeRepository: native,
-          effectEngine: engine,
+    test('assigning a software effect uses Direct mode and clearing restores firmware Static', () async {
+      final native = _NativeKeyboard();
+      final engine = SpectrumEffectEngine(native);
+      final bloc = _buildBloc(
+        openRgb: _FakeOpenRgb(device: null),
+        nativeRepository: native,
+        effectEngine: engine,
+      );
+      addTearDown(() async {
+        if (!bloc.isClosed) await bloc.close();
+        engine.dispose();
+      });
+
+      await _startThen(bloc, () {
+        bloc.add(const RgbAllKeysFilled(Color(0xFFFFFFFF)));
+        bloc.add(
+          const RgbEffectAssigned('Numpad', [0, 1], SpectrumEffect.pulse),
         );
-        addTearDown(() async {
-          if (!bloc.isClosed) await bloc.close();
-          engine.dispose();
-        });
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(native.staticWrites, 1);
+      expect(native.directWrites, greaterThanOrEqualTo(1));
 
-        await _startThen(bloc, () {
-          bloc.add(const RgbAllKeysFilled(Color(0xFFFFFFFF)));
-          bloc.add(const RgbEffectAssigned('Numpad', [0, 1], SpectrumEffect.pulse));
-        });
-        await Future<void>.delayed(Duration.zero);
-        expect(native.staticWrites, 1);
-        expect(native.directWrites, greaterThanOrEqualTo(1));
+      final staticBeforeClear = native.staticWrites;
+      bloc.add(const RgbScopeEffectCleared('Numpad'));
+      await Future<void>.delayed(Duration.zero);
+      expect(native.staticWrites, staticBeforeClear + 1);
+      expect(engine.isRunning, isFalse);
+    });
 
-        final staticBeforeClear = native.staticWrites;
-        bloc.add(const RgbScopeEffectCleared('Numpad'));
-        await Future<void>.delayed(Duration.zero);
-        expect(native.staticWrites, staticBeforeClear + 1);
-        expect(engine.isRunning, isFalse);
-      },
-    );
+    test('quitting during a software animation restores the base static painting on firmware', () async {
+      final native = _NativeKeyboard();
+      final engine = SpectrumEffectEngine(native);
+      final bloc = _buildBloc(
+        openRgb: _FakeOpenRgb(device: null),
+        nativeRepository: native,
+        effectEngine: engine,
+      );
+      addTearDown(() async {
+        if (!bloc.isClosed) await bloc.close();
+        engine.dispose();
+      });
 
-    test(
-      'quitting during a software animation restores the base static painting on firmware',
-      () async {
-        final native = _NativeKeyboard();
-        final engine = SpectrumEffectEngine(native);
-        final bloc = _buildBloc(
-          openRgb: _FakeOpenRgb(device: null),
-          nativeRepository: native,
-          effectEngine: engine,
-        );
-        addTearDown(() async {
-          if (!bloc.isClosed) await bloc.close();
-          engine.dispose();
-        });
+      await _startThen(bloc, () {
+        bloc.add(const RgbAllKeysFilled(Color(0xFFFFFFFF)));
+        bloc.add(const RgbEffectAssigned('All', [0, 1], SpectrumEffect.pulse));
+      });
+      await Future<void>.delayed(Duration.zero);
+      final staticBeforeQuit = native.staticWrites;
 
-        await _startThen(bloc, () {
-          bloc.add(const RgbAllKeysFilled(Color(0xFFFFFFFF)));
-          bloc.add(const RgbEffectAssigned('All', [0, 1], SpectrumEffect.pulse));
-        });
-        await Future<void>.delayed(Duration.zero);
-        final staticBeforeQuit = native.staticWrites;
-
-        await bloc.prepareToQuit();
-        expect(native.staticWrites, staticBeforeQuit + 1);
-        expect(engine.isRunning, isFalse);
-      },
-    );
+      await bloc.prepareToQuit();
+      expect(native.staticWrites, staticBeforeQuit + 1);
+      expect(engine.isRunning, isFalse);
+    });
 
     test(
       'startup reads hardware brightness when no brightness is saved yet',
@@ -1428,5 +1431,261 @@ LEDs: a b c
         expect(started.brightness, 33);
       },
     );
+
+    group('time-of-day brightness schedule', () {
+      test('resolves period boundaries and transitions', () {
+        expect(
+          KeyboardBrightnessPeriod.forTime(DateTime(2026, 12, 11, 0, 0)),
+          KeyboardBrightnessPeriod.night,
+        );
+        expect(
+          KeyboardBrightnessPeriod.forTime(DateTime(2026, 12, 11, 6, 59)),
+          KeyboardBrightnessPeriod.night,
+        );
+        expect(
+          KeyboardBrightnessPeriod.forTime(DateTime(2026, 12, 11, 7, 0)),
+          KeyboardBrightnessPeriod.day,
+        );
+        expect(
+          KeyboardBrightnessPeriod.forTime(DateTime(2026, 12, 11, 18, 59)),
+          KeyboardBrightnessPeriod.day,
+        );
+        expect(
+          KeyboardBrightnessPeriod.forTime(DateTime(2026, 12, 11, 19, 0)),
+          KeyboardBrightnessPeriod.evening,
+        );
+        expect(
+          KeyboardBrightnessPeriod.forTime(DateTime(2026, 12, 11, 21, 59)),
+          KeyboardBrightnessPeriod.evening,
+        );
+        expect(
+          KeyboardBrightnessPeriod.forTime(DateTime(2026, 12, 11, 22, 0)),
+          KeyboardBrightnessPeriod.night,
+        );
+        expect(
+          KeyboardBrightnessPeriod.day.next,
+          KeyboardBrightnessPeriod.evening,
+        );
+        expect(
+          KeyboardBrightnessPeriod.evening.next,
+          KeyboardBrightnessPeriod.night,
+        );
+        expect(
+          KeyboardBrightnessPeriod.night.next,
+          KeyboardBrightnessPeriod.day,
+        );
+        expect(KeyboardBrightnessPeriod.day.formattedStartHour, '07:00');
+      });
+
+      test('persists enabled setting across restarts and applies scheduled brightness on launch', () async {
+        final dir = await Directory.systemTemp.createTemp(
+          'brightness-schedule-',
+        );
+        addTearDown(() async {
+          await Hive.close();
+          await dir.delete(recursive: true);
+        });
+        var box = await Hive.openBox<dynamic>('preferences', path: dir.path);
+        var scheduleStore = KeyboardBrightnessScheduleStore(box);
+        final rgbBox = await Hive.openBox<dynamic>(
+          'rgb_lighting',
+          path: dir.path,
+        );
+        final rgbStore = RgbLightingStore(rgbBox);
+        await rgbStore.save(
+          const RgbLightingSnapshot(
+            keyColors: [
+              Color(0xFFFF0000),
+              Color(0xFFFF0000),
+              Color(0xFFFF0000),
+            ],
+            selectedColor: Color(0xFFFF0000),
+            brightness: 80,
+            activeMode: 'Direct',
+            effects: [],
+          ),
+        );
+
+        var currentTime = DateTime(2026, 12, 11, 20, 0);
+        final first = _buildBloc(
+          openRgb: repo,
+          store: rgbStore,
+          brightnessScheduleStore: scheduleStore,
+          now: () => currentTime,
+        );
+        await _startThen(first, () {
+          first.add(const RgbBrightnessScheduleChanged(true));
+        });
+        await first.stream.firstWhere(
+          (s) =>
+              s.brightnessScheduleEnabled &&
+              s.brightnessSchedulePeriod == KeyboardBrightnessPeriod.evening &&
+              s.brightness == 50,
+        );
+        expect(repo.lastBrightness, 50);
+        expect(scheduleStore.enabled, isTrue);
+        await first.close();
+
+        await box.close();
+        box = await Hive.openBox<dynamic>('preferences', path: dir.path);
+        scheduleStore = KeyboardBrightnessScheduleStore(box);
+        expect(scheduleStore.enabled, isTrue);
+
+        currentTime = DateTime(2026, 12, 11, 23, 30);
+        final restartedRepo = _FakeOpenRgb();
+        final restarted = _buildBloc(
+          openRgb: restartedRepo,
+          store: rgbStore,
+          brightnessScheduleStore: scheduleStore,
+          now: () => currentTime,
+        );
+        addTearDown(restarted.close);
+        restarted.add(const RgbLightingStarted());
+        final ready = await restarted.stream.firstWhere((s) => !s.isLoading);
+        expect(ready.brightnessScheduleEnabled, isTrue);
+        expect(ready.brightnessSchedulePeriod, KeyboardBrightnessPeriod.night);
+        expect(ready.brightness, 10);
+        expect(restartedRepo.lastBrightness, 10);
+      });
+
+      test(
+        'loading a power-mode profile keeps the scheduled brightness',
+        () async {
+          final store = _FakeStore()
+            ..profiles['Gaming'] = const RgbLightingSnapshot(
+              keyColors: [
+                Color(0xFF00FF00),
+                Color(0xFF00FF00),
+                Color(0xFF00FF00),
+              ],
+              selectedColor: Color(0xFF00FF00),
+              brightness: 95,
+              activeMode: 'Direct',
+              effects: [],
+            );
+          final bloc = _buildBloc(
+            openRgb: repo,
+            store: store,
+            now: () => DateTime(2026, 12, 11, 22, 15),
+          );
+          addTearDown(bloc.close);
+          await _startThen(bloc, () {
+            bloc.add(const RgbBrightnessScheduleChanged(true));
+          });
+          await bloc.stream.firstWhere(
+            (s) => s.brightness == 10 && !s.isApplying,
+          );
+
+          bloc.add(const RgbProfileLoaded('Gaming'));
+          final applied = await bloc.stream.firstWhere(
+            (s) =>
+                s.keyColors.first == const Color(0xFF00FF00) && !s.isApplying,
+          );
+          expect(applied.brightness, 10);
+          expect(repo.lastBrightness, 10);
+        },
+      );
+
+      test('manual brightness holds within the current period and resets on the next period', () async {
+        var currentTime = DateTime(2026, 12, 11, 18, 50);
+        final bloc = _buildBloc(
+          openRgb: repo,
+          now: () => currentTime,
+          brightnessScheduleInterval: const Duration(milliseconds: 20),
+        );
+        addTearDown(bloc.close);
+        await _startThen(bloc, () {
+          bloc.add(const RgbBrightnessScheduleChanged(true));
+        });
+        await bloc.stream.firstWhere(
+          (s) => s.brightness == 100 && !s.isApplying,
+        );
+
+        bloc.add(const RgbBrightnessChanged(35));
+        final manual = await bloc.stream.firstWhere(
+          (s) => s.brightness == 35 && s.brightnessScheduleManualOverride,
+        );
+        expect(manual.brightnessSchedulePeriod, KeyboardBrightnessPeriod.day);
+
+        // Stay inside daytime across ticks: manual brightness must hold.
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(bloc.state.brightness, 35);
+        expect(bloc.state.brightnessScheduleManualOverride, isTrue);
+
+        // Cross into evening: schedule resets brightness to 50%.
+        currentTime = DateTime(2026, 12, 11, 19, 0);
+        final nextPeriod = await bloc.stream.firstWhere(
+          (s) =>
+              s.brightnessSchedulePeriod == KeyboardBrightnessPeriod.evening &&
+              s.brightness == 50,
+        );
+        expect(nextPeriod.brightnessScheduleManualOverride, isFalse);
+        expect(repo.lastBrightness, 50);
+      });
+
+      test('scheduled transition does not wake an idle-dark Spectrum keyboard and applies on wake', () async {
+        final hid = _RecordingHid()..level = 9;
+        final idle = FakeDesktopIdleMonitor();
+        var currentTime = DateTime(2026, 12, 11, 18, 55);
+        final bloc = _buildBloc(
+          openRgb: _FakeOpenRgb(device: null),
+          nativeRepository: SpectrumRgbRepository(service: hid),
+          idleMonitor: idle,
+          now: () => currentTime,
+        );
+        addTearDown(bloc.close);
+
+        bloc.add(const RgbLightingStarted());
+        bloc.add(const RgbBrightnessScheduleChanged(true));
+        bloc.add(
+          const RgbIdleSettingChanged(true, KeyboardIdleTimeout.oneMinute),
+        );
+        await idle.started.future;
+        final dark = bloc.stream.firstWhere((s) => s.idleOff);
+        idle.notify!(true);
+        await dark;
+        expect(hid.level, 0);
+
+        currentTime = DateTime(2026, 12, 11, 22, 0);
+        bloc.add(const RgbBrightnessScheduleTicked());
+        final updatedWhileDark = await bloc.stream.firstWhere(
+          (s) =>
+              s.brightnessSchedulePeriod == KeyboardBrightnessPeriod.night &&
+              s.brightness == 10,
+        );
+        expect(updatedWhileDark.idleOff, isTrue);
+        expect(hid.level, 0);
+
+        final awake = bloc.stream.firstWhere((s) => !s.idleOff);
+        idle.notify!(false);
+        await awake;
+        expect(hid.level, 1); // 10% -> Spectrum level 1
+      });
+
+      test(
+        'disabling schedule keeps current brightness and stops period updates',
+        () async {
+          var currentTime = DateTime(2026, 12, 11, 18, 55);
+          final bloc = _buildBloc(openRgb: repo, now: () => currentTime);
+          addTearDown(bloc.close);
+          await _startThen(bloc, () {
+            bloc.add(const RgbBrightnessScheduleChanged(true));
+          });
+          await bloc.stream.firstWhere((s) => s.brightness == 100);
+
+          bloc.add(const RgbBrightnessScheduleChanged(false));
+          final disabled = await bloc.stream.firstWhere(
+            (s) => !s.brightnessScheduleEnabled,
+          );
+          expect(disabled.brightness, 100);
+          expect(disabled.brightnessSchedulePeriod, isNull);
+
+          currentTime = DateTime(2026, 12, 11, 22, 0);
+          bloc.add(const RgbBrightnessScheduleTicked());
+          await bloc.prepareToQuit();
+          expect(bloc.state.brightness, 100);
+        },
+      );
+    });
   });
 }
