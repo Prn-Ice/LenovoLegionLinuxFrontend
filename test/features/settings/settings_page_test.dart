@@ -29,6 +29,7 @@ import 'package:legion_frontend/features/sensors/repository/package_power_prefer
 import 'package:legion_frontend/features/display/repository/display_repository.dart';
 import 'package:legion_frontend/features/settings/models/fan_visual_style.dart';
 import 'package:legion_frontend/features/settings/providers/settings_provider.dart';
+import 'package:legion_frontend/features/settings/repository/desktop_notifications_store.dart';
 import 'package:legion_frontend/features/settings/repository/login_start_store.dart';
 import 'package:legion_frontend/features/settings/view/settings_page.dart';
 import 'package:mocktail/mocktail.dart';
@@ -619,4 +620,95 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'Settings toggles desktop notifications and reports save failures',
+    (tester) async {
+      final boot = BootRepo();
+      when(boot.loadSnapshot).thenAnswer(
+        (_) async => const BootLogoSnapshot(
+          status: BootLogoStatus(
+            isCustomEnabled: false,
+            requiredWidth: 0,
+            requiredHeight: 0,
+          ),
+        ),
+      );
+      final about = AboutRepo();
+      when(about.loadSnapshot).thenThrow(Exception('unavailable'));
+      final devices = DevicesRepo();
+      when(devices.loadSnapshot).thenAnswer(
+        (_) async => const DevicesSnapshot(
+          touchpadEnabled: null,
+          touchpadSupported: false,
+          winKeyEnabled: null,
+          winKeySupported: false,
+          fnLockEnabled: null,
+          fnLockSupported: false,
+          cameraEnabled: null,
+          cameraSupported: false,
+        ),
+      );
+      final display = DisplayRepo();
+      when(display.loadSnapshot).thenAnswer(
+        (_) async => const DisplaySnapshot(
+          overdriveEnabled: false,
+          overdriveSupported: false,
+          xrandrOutputName: null,
+          availableRefreshRates: null,
+          currentRefreshRate: null,
+        ),
+      );
+      final box = PreferenceBox();
+      when(() => box.get('desktopNotifications')).thenReturn(false);
+      var shouldFailSave = false;
+      when(() => box.put('desktopNotifications', any())).thenAnswer((_) async {
+        if (shouldFailSave) throw StateError('read-only disk');
+      });
+
+      final container = ProviderContainer.test(
+        overrides: [
+          bootLogoRepositoryProvider.overrideWithValue(boot),
+          aboutRepositoryProvider.overrideWithValue(about),
+          devicesRepositoryProvider.overrideWithValue(devices),
+          displayRepositoryProvider.overrideWithValue(display),
+          desktopNotificationsStoreProvider.overrideWithValue(
+            DesktopNotificationsStore(box),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: SettingsPage())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      final tile = find.widgetWithText(
+        YaruSwitchListTile,
+        'Desktop notifications',
+      );
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      verify(() => box.put('desktopNotifications', true)).called(1);
+      expect(tester.widget<YaruSwitchListTile>(tile).value, isTrue);
+
+      shouldFailSave = true;
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Could not save the desktop notifications setting.'),
+        findsOneWidget,
+      );
+      expect(tester.widget<YaruSwitchListTile>(tile).value, isTrue);
+      container.dispose();
+    },
+  );
 }

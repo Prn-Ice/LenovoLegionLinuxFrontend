@@ -2,6 +2,7 @@ import 'package:riverbloc/riverbloc.dart';
 
 import '../repository/appearance_store.dart';
 import '../repository/background_telemetry_store.dart';
+import '../repository/desktop_notifications_store.dart';
 import '../repository/login_start_store.dart';
 import 'settings_event.dart';
 import 'settings_state.dart';
@@ -10,13 +11,14 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
   SettingsBloc({
     AppearanceStore? appearanceStore,
     BackgroundTelemetryStore? telemetryStore,
+    DesktopNotificationsStore? notificationsStore,
     LoginStartStore? loginStartStore,
   }) : _appearanceStore = appearanceStore,
        super(
-         _loadSettings(
-           appearanceStore,
-           loginStartStore,
-         ).copyWith(backgroundTelemetry: telemetryStore?.enabled),
+         _loadSettings(appearanceStore, loginStartStore).copyWith(
+           backgroundTelemetry: telemetryStore?.enabled,
+           desktopNotifications: notificationsStore?.enabled,
+         ),
        ) {
     on<SettingsEvent>((event, emit) async {
       switch (event) {
@@ -36,6 +38,23 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
               state.copyWith(
                 telemetryErrorMessage:
                     "Could not save the background recording setting. Check that the app data folder is writable and try again.\n$error",
+              ),
+            );
+          }
+        case DesktopNotificationsChanged():
+          try {
+            await notificationsStore?.save(event.enabled);
+            emit(
+              state.copyWith(
+                desktopNotifications: event.enabled,
+                notificationsErrorMessage: null,
+              ),
+            );
+          } catch (error) {
+            emit(
+              state.copyWith(
+                notificationsErrorMessage:
+                    'Could not save the desktop notifications setting. Check that the app data folder is writable and try again.\n$error',
               ),
             );
           }

@@ -20,6 +20,7 @@ import 'features/lighting/repository/keyboard_idle_store.dart';
 import 'features/navigation/bloc/navigation_event.dart';
 import 'features/navigation/providers/navigation_provider.dart';
 import 'features/navigation/view/navigation_shell.dart';
+import 'features/platform_surfaces/notifications/desktop_notifications_provider.dart';
 import 'features/platform_surfaces/tray/app_window_tray.dart';
 import 'features/platform_surfaces/tray/dbus_tray_transport.dart';
 import 'features/platform_surfaces/tray/platform_tray.dart';
@@ -28,6 +29,7 @@ import 'features/sensors/repository/package_power_preferences.dart';
 import 'features/settings/providers/settings_provider.dart';
 import 'features/settings/repository/appearance_store.dart';
 import 'features/settings/repository/background_telemetry_store.dart';
+import 'features/settings/repository/desktop_notifications_store.dart';
 import 'features/settings/repository/login_start_store.dart';
 
 Future<void> main(List<String> args) async {
@@ -86,6 +88,9 @@ Future<ProviderContainer> _openStoresAndCreateContainer() async {
       backgroundTelemetryStoreProvider.overrideWithValue(
         BackgroundTelemetryStore(preferences),
       ),
+      desktopNotificationsStoreProvider.overrideWithValue(
+        DesktopNotificationsStore(preferences),
+      ),
       appearanceStoreProvider.overrideWithValue(AppearanceStore(preferences)),
       dashboardReadingsStoreProvider.overrideWithValue(
         DashboardReadingsStore(preferences),
@@ -124,6 +129,9 @@ Future<AppWindowTray> _configureWindowTray(
     onAboutToShow: quickActions.refreshBeforeShow,
     beforeQuit: () async {
       quickActions.dispose();
+      if (container.read(desktopNotificationsProvider.exists)) {
+        await container.read(desktopNotificationsProvider).close();
+      }
       if (container.read(rgbLightingBlocProvider.exists)) {
         await container.read(rgbLightingBlocProvider.bloc).prepareToQuit();
       }

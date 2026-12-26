@@ -13,6 +13,8 @@ class SettingsState extends Equatable {
     this.appearanceErrorMessage,
     this.backgroundTelemetry = false,
     this.telemetryErrorMessage,
+    this.desktopNotifications = false,
+    this.notificationsErrorMessage,
     this.startAtLogin,
     this.loginErrorMessage,
   });
@@ -29,6 +31,8 @@ class SettingsState extends Equatable {
   final String? appearanceErrorMessage;
   final bool backgroundTelemetry;
   final String? telemetryErrorMessage;
+  final bool desktopNotifications;
+  final String? notificationsErrorMessage;
   final bool? startAtLogin;
   final String? loginErrorMessage;
 
@@ -40,6 +44,8 @@ class SettingsState extends Equatable {
     Object? appearanceErrorMessage = _unset,
     bool? backgroundTelemetry,
     Object? telemetryErrorMessage = _unset,
+    bool? desktopNotifications,
+    Object? notificationsErrorMessage = _unset,
     Object? startAtLogin = _unset,
     Object? loginErrorMessage = _unset,
   }) => SettingsState(
@@ -49,6 +55,10 @@ class SettingsState extends Equatable {
     telemetryErrorMessage: telemetryErrorMessage == _unset
         ? this.telemetryErrorMessage
         : telemetryErrorMessage as String?,
+    desktopNotifications: desktopNotifications ?? this.desktopNotifications,
+    notificationsErrorMessage: notificationsErrorMessage == _unset
+        ? this.notificationsErrorMessage
+        : notificationsErrorMessage as String?,
     startAtLogin: startAtLogin == _unset
         ? this.startAtLogin
         : startAtLogin as bool?,
@@ -74,6 +84,8 @@ class SettingsState extends Equatable {
     appearanceErrorMessage,
     backgroundTelemetry,
     telemetryErrorMessage,
+    desktopNotifications,
+    notificationsErrorMessage,
     startAtLogin,
     loginErrorMessage,
   ];

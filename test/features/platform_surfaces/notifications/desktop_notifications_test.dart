@@ -229,4 +229,122 @@ void main() {
       expect(bus.closes, 1);
     },
   );
+
+  test(
+    'suppresses notifications while session is locked and sends when unlocked or check fails',
+    () async {
+      final bus = FakeBus();
+      var locked = true;
+      var shouldThrow = false;
+      final notifications = DesktopNotifications(
+        createClient: () => bus,
+        checkSessionLocked: (_) async {
+          if (shouldThrow) throw StateError('screensaver unavailable');
+          return locked;
+        },
+      );
+      addTearDown(notifications.close);
+
+      expect(
+        await notifications.show(event, enabled: true, resultVisible: false),
+        NotificationDelivery.suppressed,
+      );
+      expect(bus.calls, isEmpty);
+
+      locked = false;
+      expect(
+        await notifications.show(event, enabled: true, resultVisible: false),
+        NotificationDelivery.sent,
+      );
+      expect(bus.calls.length, 1);
+
+      shouldThrow = true;
+      expect(
+        await notifications.show(
+          const FanBoostChanged(enabled: true),
+          enabled: true,
+          resultVisible: false,
+        ),
+        NotificationDelivery.sent,
+      );
+      expect(bus.calls.length, 2);
+    },
+  );
+
+  test('close while session-lock check is pending disposes cleanly', () async {
+    final lockCheck = Completer<bool>();
+    final bus = FakeBus();
+    final notifications = DesktopNotifications(
+      createClient: () => bus,
+      checkSessionLocked: (_) => lockCheck.future,
+    );
+    final delivery = notifications.show(
+      event,
+      enabled: true,
+      resultVisible: false,
+    );
+    await Future<void>.value();
+    final closing = notifications.close();
+    expect(await delivery, NotificationDelivery.disposed);
+    await closing;
+    expect(bus.calls, isEmpty);
+    expect(bus.closes, 1);
+    lockCheck.complete(true);
+    await Future<void>.value();
+  });
+
+  test('queryDesktopSessionLocked checks freedesktop then falls back to GNOME', () async {
+    final gnomeFallback = _LockFakeBus(
+      owners: {
+        'org.freedesktop.ScreenSaver': ':1.1',
+        'org.gnome.ScreenSaver': ':1.2',
+      },
+      responses: {
+        'org.freedesktop.ScreenSaver': StateError('NotSupported'),
+        'org.gnome.ScreenSaver': true,
+      },
+    );
+    expect(await queryDesktopSessionLocked(gnomeFallback), isTrue);
+
+    final kdeLocked = _LockFakeBus(
+      owners: {'org.freedesktop.ScreenSaver': ':1.1'},
+      responses: {'org.freedesktop.ScreenSaver': true},
+    );
+    expect(await queryDesktopSessionLocked(kdeLocked), isTrue);
+
+    final noneAvailable = _LockFakeBus(owners: const {}, responses: const {});
+    expect(await queryDesktopSessionLocked(noneAvailable), isFalse);
+  });
+}
+
+class _LockFakeBus extends Fake implements DBusClient {
+  _LockFakeBus({required this.owners, required this.responses});
+
+  final Map<String, String> owners;
+  final Map<String, Object> responses;
+
+  @override
+  Future<String?> getNameOwner(String name) async => owners[name];
+
+  @override
+  Future<DBusMethodSuccessResponse> callMethod({
+    String? destination,
+    required DBusObjectPath path,
+    String? interface,
+    required String name,
+    Iterable<DBusValue> values = const [],
+    DBusSignature? replySignature,
+    bool noReplyExpected = false,
+    bool noAutoStart = false,
+    bool allowInteractiveAuthorization = false,
+  }) async {
+    expect(name, 'GetActive');
+    expect(replySignature, DBusSignature('b'));
+    expect(noAutoStart, isTrue);
+    final result = responses[interface];
+    if (result is bool) {
+      return DBusMethodSuccessResponse([DBusBoolean(result)]);
+    }
+    throw result ?? StateError('missing response');
+  }
 }
