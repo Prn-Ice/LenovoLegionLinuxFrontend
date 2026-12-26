@@ -76,56 +76,96 @@ void main() {
     },
   );
 
-  test(
-    'sends escaped text and replaces the last notification of the same kind',
-    () async {
-      final bus = FakeBus();
-      final notifications = DesktopNotifications(createClient: () => bus);
-      addTearDown(notifications.close);
-      expect(
-        await notifications.show(
-          const PowerModeChanged(label: '<b>A&B</b>'),
-          enabled: true,
-          resultVisible: false,
-        ),
-        NotificationDelivery.sent,
-      );
-      await notifications.show(event, enabled: true, resultVisible: false);
+  test('sends escaped body text, plain summary, icon, hints, and replaces the last notification of the same kind', () async {
+    final bus = FakeBus();
+    final notifications = DesktopNotifications(createClient: () => bus);
+    addTearDown(notifications.close);
+    expect(
       await notifications.show(
-        const FanBoostChanged(enabled: true),
+        const AutomationChanged(description: '<b>A&B</b>'),
         enabled: true,
         resultVisible: false,
-      );
-      expect(
-        bus.calls.first[4],
-        const DBusString('Power mode: &lt;b&gt;A&amp;B&lt;/b&gt;'),
-      );
-      expect(bus.calls.last[4], const DBusString('Fan boost enabled'));
-      expect(bus.calls.first[5], DBusArray.string([]));
-      expect(bus.calls.first[6], DBusDict.stringVariant({}));
-      expect(bus.calls.first[7], const DBusInt32(4000));
-      expect(bus.calls.map((call) => call[1]), [
-        const DBusUint32(0),
-        const DBusUint32(17),
-        const DBusUint32(0),
-      ]);
-    },
-  );
+      ),
+      NotificationDelivery.sent,
+    );
+    await notifications.show(
+      const PowerModeChanged(label: '<b>A&B</b>'),
+      enabled: true,
+      resultVisible: false,
+    );
+    await notifications.show(event, enabled: true, resultVisible: false);
+    await notifications.show(
+      const FanBoostChanged(enabled: true),
+      enabled: true,
+      resultVisible: false,
+    );
+    expect(
+      bus.calls.first[2],
+      const DBusString('io.github.prnice.legion_linux_frontend'),
+    );
+    expect(bus.calls.first[3], const DBusString('Automation'));
+    expect(bus.calls.first[4], const DBusString('&lt;b&gt;A&amp;B&lt;/b&gt;'));
+    expect(bus.calls[1][3], const DBusString('Power mode: <b>A&B</b>'));
+    expect(bus.calls[1][4], const DBusString(''));
+    expect(bus.calls[2][3], const DBusString('Power mode: Quiet'));
+    expect(bus.calls[2][4], const DBusString(''));
+    expect(bus.calls.last[3], const DBusString('Fan boost enabled'));
+    expect(bus.calls.last[4], const DBusString(''));
+    expect(bus.calls.first[5], DBusArray.string([]));
+    expect(
+      bus.calls.first[6],
+      DBusDict.stringVariant({
+        'desktop-entry': const DBusString(
+          'io.github.prnice.legion_linux_frontend',
+        ),
+        'category': const DBusString('device'),
+        'transient': const DBusBoolean(true),
+      }),
+    );
+    expect(bus.calls.first[7], const DBusInt32(2500));
+    expect(bus.calls.map((call) => call[1]), [
+      const DBusUint32(0),
+      const DBusUint32(0),
+      const DBusUint32(17),
+      const DBusUint32(0),
+    ]);
+  });
+
+  test('uses an explicit appIcon when provided', () async {
+    final bus = FakeBus();
+    final notifications = DesktopNotifications(
+      createClient: () => bus,
+      appIcon: 'file:///tmp/legion_app.png',
+    );
+    addTearDown(notifications.close);
+    await notifications.show(event, enabled: true, resultVisible: false);
+    expect(bus.calls.single[2], const DBusString('file:///tmp/legion_app.png'));
+  });
 
   test(
-    'shows brightness as a percentage and automation as its description',
+    'shows fan boost, brightness, and automation summaries and bodies',
     () async {
       final bus = FakeBus();
       final notifications = DesktopNotifications(createClient: () => bus);
       addTearDown(notifications.close);
       for (final event in const [
+        FanBoostChanged(enabled: true),
+        FanBoostChanged(enabled: false),
         KeyboardBrightnessChanged(fraction: 0.375),
         AutomationChanged(description: 'Applied Quiet'),
       ]) {
         await notifications.show(event, enabled: true, resultVisible: false);
       }
-      expect(bus.calls.map((call) => call[4]), [
+      expect(bus.calls.map((call) => call[3]), [
+        const DBusString('Fan boost enabled'),
+        const DBusString('Fan boost disabled'),
         const DBusString('Keyboard brightness: 38%'),
+        const DBusString('Automation'),
+      ]);
+      expect(bus.calls.map((call) => call[4]), [
+        const DBusString(''),
+        const DBusString(''),
+        const DBusString(''),
         const DBusString('Applied Quiet'),
       ]);
     },
@@ -230,46 +270,43 @@ void main() {
     },
   );
 
-  test(
-    'suppresses notifications while session is locked and sends when unlocked or check fails',
-    () async {
-      final bus = FakeBus();
-      var locked = true;
-      var shouldThrow = false;
-      final notifications = DesktopNotifications(
-        createClient: () => bus,
-        checkSessionLocked: (_) async {
-          if (shouldThrow) throw StateError('screensaver unavailable');
-          return locked;
-        },
-      );
-      addTearDown(notifications.close);
+  test('suppresses notifications while session is locked and sends when unlocked or check fails', () async {
+    final bus = FakeBus();
+    var locked = true;
+    var shouldThrow = false;
+    final notifications = DesktopNotifications(
+      createClient: () => bus,
+      checkSessionLocked: (_) async {
+        if (shouldThrow) throw StateError('screensaver unavailable');
+        return locked;
+      },
+    );
+    addTearDown(notifications.close);
 
-      expect(
-        await notifications.show(event, enabled: true, resultVisible: false),
-        NotificationDelivery.suppressed,
-      );
-      expect(bus.calls, isEmpty);
+    expect(
+      await notifications.show(event, enabled: true, resultVisible: false),
+      NotificationDelivery.suppressed,
+    );
+    expect(bus.calls, isEmpty);
 
-      locked = false;
-      expect(
-        await notifications.show(event, enabled: true, resultVisible: false),
-        NotificationDelivery.sent,
-      );
-      expect(bus.calls.length, 1);
+    locked = false;
+    expect(
+      await notifications.show(event, enabled: true, resultVisible: false),
+      NotificationDelivery.sent,
+    );
+    expect(bus.calls.length, 1);
 
-      shouldThrow = true;
-      expect(
-        await notifications.show(
-          const FanBoostChanged(enabled: true),
-          enabled: true,
-          resultVisible: false,
-        ),
-        NotificationDelivery.sent,
-      );
-      expect(bus.calls.length, 2);
-    },
-  );
+    shouldThrow = true;
+    expect(
+      await notifications.show(
+        const FanBoostChanged(enabled: true),
+        enabled: true,
+        resultVisible: false,
+      ),
+      NotificationDelivery.sent,
+    );
+    expect(bus.calls.length, 2);
+  });
 
   test('close while session-lock check is pending disposes cleanly', () async {
     final lockCheck = Completer<bool>();
@@ -293,28 +330,31 @@ void main() {
     await Future<void>.value();
   });
 
-  test('queryDesktopSessionLocked checks freedesktop then falls back to GNOME', () async {
-    final gnomeFallback = _LockFakeBus(
-      owners: {
-        'org.freedesktop.ScreenSaver': ':1.1',
-        'org.gnome.ScreenSaver': ':1.2',
-      },
-      responses: {
-        'org.freedesktop.ScreenSaver': StateError('NotSupported'),
-        'org.gnome.ScreenSaver': true,
-      },
-    );
-    expect(await queryDesktopSessionLocked(gnomeFallback), isTrue);
+  test(
+    'queryDesktopSessionLocked checks freedesktop then falls back to GNOME',
+    () async {
+      final gnomeFallback = _LockFakeBus(
+        owners: {
+          'org.freedesktop.ScreenSaver': ':1.1',
+          'org.gnome.ScreenSaver': ':1.2',
+        },
+        responses: {
+          'org.freedesktop.ScreenSaver': StateError('NotSupported'),
+          'org.gnome.ScreenSaver': true,
+        },
+      );
+      expect(await queryDesktopSessionLocked(gnomeFallback), isTrue);
 
-    final kdeLocked = _LockFakeBus(
-      owners: {'org.freedesktop.ScreenSaver': ':1.1'},
-      responses: {'org.freedesktop.ScreenSaver': true},
-    );
-    expect(await queryDesktopSessionLocked(kdeLocked), isTrue);
+      final kdeLocked = _LockFakeBus(
+        owners: {'org.freedesktop.ScreenSaver': ':1.1'},
+        responses: {'org.freedesktop.ScreenSaver': true},
+      );
+      expect(await queryDesktopSessionLocked(kdeLocked), isTrue);
 
-    final noneAvailable = _LockFakeBus(owners: const {}, responses: const {});
-    expect(await queryDesktopSessionLocked(noneAvailable), isFalse);
-  });
+      final noneAvailable = _LockFakeBus(owners: const {}, responses: const {});
+      expect(await queryDesktopSessionLocked(noneAvailable), isFalse);
+    },
+  );
 }
 
 class _LockFakeBus extends Fake implements DBusClient {

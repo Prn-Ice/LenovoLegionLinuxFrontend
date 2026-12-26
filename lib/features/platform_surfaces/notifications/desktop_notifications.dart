@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dbus/dbus.dart';
 
 import '../models/platform_event.dart';
+
+const _desktopEntry = 'io.github.prnice.legion_linux_frontend';
+const _notificationTimeoutMs = 2500;
 
 enum NotificationDelivery { sent, suppressed, unavailable, disposed }
 
@@ -11,10 +15,13 @@ class DesktopNotifications {
   DesktopNotifications({
     DBusClient Function()? createClient,
     this._checkSessionLocked,
-  }) : _createClient = createClient ?? DBusClient.session;
+    String? appIcon,
+  }) : _createClient = createClient ?? DBusClient.session,
+       _appIcon = appIcon ?? _resolveAppIcon();
 
   final DBusClient Function() _createClient;
   final Future<bool> Function(DBusClient client)? _checkSessionLocked;
+  final String _appIcon;
   DBusClient? _client;
   String? _serverOwner;
   final Map<Type, int> _replacementIds = {};
@@ -30,16 +37,19 @@ class DesktopNotifications {
     bool resultVisible = true,
   }) {
     if (_disposed) return Future.value(NotificationDelivery.disposed);
-    final body = _body(event);
-    if (!enabled || resultVisible || body == null) {
+    final content = _content(event);
+    if (!enabled || resultVisible || content == null) {
       return Future.value(NotificationDelivery.suppressed);
     }
-    final result = _pending.then((_) => _send(event.runtimeType, body));
+    final result = _pending.then((_) => _send(event.runtimeType, content));
     _pending = result.then((_) {});
     return result;
   }
 
-  Future<NotificationDelivery> _send(Type kind, String body) async {
+  Future<NotificationDelivery> _send(
+    Type kind,
+    ({String summary, String body}) content,
+  ) async {
     if (_disposed) return NotificationDelivery.disposed;
     try {
       final client = _client ??= _createClient();
@@ -75,12 +85,16 @@ class DesktopNotifications {
           values: [
             const DBusString('Legion'),
             DBusUint32(_replacementIds[kind] ?? 0),
-            const DBusString(''),
-            const DBusString('Legion'),
-            DBusString(_escapeBody(body)),
+            DBusString(_appIcon),
+            DBusString(content.summary),
+            DBusString(_escapeBody(content.body)),
             DBusArray.string([]),
-            DBusDict.stringVariant({}),
-            const DBusInt32(4000),
+            DBusDict.stringVariant({
+              'desktop-entry': const DBusString(_desktopEntry),
+              'category': const DBusString('device'),
+              'transient': const DBusBoolean(true),
+            }),
+            const DBusInt32(_notificationTimeoutMs),
           ],
           replySignature: DBusSignature('u'),
           noAutoStart: true,
@@ -201,6 +215,14 @@ Future<bool> queryDesktopSessionLocked(DBusClient client) async {
   return false;
 }
 
+String _resolveAppIcon() {
+  final bundled = File(Platform.resolvedExecutable).parent.uri
+      .resolve('data/flutter_assets/assets/branding/legion_app.png');
+  return bundled.isScheme('file') && File.fromUri(bundled).existsSync()
+      ? bundled.toString()
+      : _desktopEntry;
+}
+
 String _escapeBody(String text) => text
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -208,14 +230,18 @@ String _escapeBody(String text) => text
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&apos;');
 
-String? _body(PlatformEvent event) {
+({String summary, String body})? _content(PlatformEvent event) {
   final value = event.displayValue;
   if (value == null) return null;
   return switch (event) {
-    PowerModeChanged() ||
-    KeyboardBrightnessChanged() => '${event.title}: $value',
-    FanBoostChanged(:final enabled) =>
-      'Fan boost ${enabled == true ? 'enabled' : 'disabled'}',
-    AutomationChanged() => value,
+    PowerModeChanged() || KeyboardBrightnessChanged() => (
+      summary: '${event.title}: $value',
+      body: '',
+    ),
+    FanBoostChanged(:final enabled) => (
+      summary: 'Fan boost ${enabled == true ? 'enabled' : 'disabled'}',
+      body: '',
+    ),
+    AutomationChanged() => (summary: event.title, body: value),
   };
 }
