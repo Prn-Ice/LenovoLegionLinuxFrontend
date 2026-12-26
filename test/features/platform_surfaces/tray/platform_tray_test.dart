@@ -22,7 +22,11 @@ class FakeTransport implements TrayTransport {
   @override
   Stream<void> get hostChanges => hosts.stream;
   @override
-  Future<void> open() => opened.future;
+  Future<void> open({Future<bool> Function(int id)? onAboutToShow}) async {
+    aboutToShow = onAboutToShow;
+    return opened.future;
+  }
+  Future<bool> Function(int id)? aboutToShow;
   @override
   Future<bool> watcherPresent() async => present;
   @override
@@ -258,7 +262,7 @@ void main() {
         id: 2,
         label: 'Mode',
         enabled: true,
-        toggleType: 'radio',
+        toggleType: TrayMenuToggleType.radio,
         checked: true,
         onActivate: () => calls++,
       ),
@@ -366,4 +370,198 @@ void main() {
     await registered;
     expect(tray.state, TrayRegistration.registered);
   });
+
+  test(
+    'exports separators, submenus, radio toggles, and omits unknown check states',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('tray-');
+      addTearDown(() => directory.delete(recursive: true));
+      final server = DBusServer();
+      addTearDown(server.close);
+      final address = await server.listenAddress(
+        DBusAddress.unix(dir: directory),
+      );
+      final client = DBusClient(address);
+      final peer = DBusClient(address);
+      final transport = DBusTrayTransport(client: client);
+      addTearDown(() async {
+        await transport.close();
+        await peer.close();
+      });
+      await transport.open();
+      var separatorClicks = 0;
+      await transport.updateMenu([
+        TrayMenuItem(
+          id: 10,
+          label: 'Power mode',
+          enabled: true,
+          children: [
+            TrayMenuItem(
+              id: 100,
+              label: 'Balanced',
+              enabled: true,
+              toggleType: TrayMenuToggleType.radio,
+              checked: true,
+            ),
+            TrayMenuItem(
+              id: 101,
+              label: 'Quiet',
+              enabled: true,
+              toggleType: TrayMenuToggleType.radio,
+              checked: false,
+            ),
+            TrayMenuItem(
+              id: 102,
+              label: 'Unknown',
+              enabled: true,
+              toggleType: TrayMenuToggleType.radio,
+            ),
+          ],
+        ),
+        TrayMenuItem(id: 30, label: '', isSeparator: true, onActivate: () {
+          separatorClicks++;
+        }),
+        const TrayMenuItem.separator(id: 31),
+      ]);
+
+      final menu = DBusRemoteObject(
+        peer,
+        name: client.uniqueName,
+        path: DBusObjectPath('/MenuBar'),
+      );
+      final layout = await menu.callMethod(
+        'com.canonical.dbusmenu',
+        'GetLayout',
+        [DBusInt32(0), DBusInt32(-1), DBusArray.string([])],
+      );
+      final root = layout.returnValues[1].asStruct();
+      final topChildren = root[2].asArray();
+
+      final submenu = topChildren.elementAt(0).asVariant().asStruct();
+      final submenuProps = submenu[1].asStringVariantDict();
+      expect(submenuProps['children-display']?.asString(), 'submenu');
+      final radioChildren = submenu[2].asArray();
+      final balancedProps = radioChildren
+          .elementAt(0)
+          .asVariant()
+          .asStruct()[1]
+          .asStringVariantDict();
+      expect(balancedProps['toggle-type']?.asString(), 'radio');
+      expect(balancedProps['toggle-state']?.asInt32(), 1);
+      final quietProps = radioChildren
+          .elementAt(1)
+          .asVariant()
+          .asStruct()[1]
+          .asStringVariantDict();
+      expect(quietProps['toggle-type']?.asString(), 'radio');
+      expect(quietProps['toggle-state']?.asInt32(), 0);
+      final unknownProps = radioChildren
+          .elementAt(2)
+          .asVariant()
+          .asStruct()[1]
+          .asStringVariantDict();
+      expect(unknownProps.containsKey('toggle-type'), isFalse);
+      expect(unknownProps.containsKey('toggle-state'), isFalse);
+
+      final separatorProps = topChildren
+          .elementAt(2)
+          .asVariant()
+          .asStruct()[1]
+          .asStringVariantDict();
+      expect(separatorProps['type']?.asString(), 'separator');
+
+      final group = await menu.callMethod(
+        'com.canonical.dbusmenu',
+        'GetGroupProperties',
+        [
+          DBusArray.int32([31]),
+          DBusArray.string(['type']),
+        ],
+      );
+      final groupEntry = group.returnValues.single.asArray().single.asStruct();
+      expect(
+        groupEntry[1].asStringVariantDict()['type']?.asString(),
+        'separator',
+      );
+
+      await menu.callMethod('com.canonical.dbusmenu', 'Event', [
+        DBusInt32(30),
+        DBusString('clicked'),
+        DBusVariant(DBusInt32(0)),
+        DBusUint32(0),
+      ]);
+      expect(separatorClicks, 0);
+    },
+  );
+
+  test(
+    'AboutToShow invokes callback, validates IDs, and handles errors',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('tray-');
+      addTearDown(() => directory.delete(recursive: true));
+      final server = DBusServer();
+      addTearDown(server.close);
+      final address = await server.listenAddress(
+        DBusAddress.unix(dir: directory),
+      );
+      final client = DBusClient(address);
+      final peer = DBusClient(address);
+      final transport = DBusTrayTransport(client: client);
+      addTearDown(() async {
+        await transport.close();
+        await peer.close();
+      });
+
+      final seenIds = <int>[];
+      var response = true;
+      var shouldThrow = false;
+      await transport.open(
+        onAboutToShow: (id) async {
+          seenIds.add(id);
+          if (shouldThrow) throw StateError('refresh failed');
+          return response;
+        },
+      );
+      await transport.updateMenu([
+        TrayMenuItem(id: 1, label: 'Open', enabled: true),
+      ]);
+
+      final menu = DBusRemoteObject(
+        peer,
+        name: client.uniqueName,
+        path: DBusObjectPath('/MenuBar'),
+      );
+
+      final updated = await menu.callMethod(
+        'com.canonical.dbusmenu',
+        'AboutToShow',
+        [DBusInt32(0)],
+      );
+      expect(updated.returnValues.single.asBoolean(), isTrue);
+
+      response = false;
+      final unchanged = await menu.callMethod(
+        'com.canonical.dbusmenu',
+        'AboutToShow',
+        [DBusInt32(1)],
+      );
+      expect(unchanged.returnValues.single.asBoolean(), isFalse);
+
+      shouldThrow = true;
+      final errored = await menu.callMethod(
+        'com.canonical.dbusmenu',
+        'AboutToShow',
+        [DBusInt32(0)],
+      );
+      expect(errored.returnValues.single.asBoolean(), isFalse);
+
+      expect(
+        () => menu.callMethod('com.canonical.dbusmenu', 'AboutToShow', [
+          DBusInt32(999),
+        ]),
+        throwsA(isA<DBusMethodResponseException>()),
+      );
+      expect(seenIds, [0, 1, 0]);
+    },
+  );
 }

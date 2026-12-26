@@ -7,7 +7,7 @@
 | --- | --- | --- |
 | `PlatformEvent` / `PlatformOsd` | Change-event types and a Flutter OSD widget | No automatic feature-state connection |
 | [Native OSD](platform-osd.md) | MethodChannel and lazy GTK popup | X11 only; appearance differs from the Flutter widget |
-| [Tray](platform-tray.md) | Open and Quit menu items | Requires a desktop tray host |
+| [Tray](platform-tray.md) | Power mode submenu, Battery conservation, Rapid charging, Open, and Quit | Requires a desktop tray host; live quick-action click-through awaits manual desktop check |
 | [Notifications](platform-notifications.md) | Compares power and fan readings and sends events over D-Bus | Not connected to app events or saved preferences |
 
 ## Requirements

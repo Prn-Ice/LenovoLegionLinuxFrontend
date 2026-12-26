@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../power/models/power_mode.dart';
 import 'platform_tray.dart';
 import 'tray_menu.dart';
+import 'tray_quick_actions.dart';
 
 /// Keeps the main window reachable through the desktop tray.
 class AppWindowTray with WindowListener {
@@ -15,6 +17,10 @@ class AppWindowTray with WindowListener {
     required this._hideWindow,
     required this._closeWindow,
     this._beforeQuit,
+    this._onSelectPowerMode,
+    this._onSetBatteryConservation,
+    this._onSetRapidCharging,
+    this._onAboutToShow,
   });
 
   final Future<void> Function()? _beforeQuit;
@@ -23,12 +29,21 @@ class AppWindowTray with WindowListener {
   final Future<void> Function() _presentWindow;
   final Future<void> Function() _hideWindow;
   final Future<void> Function() _closeWindow;
+  final void Function(PowerMode mode)? _onSelectPowerMode;
+  final void Function(bool enabled)? _onSetBatteryConservation;
+  final void Function(bool enabled)? _onSetRapidCharging;
+  final Future<bool> Function(int menuId)? _onAboutToShow;
   StreamSubscription<TrayRegistration>? _changes;
+  TrayQuickActionsSnapshot _quickActions =
+      const TrayQuickActionsSnapshot.empty();
   bool _hidden = false;
+  bool _started = false;
+  bool _disposed = false;
   bool _quitting = false;
 
   Future<void> start({required bool startHidden}) async {
     _hidden = startHidden;
+    _started = true;
     final firstHost = Completer<void>();
     _changes = _tray.changes.listen((state) {
       if (state == TrayRegistration.hosted) {
@@ -38,10 +53,8 @@ class AppWindowTray with WindowListener {
       }
     });
     final started = _tray.start(
-      menu: [
-        TrayMenuItem(id: 1, label: 'Open', enabled: true, onActivate: _open),
-        TrayMenuItem(id: 2, label: 'Quit', enabled: true, onActivate: _quit),
-      ],
+      menu: _buildMenu(),
+      onAboutToShow: _onAboutToShow,
     );
     if (!startHidden) return started;
     // Plasma may start its tray host after the desktop starts login apps.
@@ -51,6 +64,30 @@ class AppWindowTray with WindowListener {
     );
     if (_tray.state != TrayRegistration.hosted) await _restoreWindow();
   }
+
+  /// Replaces the tray menu when the confirmed quick-action state changes.
+  Future<void> updateQuickActions(TrayQuickActionsSnapshot snapshot) async {
+    if (_quitting || _disposed || snapshot == _quickActions) return;
+    _quickActions = snapshot;
+    if (!_started) return;
+    try {
+      await _tray.updateMenu(_buildMenu());
+    } catch (error) {
+      debugPrint('Could not update the desktop tray menu: $error');
+    }
+  }
+
+  /// Shows and focuses the main window, e.g. to display a tray action failure.
+  Future<void> presentWindow() => _presentAppWindow();
+
+  List<TrayMenuItem> _buildMenu() => buildTrayMenuItems(
+    snapshot: _quickActions,
+    onOpen: _open,
+    onQuit: _quit,
+    onSelectPowerMode: _onSelectPowerMode,
+    onSetBatteryConservation: _onSetBatteryConservation,
+    onSetRapidCharging: _onSetRapidCharging,
+  );
 
   @override
   void onWindowFocus() => _hidden = false;
@@ -111,6 +148,8 @@ class AppWindowTray with WindowListener {
   }
 
   Future<void> _dispose() async {
+    if (_disposed) return;
+    _disposed = true;
     try {
       await _changes?.cancel();
       await _tray.dispose();

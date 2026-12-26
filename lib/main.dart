@@ -17,10 +17,13 @@ import 'features/dashboard/repository/dashboard_readings_store.dart';
 import 'features/lighting/providers/lighting_provider.dart';
 import 'features/lighting/repository/keyboard_brightness_schedule_store.dart';
 import 'features/lighting/repository/keyboard_idle_store.dart';
+import 'features/navigation/bloc/navigation_event.dart';
+import 'features/navigation/providers/navigation_provider.dart';
 import 'features/navigation/view/navigation_shell.dart';
 import 'features/platform_surfaces/tray/app_window_tray.dart';
 import 'features/platform_surfaces/tray/dbus_tray_transport.dart';
 import 'features/platform_surfaces/tray/platform_tray.dart';
+import 'features/platform_surfaces/tray/tray_quick_actions.dart';
 import 'features/sensors/repository/package_power_preferences.dart';
 import 'features/settings/providers/settings_provider.dart';
 import 'features/settings/repository/appearance_store.dart';
@@ -99,12 +102,28 @@ Future<AppWindowTray> _configureWindowTray(
   ProviderContainer container,
   StreamSubscription<bool> windowChanges,
 ) async {
-  final tray = AppWindowTray(
+  late final AppWindowTray tray;
+  final quickActions = TrayQuickActionsBridge(
+    container: container,
+    onSnapshotChanged: (snapshot) => tray.updateQuickActions(snapshot),
+    onActionFailed: (section) async {
+      container
+          .read(navigationBlocProvider.bloc)
+          .add(NavigationSectionSelected(section));
+      await tray.presentWindow();
+    },
+  );
+  tray = AppWindowTray(
     tray: PlatformTray(DBusTrayTransport()),
     showWindow: window.show,
     presentWindow: windowManager.focus,
     hideWindow: window.hide,
+    onSelectPowerMode: quickActions.selectPowerMode,
+    onSetBatteryConservation: quickActions.setBatteryConservation,
+    onSetRapidCharging: quickActions.setRapidCharging,
+    onAboutToShow: quickActions.refreshBeforeShow,
     beforeQuit: () async {
+      quickActions.dispose();
       if (container.read(rgbLightingBlocProvider.exists)) {
         await container.read(rgbLightingBlocProvider.bloc).prepareToQuit();
       }
@@ -114,6 +133,7 @@ Future<AppWindowTray> _configureWindowTray(
       await windowChanges.cancel();
     },
   );
+  quickActions.start();
   await windowManager.ensureInitialized();
   windowManager.addListener(tray);
   await windowManager.setPreventClose(true);

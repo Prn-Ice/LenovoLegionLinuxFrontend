@@ -41,9 +41,10 @@ establish real-device support.
   PL1/PL2 defaults and readable `gpu_ppab_powerlimit` (`20` W), but complete
   firmware-backed defaults for every limit remain unresolved before offering
   restoration.
-- **Desktop OSD and notifications:** the tray and **Start at login** are
-  connected and verified in daily use. Connect the existing on-screen display
-  (OSD) and desktop notification components
+- **Desktop OSD and notifications:** the tray, **Start at login**, and tray
+  quick actions (power mode, battery conservation, and rapid charging) are
+  connected; quick actions need a live desktop click-through check. Connect the
+  existing on-screen display (OSD) and desktop notification components
   ([desktop integrations](docs/platform-surfaces.md)) to confirmed app state and
   saved preferences.
 - **Boot logo hardware verification:** record applying a boot logo, restoring

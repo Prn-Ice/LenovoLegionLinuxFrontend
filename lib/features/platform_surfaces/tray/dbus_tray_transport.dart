@@ -37,7 +37,8 @@ class DBusTrayTransport implements TrayTransport {
   );
 
   @override
-  Future<void> open() async {
+  Future<void> open({Future<bool> Function(int id)? onAboutToShow}) async {
+    _menu.onAboutToShow = onAboutToShow;
     _subscription = _client.nameOwnerChanged.listen(
       (event) {
         if (_closed) return;
@@ -134,6 +135,7 @@ class DBusTrayTransport implements TrayTransport {
     _closed = true;
     await _subscription?.cancel();
     await _hostSubscription?.cancel();
+    _menu.onAboutToShow = null;
     await _client.close();
     await _changes.close();
     await _hostChanges.close();
@@ -195,6 +197,7 @@ class _Menu extends DBusObject {
   List<TrayMenuItem> _items = [
     TrayMenuItem(id: 1, label: 'Status unavailable'),
   ];
+  Future<bool> Function(int id)? onAboutToShow;
   int _revision = 0;
 
   Future<void> update(List<TrayMenuItem> items) async {
@@ -203,11 +206,6 @@ class _Menu extends DBusObject {
       for (final item in entries) {
         if (!ids.add(item.id) || item.id < 1) {
           throw ArgumentError('Menu IDs must be unique positive integers');
-        }
-        if (item.toggleType != null &&
-            item.toggleType != 'radio' &&
-            item.toggleType != 'checkmark') {
-          throw ArgumentError('Invalid toggle type');
         }
         validate(item.children);
       }
@@ -232,15 +230,18 @@ class _Menu extends DBusObject {
   }
 
   Map<String, DBusValue> itemProperties(TrayMenuItem item, List<String> names) {
-    final values = <String, DBusValue>{
-      'label': DBusString(item.label),
-      'enabled': DBusBoolean(item.enabled),
-      if (item.children.isNotEmpty) 'children-display': DBusString('submenu'),
-      if (item.toggleType != null && item.checked != null)
-        'toggle-type': DBusString(item.toggleType!),
-      if (item.toggleType != null && item.checked != null)
-        'toggle-state': DBusInt32(item.checked! ? 1 : 0),
-    };
+    final values = item.isSeparator
+        ? <String, DBusValue>{'type': DBusString('separator')}
+        : <String, DBusValue>{
+            'label': DBusString(item.label),
+            'enabled': DBusBoolean(item.enabled),
+            if (item.children.isNotEmpty)
+              'children-display': DBusString('submenu'),
+            if (item.toggleType != null && item.checked != null)
+              'toggle-type': DBusString(item.toggleType!.wireValue),
+            if (item.toggleType != null && item.checked != null)
+              'toggle-state': DBusInt32(item.checked! ? 1 : 0),
+          };
     if (names.isEmpty) return values;
     return Map.fromEntries(
       values.entries.where((entry) => names.contains(entry.key)),
@@ -355,7 +356,16 @@ class _Menu extends DBusObject {
       if (id != 0 && find(id) == null) {
         return DBusMethodErrorResponse.invalidArgs();
       }
-      return DBusMethodSuccessResponse([DBusBoolean(false)]);
+      var needUpdate = false;
+      final callback = onAboutToShow;
+      if (callback != null) {
+        try {
+          needUpdate = await callback(id);
+        } catch (_) {
+          needUpdate = false;
+        }
+      }
+      return DBusMethodSuccessResponse([DBusBoolean(needUpdate)]);
     }
     return DBusMethodErrorResponse.unknownMethod();
   }
