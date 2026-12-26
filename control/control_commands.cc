@@ -145,10 +145,10 @@ Command PresetCommand(const std::string &preset) {
 }
 
 // Every command that host CLI qualification expects the installed
-// legion_cli --help output to advertise.
+// legion_cli --help output to advertise. graphics-mode is detected as an
+// optional command so upstream legion_cli works for all other controls.
 std::vector<std::string> InteractiveCliCommands() {
   std::vector<std::string> commands = {"set-feature",
-                                       "graphics-mode",
                                        "boot-logo",
                                        "fancurve-write-preset-to-hw",
                                        "fancurve-write-current-preset-to-hw",

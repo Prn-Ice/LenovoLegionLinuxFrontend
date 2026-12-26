@@ -125,8 +125,105 @@ void main() {
     ).readFanCurve();
     expect(curve?.fan1MaxRpm, 10000);
     expect(curve?.fan2MaxRpm, 9000);
-    expect(curve?.points.first.fan1Rpm, closeTo(784, 1));
+    expect(curve?.points.first.fan1Rpm, 800);
   });
+
+  test(
+    'reads a 9-point EC curve ending at 127 C with 100-RPM steps and minifancurve',
+    () async {
+      final platform = Directory('${root.path}/platform/legion')
+        ..createSync(recursive: true);
+      final controller = Directory('${controllerRoot.path}/hwmon0')
+        ..createSync();
+      File('${platform.path}/fancurve_speed_unit').writeAsStringSync('rpm\n');
+      File('${controller.path}/fan1_max').writeAsStringSync('4500\n');
+      File('${controller.path}/fan2_max').writeAsStringSync('4500\n');
+      File('${controller.path}/minifancurve').writeAsStringSync('0\n');
+      File('${controller.path}/auto_points_size').writeAsStringSync('9\n');
+      for (var i = 1; i <= 9; i++) {
+        final upper = i == 9 ? 127 : 40 + i * 6;
+        final lower = i == 1 ? 0 : upper - 4;
+        final values = <String, int>{
+          'pwm1_auto_point${i}_pwm': i == 5 ? 130 : i * 25,
+          'pwm2_auto_point${i}_pwm': i == 5 ? 130 : i * 25,
+          'pwm1_auto_point${i}_temp_hyst': lower,
+          'pwm1_auto_point${i}_temp': upper,
+          'pwm2_auto_point${i}_temp_hyst': lower,
+          'pwm2_auto_point${i}_temp': upper,
+          'pwm3_auto_point${i}_temp_hyst': lower,
+          'pwm3_auto_point${i}_temp': upper,
+          'pwm1_auto_point${i}_accel': 2,
+          'pwm1_auto_point${i}_decel': 2,
+        };
+        for (final entry in values.entries) {
+          File('${controller.path}/${entry.key}')
+              .writeAsStringSync('${entry.value}\n');
+        }
+      }
+      final curve = await LegionSysfsService(
+        hwmonRoot: hwmonRoot.path,
+        sysRoot: root.path,
+        fanHwmonRoot: controllerRoot.path,
+        legionPlatformRoots: [platform.path],
+      ).readFanCurve();
+      expect(curve, isNotNull);
+      expect(curve!.points, hasLength(9));
+      expect(curve.activePointCount, 9);
+      expect(curve.speedUnit, FanSpeedUnit.rpm);
+      expect(curve.points[4].fan1Rpm, 2300);
+      expect(curve.points[4].fan2Rpm, 2300);
+      expect(curve.points.last.cpuUpperTemp, 127);
+      expect(curve.points.last.gpuUpperTemp, 127);
+      expect(curve.points.last.icUpperTemp, 127);
+      expect(curve.enableMiniFanCurve, isFalse);
+      expect(curve.canEdit, isTrue);
+    },
+  );
+
+  test(
+    'trims trailing empty slot without auto_points_size and rejects >127 C',
+    () async {
+      final controller = Directory('${controllerRoot.path}/hwmon0')
+        ..createSync();
+      File('${controller.path}/fan1_max').writeAsStringSync('4500\n');
+      File('${controller.path}/fan2_max').writeAsStringSync('4500\n');
+      for (var i = 1; i <= 10; i++) {
+        final empty = i == 10;
+        final upper = empty ? 0 : (i == 9 ? 127 : 40 + i * 6);
+        final lower = empty ? 0 : (i == 1 ? 0 : upper - 4);
+        final values = <String, int>{
+          'pwm1_auto_point${i}_pwm': empty ? 0 : i * 25,
+          'pwm2_auto_point${i}_pwm': empty ? 0 : i * 25,
+          'pwm1_auto_point${i}_temp_hyst': lower,
+          'pwm1_auto_point${i}_temp': upper,
+          'pwm2_auto_point${i}_temp_hyst': lower,
+          'pwm2_auto_point${i}_temp': upper,
+          'pwm3_auto_point${i}_temp_hyst': lower,
+          'pwm3_auto_point${i}_temp': upper,
+          'pwm1_auto_point${i}_accel': 2,
+          'pwm1_auto_point${i}_decel': 2,
+        };
+        for (final entry in values.entries) {
+          File('${controller.path}/${entry.key}')
+              .writeAsStringSync('${entry.value}\n');
+        }
+      }
+      final service = LegionSysfsService(
+        hwmonRoot: hwmonRoot.path,
+        sysRoot: root.path,
+        fanHwmonRoot: controllerRoot.path,
+      );
+      final trimmed = await service.readFanCurve();
+      expect(trimmed, isNotNull);
+      expect(trimmed!.points, hasLength(9));
+      expect(trimmed.activePointCount, 9);
+      expect(trimmed.points.last.cpuUpperTemp, 127);
+
+      File('${controller.path}/pwm1_auto_point9_temp')
+          .writeAsStringSync('128\n');
+      expect(await service.readFanCurve(), isNull);
+    },
+  );
 
   test(
     'rejects an incomplete curve instead of rendering partial controls',

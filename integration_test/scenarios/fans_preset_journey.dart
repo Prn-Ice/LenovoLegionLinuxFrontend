@@ -40,8 +40,8 @@ void main() {
       () => performancePreset.evaluate().isNotEmpty,
       description: 'Aggressive fan preset option',
     );
-    expect(find.text('9%  ·  941 RPM'), findsNothing);
-    expect(find.text('8%  ·  784 RPM'), findsOneWidget);
+    expect(find.text('10%  ·  1000 RPM'), findsNothing);
+    expect(find.text('8%  ·  800 RPM'), findsOneWidget);
 
     await tester.tap(performancePreset);
     await tester.pump();
@@ -50,7 +50,7 @@ void main() {
       tester,
       () =>
           app.fanPresetWrites.contains(ControlFanPreset.performanceAc) &&
-          find.text('9%  ·  941 RPM').evaluate().isNotEmpty,
+          find.text('10%  ·  1000 RPM').evaluate().isNotEmpty,
       description: 'applied curve values reloaded by the Fans page',
     );
 

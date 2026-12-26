@@ -527,6 +527,83 @@ void main() {
       isNull,
     );
   });
+
+  testWidgets('supports 9-point EC curves up to 127 C and keeps scale dirty', (
+    tester,
+  ) async {
+    final ecCurve = FanCurve(
+      name: 'ec-127',
+      fan1MaxRpm: 4500,
+      fan2MaxRpm: 4500,
+      points: List.generate(9, (index) {
+        final upper = index == 8 ? 127 : 40 + index * 6;
+        final lower = index == 0 ? 0 : (index == 8 ? 85 : upper - 4);
+        return FanCurvePoint(
+          fan1Rpm: 500 + index * 400,
+          fan2Rpm: 500 + index * 400,
+          cpuLowerTemp: lower,
+          cpuUpperTemp: upper,
+          gpuLowerTemp: lower,
+          gpuUpperTemp: upper,
+          icLowerTemp: lower,
+          icUpperTemp: upper,
+          accel: 2,
+          decel: 2,
+        );
+      }),
+    );
+    FanCurvePoint? changedPoint;
+    await _pumpEditor(
+      tester,
+      width: 800,
+      curve: ecCurve,
+      dirty: true,
+      onPointChanged: (_, point) => changedPoint = point,
+    );
+    expect(tester.takeException(), isNull);
+
+    await _expandPreciseControls(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('fan-point-selector')),
+        matching: find.text('9'),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('127°C'), findsWidgets);
+    expect(
+      tester
+          .widget<Slider>(find.byKey(const ValueKey('fan-temperature-slider')))
+          .max,
+      127,
+    );
+
+    final plot = find.byKey(const ValueKey('fan-curve-chart-plot'));
+    final origin = tester.getTopLeft(plot);
+    final size = tester.getSize(plot);
+    final gesture = await tester.startGesture(
+      origin + Offset(size.width - 1, size.height * 0.2),
+    );
+    await gesture.moveTo(origin + Offset(size.width - 1, size.height * 0.1));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    expect(changedPoint?.cpuUpperTemp, 127);
+    expect(changedPoint?.fan1Rpm, greaterThan(ecCurve.points.last.fan1Rpm!));
+
+    final slider = tester.widget<Slider>(
+      find.byKey(const ValueKey('fan-temperature-slider')),
+    );
+    slider.onChanged!(95);
+    await tester.pump();
+    expect(changedPoint?.cpuUpperTemp, 95);
+    expect(
+      tester
+          .widget<Slider>(find.byKey(const ValueKey('fan-temperature-slider')))
+          .max,
+      127,
+    );
+  });
 }
 
 Future<void> _pumpEditor(

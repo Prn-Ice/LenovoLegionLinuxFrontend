@@ -228,15 +228,15 @@ Future<FanCurve> _edit(WidgetTester tester, FanCurve original) async {
     original.points.first.copyWith(
       cpuUpperTemp: 40,
       gpuUpperTemp: 42,
-      fan1Rpm: 1569,
-      fan2Rpm: 1412,
+      fan1Rpm: 1600,
+      fan2Rpm: 1500,
     ),
   );
   expect(_state(tester).fanCurve, expected);
   expect(_state(tester).authoritativeFanCurve, original);
   expect(_state(tester).fanCurveDirty, isTrue);
   expect(find.text('42°C'), findsOneWidget);
-  expect(find.text('16%  ·  1412 RPM'), findsOneWidget);
+  expect(find.text('17%  ·  1500 RPM'), findsOneWidget);
   return expected;
 }
 
@@ -295,10 +295,10 @@ Future<void> _expectApplied(
   expect(_state(tester).errorMessage, isNull);
   await tester.pumpAndSettle();
   expect(find.text('42°C'), findsOneWidget);
-  expect(find.text('16%  ·  1412 RPM'), findsOneWidget);
+  expect(find.text('17%  ·  1500 RPM'), findsOneWidget);
   await _tap(tester, find.byKey(const ValueKey('fan-channel-cpu')));
   expect(find.text('40°C'), findsOneWidget);
-  expect(find.text('16%  ·  1569 RPM'), findsOneWidget);
+  expect(find.text('16%  ·  1600 RPM'), findsOneWidget);
   expect(find.text('No unsaved curve changes.'), findsOneWidget);
   expect(tester.widget<FilledButton>(_save).onPressed, isNull);
   _expectNoOtherWrites(app);
