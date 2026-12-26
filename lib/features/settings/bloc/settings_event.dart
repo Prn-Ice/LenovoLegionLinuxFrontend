@@ -22,6 +22,13 @@ final class BackgroundTelemetryChanged extends SettingsEvent {
   List<Object?> get props => [enabled];
 }
 
+final class DesktopNotificationsChanged extends SettingsEvent {
+  const DesktopNotificationsChanged(this.enabled);
+  final bool enabled;
+  @override
+  List<Object?> get props => [enabled];
+}
+
 final class LoginStartChanged extends SettingsEvent {
   const LoginStartChanged(this.enabled);
   final bool enabled;

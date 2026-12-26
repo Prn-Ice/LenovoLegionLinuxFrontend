@@ -46,7 +46,8 @@ import '../bloc/navigation_event.dart';
 import '../models/app_section.dart';
 import '../models/nav_entry.dart';
 import '../models/settings_refresh_targets.dart';
-import '../providers/navigation_provider.dart';
+import '../../navigation/providers/navigation_provider.dart';
+import '../../platform_surfaces/notifications/desktop_notifications_provider.dart';
 
 const _pageColor = Color(0xffFAF9F8);
 
@@ -115,6 +116,7 @@ class _NavigationShellState extends ConsumerState<NavigationShell> {
     // History can keep recording after the page that started it closes.
     ref.watch(telemetryPollingProvider);
     ref.watch(automationRuntimeProvider);
+    ref.watch(desktopNotificationsRuntimeProvider);
     final keyboardError =
         ref.watch(automationBlocProvider).config.profiles.isNotEmpty
         ? ref.watch(

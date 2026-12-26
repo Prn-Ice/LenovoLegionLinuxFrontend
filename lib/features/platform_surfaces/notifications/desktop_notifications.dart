@@ -8,16 +8,19 @@ enum NotificationDelivery { sent, suppressed, unavailable, disposed }
 
 /// Sends notifications over the session bus. The first send opens the connection.
 class DesktopNotifications {
-  DesktopNotifications({DBusClient Function()? createClient})
-    : _createClient = createClient ?? DBusClient.session;
+  DesktopNotifications({
+    DBusClient Function()? createClient,
+    this._checkSessionLocked,
+  }) : _createClient = createClient ?? DBusClient.session;
 
   final DBusClient Function() _createClient;
+  final Future<bool> Function(DBusClient client)? _checkSessionLocked;
   DBusClient? _client;
   String? _serverOwner;
   final Map<Type, int> _replacementIds = {};
   Future<void> _pending = Future.value();
   Future<void>? _closing;
-  final Completer<void> _disposeSignal = Completer<void>();
+  Completer<void>? _activeOperation;
   bool _disposed = false;
 
   /// Sends a change when notifications are enabled and the result is out of view.
@@ -40,6 +43,19 @@ class DesktopNotifications {
     if (_disposed) return NotificationDelivery.disposed;
     try {
       final client = _client ??= _createClient();
+      if (_checkSessionLocked != null) {
+        var locked = false;
+        try {
+          locked = await _untilDisposed(_checkSessionLocked(client));
+        } catch (_) {
+          if (_disposed) return NotificationDelivery.disposed;
+          // Missing screensaver services must not block notifications.
+          locked = false;
+        }
+        if (_disposed) return NotificationDelivery.disposed;
+        if (locked) return NotificationDelivery.suppressed;
+      }
+
       // A restarted notification server assigns its own replacement IDs.
       final owner = await _untilDisposed(
         client.getNameOwner('org.freedesktop.Notifications'),
@@ -93,18 +109,45 @@ class DesktopNotifications {
   }
 
   // dbus 0.8.0 close() does not complete outstanding method completers.
-  // Keep their eventual errors observed without waiting for a remote reply.
-  Future<T> _untilDisposed<T>(Future<T> operation) => Future.any([
-    operation,
-    _disposeSignal.future.then<T>((_) => throw StateError('Disposed')),
-  ]);
+  // Use a per-operation signal so completed calls never retain listeners until close().
+  Future<T> _untilDisposed<T>(Future<T> operation) {
+    if (_disposed) {
+      unawaited(operation.then<void>((_) {}, onError: (Object _) {}));
+      return Future<T>.error(StateError('Disposed'));
+    }
+    final cancel = Completer<void>();
+    _activeOperation = cancel;
+    final result = Completer<T>();
+
+    operation.then(
+      (value) {
+        if (!result.isCompleted) result.complete(value);
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!result.isCompleted) result.completeError(error, stack);
+      },
+    );
+    cancel.future.then((_) {
+      if (!result.isCompleted) {
+        result.completeError(StateError('Disposed'));
+      }
+    });
+
+    return result.future.whenComplete(() {
+      if (identical(_activeOperation, cancel)) {
+        _activeOperation = null;
+      }
+    });
+  }
 
   /// Closes the bus connection and cancels queued notifications.
   Future<void> close() => _closing ??= _close();
 
   Future<void> _close() async {
     _disposed = true;
-    _disposeSignal.complete();
+    final active = _activeOperation;
+    _activeOperation = null;
+    if (active != null && !active.isCompleted) active.complete();
     final client = _client;
     _client = null;
     _replacementIds.clear();
@@ -114,6 +157,48 @@ class DesktopNotifications {
       await _pending;
     }
   }
+}
+
+/// Checks whether the desktop screen locker reports an active lock on the
+/// session bus. Checks the freedesktop interface (KDE Plasma) first, then
+/// GNOME Shell's screensaver interface.
+Future<bool> queryDesktopSessionLocked(DBusClient client) async {
+  const endpoints = [
+    (
+      service: 'org.freedesktop.ScreenSaver',
+      path: '/org/freedesktop/ScreenSaver',
+      interface: 'org.freedesktop.ScreenSaver',
+    ),
+    (
+      service: 'org.gnome.ScreenSaver',
+      path: '/org/gnome/ScreenSaver',
+      interface: 'org.gnome.ScreenSaver',
+    ),
+  ];
+
+  for (final endpoint in endpoints) {
+    try {
+      final owner = await client
+          .getNameOwner(endpoint.service)
+          .timeout(const Duration(milliseconds: 500));
+      if (owner == null) continue;
+      final response = await client
+          .callMethod(
+            destination: owner,
+            path: DBusObjectPath(endpoint.path),
+            interface: endpoint.interface,
+            name: 'GetActive',
+            replySignature: DBusSignature('b'),
+            noAutoStart: true,
+          )
+          .timeout(const Duration(milliseconds: 500));
+      if (response.returnValues.single.asBoolean()) return true;
+    } catch (_) {
+      // GNOME returns NotSupported on org.freedesktop.ScreenSaver.GetActive.
+      continue;
+    }
+  }
+  return false;
 }
 
 String _escapeBody(String text) => text

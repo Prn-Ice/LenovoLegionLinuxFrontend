@@ -122,6 +122,14 @@ class SettingsPage extends ConsumerWidget {
               .add(BackgroundTelemetryChanged(enabled)),
         ),
         _SettingsSwitchTile(
+          title: 'Desktop notifications',
+          subtitle: 'Notify when power mode or fan boost changes while Legion is hidden or in the background.',
+          value: state.desktopNotifications,
+          onChanged: (enabled) => ref
+              .read(settingsBlocProvider.bloc)
+              .add(DesktopNotificationsChanged(enabled)),
+        ),
+        _SettingsSwitchTile(
           title: 'CPU power readings',
           subtitle: switch (packagePower) {
             PackagePowerState.enabling => 'Requesting access…',
@@ -377,6 +385,7 @@ class SettingsPage extends ConsumerWidget {
       errorMessage:
           state.loginErrorMessage ??
           state.telemetryErrorMessage ??
+          state.notificationsErrorMessage ??
           state.appearanceErrorMessage ??
           readings.errorMessage ??
           bootLogoState.errorMessage ??
