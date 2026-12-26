@@ -1,15 +1,10 @@
-# Dart scripting benchmark
+# Dart scripting
 
-Use [`tool/packaging/package_release.dart`](../tool/packaging/package_release.dart) and its
-[`release_source`](../tool/packaging/release_source/) operations as the readability benchmark
-for Dart scripts. This is a refactor of the existing release packager, verified
-against its previous implementation. It is a readability example, not a
-performance benchmark.
+Use [`tool/packaging/package_release.dart`](../tool/packaging/package_release.dart) and [`tool/packaging/release_source/`](../tool/packaging/release_source/) as the model for project Dart scripts.
 
-## Make the entrypoint tell the story
+## Keep the entrypoint readable
 
-The release command parses its destination, builds the app, packages matching
-sources, and reports the result:
+`main` should parse inputs, run named domain steps in sequence, keep `await` explicit, and map failures to clear stderr output and exit codes:
 
 ```dart
 Future<void> main(List<String> arguments) async {
@@ -26,113 +21,22 @@ Future<void> main(List<String> arguments) async {
 }
 ```
 
-Keep asynchronous completion visible. Parsing, the successful path, and failure
-status belong in the entrypoint; command arguments and archive mechanics belong
-with the operation that owns them.
-
-## Real before and after
-
-Before this refactor, `buildLinuxRelease` exposed Flutter's command syntax:
-
-```dart
-await _runBuild(root, ['pub', 'get', '--enforce-lockfile']);
-final inputs = await captureReleaseInputs(root);
-await _runBuild(root, ['build', 'linux', '--release', '--no-pub']);
-```
-
-It now names the operations:
-
-```dart
-final flutter = _FlutterBuild(root);
-await flutter.resolveLockedDependencies();
-final inputs = await captureReleaseInputs(root);
-await flutter.buildLinuxRelease();
-```
-
-`_FlutterBuild` owns the Flutter subprocess boundary, its working directory,
-inherited terminal output, and failure handling. Its methods retain the same
-arguments and await the child exit status.
-
-The AppImage packager previously decoded a build record at its call site:
-
-```dart
-final stamp = await recordReleaseBuild(
-  appBundle,
-  (built['inputs'] as Map).cast<String, Object>(),
-  staticHelper: true,
-);
-```
-
-It now receives typed inputs:
-
-```dart
-final stamp = await recordReleaseBuild(
-  appBundle,
-  built.inputs,
-  staticHelper: true,
-);
-```
-
-The same change replaces `(built['inputs'] as Map)['commit']` with
-`built.inputs.commit`, and nested package casts with
-`recordedInputs[entry.key]!.files`. JSON conversion belongs in
-[`build_record.dart`](../tool/packaging/release_source/build_record.dart) and the manifest
-writers. Records without the helper configuration or bundle inventory are
-rejected when decoded, before source pairing.
-
-## Keep details where they belong
+## Group code by responsibility
 
 | File | Responsibility |
 | --- | --- |
-| `package_release.dart` | CLI arguments, build/archive sequence, exit status |
-| `release_source/linux_build.dart` | Flutter commands, notices, built-bundle recording |
-| `release_source/build_record.dart` | Typed source/build records and their JSON representation |
+| `package_release.dart` | CLI arguments, top-level build/archive sequence, exit status |
+| `release_source/linux_build.dart` | Flutter subprocess boundary, notices, built-bundle inventory |
+| `release_source/build_record.dart` | Typed source/build records and JSON serialization |
 | `release_source/source_inputs.dart` | Git state, resolved runtime packages, SDK provenance |
-| `release_source/source_archive.dart` | Verify source pairing, stage sources, write manifests, clean up |
-| `release_source/source_files.dart` | Copy files, preserve modes/links, inventory checksums, run archive tools |
-| `release_source/rebuild_instructions.dart` | Rebuild instructions shipped in the source archive |
+| `release_source/source_archive.dart` | Source pairing checks, staging, manifests, cleanup |
+| `release_source/source_files.dart` | File copying, permissions, symlinks, checksums, `tar` calls |
+| `release_source/rebuild_instructions.dart` | `REBUILD.md` template shipped in the archive |
 
-Apply this standard to new and revised scripts:
+## Guidelines for scripts
 
-- Use descriptive names for operations, arguments, values, and failures.
-- Pass typed records, files, and directories between operations. Decode external
-  data at its boundary; keep nested casts out of the workflow.
-- Use enums for named choices. Convert them to command or protocol strings at
-  the external boundary.
-- Extract a real responsibility: a CLI boundary, a repeated contract, or a
-  cohesive set of file operations. A short script may need no extra file.
-- Keep reusable mechanics in responsibility-named files. Avoid a generic
-  `utils` folder, one-method forwarding layers, and a script framework.
-- Preserve validation, authorization, timeouts, exit status, cleanup, and the
-  order in which inputs are recorded and verified.
-- Keep hardware changes behind the existing service/authorization boundary.
-  Readability work is not permission to run hardware diagnostics.
-
-## Verification
-
-The focused release, Debian, AppImage, release-workflow, and CI-selection suites
-passed 113 tests. The full suite passed 888 tests and skipped 28. Analysis passed.
-A separate comparison ran the old packager at
-`fae4d59` and this implementation against the same synthetic Git checkout,
-dependency files, symlink, executable mode, binary/helper files, and runtime
-source input. Records, manifests, and compressed archive bytes matched for both
-ordinary and static-helper records. The fixture files were chosen to exercise
-source pairing and archive preservation without compiling or running hardware
-code; they are not production binaries.
-
-The existing tests still reject changed source inputs, a changed binary or
-helper, a non-executable helper, external links, and untracked app source. Added
-checks cover serialized build records, the static-helper rebuild recipe, CLI
-failure status, destination paths, and CI selection for the moved code.
-
-The standard command also passed on NixOS at `dd2984b`:
-
-```sh
-nix develop --command bash tool/packaging/package_release.sh \
-  --output build/release/legion-frontend-source.tar.gz
-```
-
-It built the Linux release bundle and wrote its matching source archive.
-
-These fixture checks do not qualify a newly built AppImage or Debian package.
-Hosted packaging and acceptance checks remain the release requirement.
+- Name operations, parameters, and errors for what they mean, not how shell flags spell them.
+- Decode JSON and external process output at the boundary, passing typed records, `File`s, and `Directory`s between steps instead of raw `Map` casts.
+- Use Dart enums for named choices and convert to CLI or protocol strings at the subprocess boundary.
+- Split files only for real responsibilities (such as a subprocess wrapper or archive staging). Short scripts can stay in one file—avoid `utils` grab-bags, one-line forwarding wrappers, or custom CLI frameworks.
+- Preserve input validation, timeouts, exit codes, temporary-directory cleanup, and the existing `LegionControlClient` hardware boundary.
