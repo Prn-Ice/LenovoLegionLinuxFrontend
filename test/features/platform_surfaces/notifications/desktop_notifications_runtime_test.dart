@@ -23,7 +23,7 @@ import 'package:legion_frontend/features/settings/repository/desktop_notificatio
 import 'package:mocktail/mocktail.dart';
 
 class _FakeBus extends Fake implements DBusClient {
-  final bodies = <String>[];
+  final messages = <({String summary, String body})>[];
   int closes = 0;
 
   @override
@@ -41,7 +41,10 @@ class _FakeBus extends Fake implements DBusClient {
     bool noAutoStart = false,
     bool allowInteractiveAuthorization = false,
   }) async {
-    bodies.add((values.elementAt(4) as DBusString).value);
+    messages.add((
+      summary: (values.elementAt(3) as DBusString).value,
+      body: (values.elementAt(4) as DBusString).value,
+    ));
     return DBusMethodSuccessResponse([const DBusUint32(1)]);
   }
 
@@ -102,117 +105,121 @@ Future<void> _pumpQueue() async {
 }
 
 void main() {
-  test(
-    'runtime stays idle when disabled and sends only confirmed hidden transitions when enabled',
-    () async {
-      final bus = _FakeBus();
-      final powerRepo = _FakePowerRepo();
-      final fansRepo = _FakeFansRepo();
-      final box = _MockPreferencesBox();
-      when(() => box.get('desktopNotifications')).thenReturn(false);
-      when(() => box.put('desktopNotifications', any()))
-          .thenAnswer((_) async {});
+  test('runtime stays idle when disabled and sends only confirmed hidden transitions when enabled', () async {
+    final bus = _FakeBus();
+    final powerRepo = _FakePowerRepo();
+    final fansRepo = _FakeFansRepo();
+    final box = _MockPreferencesBox();
+    when(() => box.get('desktopNotifications')).thenReturn(false);
+    when(() => box.put('desktopNotifications', any())).thenAnswer((_) async {});
 
-      final container = ProviderContainer(
-        overrides: [
-          desktopNotificationsStoreProvider.overrideWithValue(
-            DesktopNotificationsStore(box),
+    final container = ProviderContainer(
+      overrides: [
+        desktopNotificationsStoreProvider.overrideWithValue(
+          DesktopNotificationsStore(box),
+        ),
+        desktopNotificationsProvider.overrideWith((ref) {
+          final service = DesktopNotifications(
+            createClient: () => bus,
+            checkSessionLocked: (_) async => false,
+          );
+          ref.onDispose(service.close);
+          return service;
+        }),
+        powerRepositoryProvider.overrideWithValue(powerRepo),
+        fansRepositoryProvider.overrideWithValue(fansRepo),
+        powerBlocProvider.overrideWith(
+          (ref) => PowerBloc(
+            repository: powerRepo,
+            polling: ref.watch(windowPollingProvider),
+            pollInterval: const Duration(days: 1),
           ),
-          desktopNotificationsProvider.overrideWith((ref) {
-            final service = DesktopNotifications(
-              createClient: () => bus,
-              checkSessionLocked: (_) async => false,
-            );
-            ref.onDispose(service.close);
-            return service;
-          }),
-          powerRepositoryProvider.overrideWithValue(powerRepo),
-          fansRepositoryProvider.overrideWithValue(fansRepo),
-          powerBlocProvider.overrideWith(
-            (ref) => PowerBloc(
-              repository: powerRepo,
-              polling: ref.watch(windowPollingProvider),
-              pollInterval: const Duration(days: 1),
-            ),
+        ),
+        fansBlocProvider.overrideWith(
+          (ref) => FansBloc(
+            repository: fansRepo,
+            polling: ref.watch(windowPollingProvider),
+            pollInterval: const Duration(days: 1),
           ),
-          fansBlocProvider.overrideWith(
-            (ref) => FansBloc(
-              repository: fansRepo,
-              polling: ref.watch(windowPollingProvider),
-              pollInterval: const Duration(days: 1),
-            ),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
 
-      container.read(windowVisibleProvider.notifier).setVisible(false);
-      final runtimeSub = container.listen(
-        desktopNotificationsRuntimeProvider,
-        (_, _) {},
-      );
-      addTearDown(runtimeSub.close);
-      await _pumpQueue();
-      expect(bus.bodies, isEmpty);
+    container.read(windowVisibleProvider.notifier).setVisible(false);
+    final runtimeSub = container.listen(
+      desktopNotificationsRuntimeProvider,
+      (_, _) {},
+    );
+    addTearDown(runtimeSub.close);
+    await _pumpQueue();
+    expect(bus.messages, isEmpty);
 
-      // Enable notifications and load initial state: must not announce initial values.
-      container
-          .read(settingsBlocProvider.bloc)
-          .add(const DesktopNotificationsChanged(true));
-      await _pumpQueue();
-      container.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
-      container.read(fansBlocProvider.bloc).add(const FansRefreshRequested());
-      await _pumpQueue();
-      expect(bus.bodies, isEmpty);
+    // Enable notifications and load initial state: must not announce initial values.
+    container
+        .read(settingsBlocProvider.bloc)
+        .add(const DesktopNotificationsChanged(true));
+    await _pumpQueue();
+    container.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
+    container.read(fansBlocProvider.bloc).add(const FansRefreshRequested());
+    await _pumpQueue();
+    expect(bus.messages, isEmpty);
 
-      // Confirmed power-mode change while hidden sends a notification.
-      powerRepo.snapshot = const PowerSnapshot(
-        currentMode: PowerMode('low-power'),
-        availableModes: [PowerMode('low-power'), PowerMode('balanced')],
-        powerLimits: [],
-        cpuOverclockEnabled: null,
-        gpuOverclockEnabled: null,
-        onPowerSupply: true,
-      );
-      container.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
-      await _pumpQueue();
-      expect(bus.bodies, ['Power mode: Quiet']);
+    // Confirmed power-mode change while hidden sends a notification.
+    powerRepo.snapshot = const PowerSnapshot(
+      currentMode: PowerMode('low-power'),
+      availableModes: [PowerMode('low-power'), PowerMode('balanced')],
+      powerLimits: [],
+      cpuOverclockEnabled: null,
+      gpuOverclockEnabled: null,
+      onPowerSupply: true,
+    );
+    container.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
+    await _pumpQueue();
+    const quietMessage = (
+      summary: 'Power mode: Quiet',
+      body: 'Keeps heat, noise, and power use low.',
+    );
+    expect(bus.messages, [quietMessage]);
 
-      // Error state does not send a notification.
-      powerRepo.loadError = const AppFailure('read failed');
-      container.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
-      await _pumpQueue();
-      expect(bus.bodies, ['Power mode: Quiet']);
-      powerRepo.loadError = null;
+    // Error state does not send a notification.
+    powerRepo.loadError = const AppFailure('read failed');
+    container.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
+    await _pumpQueue();
+    expect(bus.messages, [quietMessage]);
+    powerRepo.loadError = null;
 
-      // Confirmed fan-boost change while hidden sends a notification.
-      fansRepo.snapshot = const FansSnapshot(
-        platformProfile: 'low-power',
-        onPowerSupply: true,
-        recommendedPreset: null,
-        availablePresets: [],
-        miniFanCurveEnabled: null,
-        lockFanControllerEnabled: null,
-        maximumFanSpeedEnabled: true,
-        fanCurve: null,
-      );
-      container.read(fansBlocProvider.bloc).add(const FansRefreshRequested());
-      await _pumpQueue();
-      expect(bus.bodies, ['Power mode: Quiet', 'Fan boost enabled']);
+    // Confirmed fan-boost change while hidden sends a notification.
+    fansRepo.snapshot = const FansSnapshot(
+      platformProfile: 'low-power',
+      onPowerSupply: true,
+      recommendedPreset: null,
+      availablePresets: [],
+      miniFanCurveEnabled: null,
+      lockFanControllerEnabled: null,
+      maximumFanSpeedEnabled: true,
+      fanCurve: null,
+    );
+    container.read(fansBlocProvider.bloc).add(const FansRefreshRequested());
+    await _pumpQueue();
+    const fanBoostMessage = (
+      summary: 'Fan boost enabled',
+      body: 'Fans run at maximum speed.',
+    );
+    expect(bus.messages, [quietMessage, fanBoostMessage]);
 
-      // Change while window is visible is suppressed.
-      container.read(windowVisibleProvider.notifier).setVisible(true);
-      powerRepo.snapshot = const PowerSnapshot(
-        currentMode: PowerMode('balanced'),
-        availableModes: [PowerMode('low-power'), PowerMode('balanced')],
-        powerLimits: [],
-        cpuOverclockEnabled: null,
-        gpuOverclockEnabled: null,
-        onPowerSupply: true,
-      );
-      container.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
-      await _pumpQueue();
-      expect(bus.bodies, ['Power mode: Quiet', 'Fan boost enabled']);
-    },
-  );
+    // Change while window is visible is suppressed.
+    container.read(windowVisibleProvider.notifier).setVisible(true);
+    powerRepo.snapshot = const PowerSnapshot(
+      currentMode: PowerMode('balanced'),
+      availableModes: [PowerMode('low-power'), PowerMode('balanced')],
+      powerLimits: [],
+      cpuOverclockEnabled: null,
+      gpuOverclockEnabled: null,
+      onPowerSupply: true,
+    );
+    container.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
+    await _pumpQueue();
+    expect(bus.messages, [quietMessage, fanBoostMessage]);
+  });
 }
