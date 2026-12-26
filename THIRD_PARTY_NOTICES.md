@@ -21,12 +21,12 @@ header credits Cooper Hall (geobot19), 17 Apr 2022. OpenRGB's
 contains the GNU GPL version 2 text; the file-level declarations grant the
 option of later versions.
 
-The Dart ports were modified locally. Git history records the Gen 7/8 encoder
+Local commits modified the Dart ports. Git history records the Gen 7/8 encoder
 port (`ac37a83`) and the LED-table port (`df37f3a`) on 2026-06-22. The map converts
 upstream LED entries into name/value pairs.
 The encoder ports packet construction from the C++ HID driver; local changes
 include power limiting, white balance, and protocol updates through 2026-08-29
-(`21ceffa`). Attribution notices were added on 2026-11-04 without changing behavior.
+(`21ceffa`). A 2026-11-04 update added attribution notices without changing behavior.
 
 History does not record an upstream checkout hash. A dated comparison found the
 three files above byte-identical at pre-port commit
@@ -59,8 +59,9 @@ credited to Chris M (Dr_No), 25 Jan 2022, `GPL-2.0-or-later`.
   Yaru 11.0.0's theme/widgets are MPL-2.0; its GPLv3 scripts are development tools.
   Font subsetting during a Flutter build can modify icon-font binaries.
 - The nine screenshots under `inspiration/` entered Git in the 2026-03-09
-  snapshots (`dffdabe`, `db41538`), and reappear in `e18a8b0`. No source URL,
-  capture-author statement, permission, or PNG attribution metadata was found.
+  snapshots (`dffdabe`, `db41538`), and reappear in `e18a8b0`. Inspection found
+  no source URL, capture-author statement, permission, or PNG attribution
+  metadata.
   Toolkit captures show version 2.31.0.0; the
   [upstream project has a GPLv3 license](https://github.com/BartoszCichecki/LenovoLegionToolkit/blob/63c173024495bae37283e247f11953a09f79ba11/LICENSE),
   but the repository does not identify who made these captures or record
@@ -77,8 +78,8 @@ credited to Chris M (Dr_No), 25 Jan 2022, `GPL-2.0-or-later`.
 `flutter build linux --release` keeps Flutter's generated
 `data/flutter_assets/NOTICES.Z` and installs this notice, the project license,
 vendor attribution, and nested font/native licenses under
-`share/licenses/legion_frontend/`. Full notice text is copied from the resolved
-dependencies and SDK, without replacing their original notices.
+`share/licenses/legion_frontend/`. The build copies full notice text from the
+resolved dependencies and SDK without replacing their original notices.
 
 Flutter collects package-root `LICENSE`/`NOTICES` files, including development
 dependencies, and engine notices. `tool/packaging/bundle_notices.dart` records which packages
