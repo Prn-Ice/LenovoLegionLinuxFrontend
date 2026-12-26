@@ -196,7 +196,7 @@ void main() {
   );
 
   blocTest<DgpuBloc, DgpuState>(
-    'keeps the graphics consequence when authoritative reload also fails',
+    'keeps the graphics consequence and clears stale status when authoritative reload fails',
     build: () {
       when(() => repo.setGraphicsMode(GraphicsMode.hybridIgpuOnly)).thenThrow(
         const DgpuRepositoryException(
@@ -209,15 +209,86 @@ void main() {
           .thenThrow(StateError('read failed'));
       return DgpuBloc(repository: repo);
     },
+    seed: _loadedState,
     act: (bloc) => bloc.add(
       const DgpuGraphicsModeSetRequested(GraphicsMode.hybridIgpuOnly),
     ),
     verify: (bloc) {
+      expect(bloc.state.graphicsModeStatus, isNull);
+      expect(bloc.state.hasLoadedGraphicsMode, isTrue);
+      expect(bloc.state.isApplying, isFalse);
+      expect(bloc.state.applyingGraphicsMode, isNull);
       final failure = bloc.state.errorMessage!;
       expect(failure.kind, AppFailureKind.graphicsPending);
       expect(failure.details, 'write diagnostic');
       expect(failure.message, contains('Policy accepted'));
       expect(failure.message, contains('read failed'));
+    },
+  );
+
+  test(
+    'clears stale status after a successful write whose reload fails and recovers on refresh',
+    () async {
+      when(() => repo.setGraphicsMode(GraphicsMode.hybridIgpuOnly))
+          .thenAnswer((_) async {});
+      var shouldFailReload = true;
+      when(() => repo.loadGraphicsModeStatus(required: any(named: 'required')))
+          .thenAnswer((_) async {
+            if (shouldFailReload) {
+              throw const DgpuRepositoryException(
+                'Status reload failed',
+                kind: AppFailureKind.commandFailed,
+                details: 'reload diagnostic',
+              );
+            }
+            return _hybridStatus;
+          });
+      final bloc = DgpuBloc(repository: repo);
+      addTearDown(bloc.close);
+      bloc.emit(_loadedState());
+
+      bloc.add(
+        const DgpuGraphicsModeSetRequested(GraphicsMode.hybridIgpuOnly),
+      );
+      await bloc.stream.firstWhere((state) => !state.isApplying);
+
+      expect(bloc.state.graphicsModeStatus, isNull);
+      expect(bloc.state.hasLoadedGraphicsMode, isTrue);
+      expect(bloc.state.isApplying, isFalse);
+      expect(bloc.state.applyingGraphicsMode, isNull);
+      expect(bloc.state.errorMessage?.kind, AppFailureKind.commandFailed);
+      expect(bloc.state.errorMessage?.details, 'reload diagnostic');
+
+      shouldFailReload = false;
+      bloc.add(const DgpuRefreshRequested());
+      await bloc.stream.firstWhere(
+        (state) => !state.isLoading && state.graphicsModeStatus != null,
+      );
+      expect(bloc.state.graphicsModeStatus, _hybridStatus);
+      expect(bloc.state.errorMessage, isNull);
+    },
+  );
+
+  blocTest<DgpuBloc, DgpuState>(
+    'preserves freshly reloaded graphics status when only the device reload fails',
+    build: () {
+      when(() => repo.setGraphicsMode(GraphicsMode.hybridIgpuOnly))
+          .thenAnswer((_) async {});
+      when(() => repo.loadGraphicsModeStatus(required: true))
+          .thenAnswer((_) async => _hybridStatus);
+      when(repo.loadSnapshot).thenThrow(StateError('sysfs read failed'));
+      return DgpuBloc(repository: repo);
+    },
+    seed: _loadedState,
+    act: (bloc) => bloc.add(
+      const DgpuGraphicsModeSetRequested(GraphicsMode.hybridIgpuOnly),
+    ),
+    verify: (bloc) {
+      expect(bloc.state.graphicsModeStatus, _hybridStatus);
+      expect(bloc.state.hasLoadedGraphicsMode, isTrue);
+      expect(bloc.state.isApplying, isFalse);
+      expect(bloc.state.applyingGraphicsMode, isNull);
+      expect(bloc.state.errorMessage?.message, contains('sysfs read failed'));
     },
   );
 
