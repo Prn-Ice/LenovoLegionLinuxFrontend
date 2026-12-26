@@ -1,183 +1,39 @@
-# Error and Feedback Standard
+# Error and feedback standard
 
-Use these rules for errors, recovery instructions, copy buttons, and success
-feedback. The helper-setup dialog in
-[`app_shell_components.dart`](../lib/core/widgets/app_shell_components.dart) is
-the reference implementation.
+Use [`app_shell_components.dart`](../lib/core/widgets/app_shell_components.dart) and [`app_error_dialog_test.dart`](../test/core/widgets/app_error_dialog_test.dart) as the reference for errors, confirmations, copy feedback, and state updates.
 
-Explain what failed, whether anything changed, and what to do next. Include the
-cause when known.
-
-## When to show feedback
+## Feedback rules by situation
 
 | Situation | Presentation |
-|---|---|
-| An action failed or work is blocked | Modal error dialog |
-| A risky, disruptive, or persistent action needs approval | Confirmation dialog before dispatch |
-| A routine, reversible hardware setting changed | Dispatch directly; Polkit prompts only if no helper session is active |
-| A routine action succeeded and the resulting state is visible | No notification; show the updated state |
-| Text was copied | Change the originating button to `Copied` with a check icon |
-| A save/export dialog completed | Let the platform dialog communicate the destination |
-| A background value is unavailable | Explain it in place near the affected value |
+| --- | --- |
+| Action failed or work is blocked | Modal error dialog (`AppPageBody.errorMessage` or `showAppErrorDialog`) |
+| Risky, disruptive, or persistent change | Confirmation dialog (`confirmPrivilegedAction`) before dispatch |
+| Routine, reversible hardware toggle | Dispatch directly; Polkit prompts only if no helper session is active |
+| Routine write succeeded | Show the confirmed readback state in the control—no banner or toast |
+| Text copied to clipboard | Change the button in place to `Copied` with a check icon (revert if clipboard fails) |
+| File save or export finished | Let the platform file dialog confirm the destination |
+| Background reading unavailable | Show `—` or a brief inline note beside the affected value |
 
-Do not use snackbars, floating banners, toast overlays, or errors that shift the
-page layout.
+Never use `SnackBar`, `ScaffoldMessenger`, floating banners, toast overlays, or inline error boxes that shift page layout.
 
-## What an error should say
+## What an error dialog must say
 
-Every error dialog should answer these questions in order:
+Answer these questions in order:
 
-1. **What failed?** Use a specific, human-readable title.
-2. **What was the consequence?** State whether the requested change happened.
-3. **Why did it fail?** Give the known cause in plain language.
-4. **How can the user recover?** Give concrete, verified steps.
-5. Show platform-specific steps only when needed.
-6. **What did the system report?** Put selectable raw output under
-   `Technical details`; never make it the primary message.
+1. **What failed?** Specific, plain-language title—never a raw exception.
+2. **Did anything change?** State whether the requested write took effect (do not claim nothing changed if earlier steps in a multi-step action already ran).
+3. **Why did it fail?** State the known cause without guessing.
+4. **How to recover?** Concrete, verified steps (include platform-specific snippets such as NixOS `security.polkit.enable = true;` only when relevant).
+5. **What did the system report?** Put selectable raw output under `Technical details` with a `Copy details` action.
 
-Do not use raw exceptions as titles, guess the cause, or claim success before
-reading back the result from the authoritative state source.
+## Dialog wiring and `AppFailure`
 
-## Dialog Behavior
+Pass `state.errorMessage` (or typed `AppFailure`) into `AppPageBody`. `AppErrorDialogListener` opens one real modal route per new error, queues distinct subsequent errors instead of stacking modals, and stays open until explicitly dismissed. Pass `onErrorDismissed` when a Bloc needs to acknowledge only the dismissed failure. Ensure every error has a single presentation owner (for example, Lighting and Automation own RGB dialogs on their pages, while the navigation shell handles RGB failures elsewhere).
 
-Feature pages pass their current error into `AppPageBody`:
+Propagate `AppFailure` from repositories through Bloc state so dialogs select recovery steps by `AppFailureKind` (such as `AppFailureKind.helperSetup` for missing `libexec/legion-control-helper`, `legion_cli`, Polkit, or `systemd` sessions) rather than matching message text.
 
-```dart
-return AppPageBody(
-  errorMessage: state.errorMessage,
-  children: [
-    // Page content remains stable behind the dialog.
-  ],
-);
-```
+## Copyable content, accessibility, and sizing
 
-`AppErrorDialogListener` opens one modal when a new non-empty error arrives. It
-queues a different error if one is already visible rather than stacking
-dialogs. The dialog requires an explicit close action and keeps the underlying
-page layout unchanged.
-
-A feature can pass `onErrorDismissed` to acknowledge the displayed failure in
-its Bloc. Acknowledge only that failure, so closing an older dialog preserves a
-newer error. RGB hides the acknowledged message but retains the failure to keep
-animations stopped until retry succeeds. An immediate retry can then show the
-same failure again. Each error must have one presentation owner; Automation and
-Lighting own their RGB dialogs, while the navigation shell handles RGB errors on
-other pages.
-
-Errors produced directly by a view, such as a failed file export, use the same
-shared presentation:
-
-```dart
-await showAppErrorDialog(
-  context,
-  'Could not export telemetry: $error',
-);
-```
-
-Reuse the shared dialog. Add custom guidance only when a known failure needs
-different recovery steps.
-
-## Recovery for known errors
-
-### Administrator access recovery
-
-`AppFailureKind.helperSetup` identifies setup failures in the privileged control
-helper. Use the shared dialog to explain the incomplete action and how to check the installed
-CLI, bundled helper, and desktop authentication agent. A denied startup or a clean idle expiration can be retried explicitly in the same
-app after cleanup. Timeouts, uncertain cleanup, and other failures after startup
-acknowledgement require reopening the app.
-
-### Setup recovery
-
-- A setup failure before dispatch means that command did not run. Do not claim
-  that nothing changed if earlier steps in a multi-step action may have run.
-- Check that the app contains `libexec/legion-control-helper` and that systemd,
-  Polkit, and a desktop authentication agent are available.
-- Install `legion_cli` in an administrator-controlled host location. On NixOS,
-  use the system profile; a user profile cannot supply the privileged backend.
-
-Use this configuration for NixOS recovery:
-
-```nix
-security.polkit.enable = true;
-environment.systemPackages = [ pkgs.lenovo-legion ];
-```
-
-### Developer notes
-
-- The bundled helper accepts only typed hardware-control commands.
-- Polkit approves helper startup. The app and helper verify each other's
-  identity before the private connection accepts writes.
-
-When adding another known failure:
-
-1. Identify the error in the service using an exit code or other reliable result.
-2. State whether the attempted operation could have partially completed.
-3. Check that the recovery steps work on the target platform.
-4. Keep the raw error details available.
-5. Add focused dialog and service-classification tests.
-
-Pass `AppFailure` from the repository through Bloc state to the shared dialog.
-Preserve `kind` and raw `details` when adding context. Choose recovery steps by
-`kind`, not message text. Legacy string inputs remain unclassified. Test typed
-propagation and recovery guidance without depending on the exact wording.
-
-## Copyable Technical Content
-
-Make configuration, commands, paths, and technical output selectable. Add a copy
-button to code blocks.
-
-- Use monospace only for code, commands, paths, and machine output.
-- Preserve indentation and complete syntax so copied content can be used as-is.
-- Use specific labels, such as "NixOS configuration".
-- Change the copy button in place to `Copied` with a check icon.
-- Do not open another dialog or floating notification to confirm a copy.
-- Revert the copied state if the platform clipboard call fails.
-
-The dialog content uses `SelectionArea`. Errors provide `Copy details` for the
-complete error text.
-
-## Accessibility and Responsive Requirements
-
-- Use a real modal route so focus, keyboard dismissal behavior, and screen
-  reader traversal follow platform conventions.
-- Provide an explicit title and close action. Color and the error icon are
-  supporting cues, not the only indication of failure.
-- Keep paragraphs left-aligned and scannable with descriptive section headings.
-- Put long content in a scrollable dialog body; actions must remain reachable.
-- Support compact desktop windows at least as small as `420 x 500` without
-  overflow.
-- Make technical text selectable and copy controls keyboard reachable.
-- Use theme-relative surfaces and text colors so light and dark themes remain
-  legible.
-
-## Success and Notification Rules
-
-Routine success should be visible in the state the user just changed. After a
-write, reload the authoritative snapshot and render the resulting setting. Do
-not add a success banner merely to repeat what the control already shows.
-
-Add success text only when the result is not visible or the user needs a next
-step. Keep it beside the affected control, not in a floating notification.
-
-The BLoC state may retain historical `noticeMessage` fields while older flows
-are migrated, but page views must not render them as global notifications.
-
-## Verification Checklist
-
-For every change to error or feedback behavior, verify:
-
-- A new error opens exactly one dialog.
-- The page does not re-open the same dialog on an unrelated rebuild.
-- A different error is queued rather than stacked.
-- The dialog remains until explicitly closed.
-- The message names the failed action and whether state changed.
-- Known failures provide accurate recovery steps and platform distinctions.
-- Configuration and technical details are selectable and copyable.
-- Copy feedback occurs inside the initiating control.
-- The dialog has no overflow at normal and compact desktop sizes.
-- No `SnackBar`, `ScaffoldMessenger`, floating banner, or toast was introduced.
-- `flutter analyze` and the full widget test suite pass.
-
-Reference tests live in
-[`app_error_dialog_test.dart`](../test/core/widgets/app_error_dialog_test.dart).
+- Wrap dialog content in `SelectionArea`, render commands/paths/logs in monospace with intact indentation, and provide keyboard-reachable copy buttons.
+- Use real modal routes with an explicit title and close button so focus, keyboard dismissal, and screen readers follow desktop conventions (do not rely on color or icon alone).
+- Make long dialog bodies scrollable while keeping action buttons reachable, use theme-relative colors for light and dark mode, and verify zero layout overflow down to `420 × 500` compact windows.
