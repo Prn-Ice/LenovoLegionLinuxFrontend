@@ -275,10 +275,13 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
     if (showLoading) {
       emit(state.copyWith(isLoading: true, errorMessage: null));
     }
+    var graphicsModeReloaded = false;
     try {
       await Future.wait([
         _reloadDevice(emit),
-        _reloadGraphicsMode(emit, afterWrite: requireGraphicsModeStatus),
+        _reloadGraphicsMode(emit, afterWrite: requireGraphicsModeStatus).then(
+          (_) => graphicsModeReloaded = true,
+        ),
       ]);
       if (isClosed || emit.isDone) return;
       final resolvedError = actionErrorMessage == null
@@ -299,12 +302,18 @@ class DgpuBloc extends Bloc<DgpuEvent, DgpuState> {
       );
     } catch (error) {
       if (isClosed || emit.isDone) return;
+      // Clear stale graphics status when a post-write status read fails so
+      // the page blocks further mode changes until a fresh reload succeeds.
       final updated = state.copyWith(
         isLoading: false,
         isApplying: clearApplying ? false : state.isApplying,
         applyingGraphicsMode: clearApplying ? null : state.applyingGraphicsMode,
         hasCheckedPci: true,
         hasLoadedGraphicsMode: true,
+        graphicsModeStatus:
+            requireGraphicsModeStatus && !graphicsModeReloaded
+            ? null
+            : state.graphicsModeStatus,
       );
       if (preserveError && state.errorMessage != null) {
         emit(updated);

@@ -161,6 +161,69 @@ void main() {
     expect(tester.semantics.find(hybrid), isSemantics(isSelected: true));
   });
 
+  testWidgets(
+    'GPU hides stale mode controls after failed post-write reload and restores on refresh',
+    (tester) async {
+      final repo = await _pumpPage(
+        tester,
+        width: 1100,
+        height: 900,
+        processes: const [],
+        graphicsModeStatus: _hybridStatus,
+      );
+
+      final hybrid = find.byKey(const ValueKey('set-graphics-hybrid'));
+      final igpuOnly = find.byKey(
+        const ValueKey('set-graphics-hybrid-igpu-only'),
+      );
+      final discrete = find.byKey(const ValueKey('set-graphics-discrete'));
+      expect(hybrid, findsOneWidget);
+      expect(tester.semantics.find(hybrid), isSemantics(isSelected: true));
+
+      when(() => repo.setGraphicsMode(GraphicsMode.hybridIgpuOnly))
+          .thenAnswer((_) async {});
+      when(() => repo.loadGraphicsModeStatus(required: true)).thenThrow(
+        const DgpuRepositoryException(
+          'Status reload failed',
+          kind: AppFailureKind.commandFailed,
+          details: 'reload diagnostic',
+        ),
+      );
+
+      await tester.ensureVisible(igpuOnly);
+      await tester.pumpAndSettle();
+      await tester.tap(igpuOnly);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Switch mode'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Status reload failed'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      expect(hybrid, findsNothing);
+      expect(igpuOnly, findsNothing);
+      expect(discrete, findsNothing);
+      expect(
+        find.text(
+          'Graphics status is unavailable. Use Refresh to reload it before changing modes.',
+        ),
+        findsOneWidget,
+      );
+
+      when(() => repo.loadGraphicsModeStatus(required: any(named: 'required')))
+          .thenAnswer((_) async => _igpuOnlyStatus);
+      ProviderScope.containerOf(tester.element(find.byType(DgpuPage)))
+          .read(dgpuBlocProvider.bloc)
+          .add(const DgpuRefreshRequested());
+      await tester.pumpAndSettle();
+
+      expect(igpuOnly, findsOneWidget);
+      expect(tester.semantics.find(igpuOnly), isSemantics(isSelected: true));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('GPU shows graphics controls before live readings arrive', (
     tester,
   ) async {
