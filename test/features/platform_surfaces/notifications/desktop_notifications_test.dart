@@ -108,12 +108,9 @@ void main() {
     expect(bus.calls[1][3], const DBusString('Power mode: <b>A&B</b>'));
     expect(bus.calls[1][4], const DBusString(''));
     expect(bus.calls[2][3], const DBusString('Power mode: Quiet'));
-    expect(
-      bus.calls[2][4],
-      const DBusString('Keeps heat, noise, and power use low.'),
-    );
+    expect(bus.calls[2][4], const DBusString(''));
     expect(bus.calls.last[3], const DBusString('Fan boost enabled'));
-    expect(bus.calls.last[4], const DBusString('Fans run at maximum speed.'));
+    expect(bus.calls.last[4], const DBusString(''));
     expect(bus.calls.first[5], DBusArray.string([]));
     expect(
       bus.calls.first[6],
@@ -145,45 +142,6 @@ void main() {
     expect(bus.calls.single[2], const DBusString('file:///tmp/legion_app.png'));
   });
 
-  test('includes dashboard descriptions for known power modes', () async {
-    final bus = FakeBus();
-    final notifications = DesktopNotifications(createClient: () => bus);
-    addTearDown(notifications.close);
-    for (final mode in const [
-      PowerModeChanged(label: 'Quiet', powerModeValue: 'low-power'),
-      PowerModeChanged(label: 'Balanced', powerModeValue: 'balanced'),
-      PowerModeChanged(label: 'Performance', powerModeValue: 'performance'),
-      PowerModeChanged(label: 'Extreme', powerModeValue: 'max-power'),
-      PowerModeChanged(label: 'Custom', powerModeValue: 'balanced-performance'),
-      PowerModeChanged(label: 'Quiet'),
-      PowerModeChanged(label: 'Mystery', powerModeValue: 'mystery'),
-    ]) {
-      await notifications.show(mode, enabled: true, resultVisible: false);
-    }
-    expect(bus.calls.map((call) => call[3]), [
-      const DBusString('Power mode: Quiet'),
-      const DBusString('Power mode: Balanced'),
-      const DBusString('Power mode: Performance'),
-      const DBusString('Power mode: Extreme'),
-      const DBusString('Power mode: Custom'),
-      const DBusString('Power mode: Quiet'),
-      const DBusString('Power mode: Mystery'),
-    ]);
-    expect(bus.calls.map((call) => call[4]), [
-      const DBusString('Keeps heat, noise, and power use low.'),
-      const DBusString('Balances performance and power use.'),
-      const DBusString('Uses more power and cooling for sustained speed.'),
-      const DBusString(
-        'Allows the highest performance exposed by the controller.',
-      ),
-      const DBusString(
-        'Uses your controller-provided power and thermal limits.',
-      ),
-      const DBusString('Keeps heat, noise, and power use low.'),
-      const DBusString(''),
-    ]);
-  });
-
   test(
     'shows fan boost, brightness, and automation summaries and bodies',
     () async {
@@ -205,8 +163,8 @@ void main() {
         const DBusString('Automation'),
       ]);
       expect(bus.calls.map((call) => call[4]), [
-        const DBusString('Fans run at maximum speed.'),
-        const DBusString('Fans returned to automatic control.'),
+        const DBusString(''),
+        const DBusString(''),
         const DBusString(''),
         const DBusString('Applied Quiet'),
       ]);

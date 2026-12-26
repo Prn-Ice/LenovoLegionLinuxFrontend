@@ -176,10 +176,7 @@ void main() {
     );
     container.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
     await _pumpQueue();
-    const quietMessage = (
-      summary: 'Power mode: Quiet',
-      body: 'Keeps heat, noise, and power use low.',
-    );
+    const quietMessage = (summary: 'Power mode: Quiet', body: '');
     expect(bus.messages, [quietMessage]);
 
     // Error state does not send a notification.
@@ -202,10 +199,7 @@ void main() {
     );
     container.read(fansBlocProvider.bloc).add(const FansRefreshRequested());
     await _pumpQueue();
-    const fanBoostMessage = (
-      summary: 'Fan boost enabled',
-      body: 'Fans run at maximum speed.',
-    );
+    const fanBoostMessage = (summary: 'Fan boost enabled', body: '');
     expect(bus.messages, [quietMessage, fanBoostMessage]);
 
     // Change while window is visible is suppressed.

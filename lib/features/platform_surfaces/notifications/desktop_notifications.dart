@@ -234,39 +234,14 @@ String _escapeBody(String text) => text
   final value = event.displayValue;
   if (value == null) return null;
   return switch (event) {
-    PowerModeChanged() => (
-      summary: '${event.title}: $value',
-      body: _powerModeDescription(event),
-    ),
-    FanBoostChanged(:final enabled) => (
-      summary: 'Fan boost ${enabled == true ? 'enabled' : 'disabled'}',
-      body: enabled == true
-          ? 'Fans run at maximum speed.'
-          : 'Fans returned to automatic control.',
-    ),
-    KeyboardBrightnessChanged() => (
+    PowerModeChanged() || KeyboardBrightnessChanged() => (
       summary: '${event.title}: $value',
       body: '',
     ),
+    FanBoostChanged(:final enabled) => (
+      summary: 'Fan boost ${enabled == true ? 'enabled' : 'disabled'}',
+      body: '',
+    ),
     AutomationChanged() => (summary: event.title, body: value),
-  };
-}
-
-String _powerModeDescription(PowerModeChanged event) {
-  final raw = event.powerModeValue?.trim().toLowerCase();
-  final key = (raw != null && raw.isNotEmpty)
-      ? raw
-      : event.label?.trim().toLowerCase();
-  return switch (key) {
-    'quiet' ||
-    'low-power' ||
-    'power-saver' => 'Keeps heat, noise, and power use low.',
-    'balanced' => 'Balances performance and power use.',
-    'performance' => 'Uses more power and cooling for sustained speed.',
-    'max-power' ||
-    'extreme' => 'Allows the highest performance exposed by the controller.',
-    'balanced-performance' ||
-    'custom' => 'Uses your controller-provided power and thermal limits.',
-    _ => '',
   };
 }
