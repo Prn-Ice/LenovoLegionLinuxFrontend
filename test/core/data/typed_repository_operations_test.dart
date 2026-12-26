@@ -190,8 +190,12 @@ void main() {
     }
     when(() => sysfs.readPlatformProfile()).thenAnswer((_) async => 'custom');
     when(() => sysfs.readOnPowerSupplyMode()).thenAnswer((_) async => true);
-    when(() => sysfs.readLegionIntFile('cpu_longterm_powerlimit'))
-        .thenAnswer((_) async => 60);
+    when(
+      () => sysfs.readPowerLimit(
+        legionAttribute: 'cpu_longterm_powerlimit',
+        firmwareAttribute: 'ppt_pl1_spl',
+      ),
+    ).thenAnswer((_) async => const PowerLimitSysfsReading(value: 60));
     await power.setPowerLimit(PowerRepository.allPowerLimits.first, 60);
     expect(transport.calls.last.$1, 'SetFeature');
     expect(transport.calls.last.$2, ['CPULongtermPowerLimit', '60']);

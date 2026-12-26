@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:equatable/equatable.dart';
+
 import '../../features/fans/models/fan_curve.dart';
 import '../../features/dashboard/models/system_status.dart';
 import '../models/cpu_policy_snapshot.dart';
@@ -10,13 +12,106 @@ import '../models/hardware_check.dart';
 
 enum _ProbeValue { text, boolean, integer }
 
+typedef _PlatformProfileCandidate = ({
+  String profilePath,
+  String choicesPath,
+  String? namePath,
+  String? fallbackProviderName,
+});
+
+typedef _PowerLimitAttribute = ({
+  String legionAttribute,
+  String? firmwareAttribute,
+});
+
+/// Reading and optional firmware bounds returned for a power or thermal limit.
+class PowerLimitSysfsReading extends Equatable {
+  const PowerLimitSysfsReading({
+    required this.value,
+    this.minValue,
+    this.maxValue,
+    this.scalarIncrement,
+    this.provider,
+  });
+
+  final int value;
+  final int? minValue;
+  final int? maxValue;
+  final int? scalarIncrement;
+  final String? provider;
+
+  @override
+  List<Object?> get props => [
+    value,
+    minValue,
+    maxValue,
+    scalarIncrement,
+    provider,
+  ];
+}
+
 class LegionSysfsService {
   static const List<String> _defaultLegionPlatformRoots = [
     '/sys/module/legion_laptop/drivers/platform:legion/legion',
     '/sys/module/legion_laptop/drivers/platform:legion/PNP0C09:00',
   ];
 
-  /// Tests can supply filesystem roots. Production uses the kernel paths.
+  // Canonical mapping between legacy legion_laptop sysfs attributes and
+  // mainline Linux 6.17+ lenovo-wmi-other firmware-attributes names.
+  static const Map<HardwareCheck, _PowerLimitAttribute> _powerLimitAttributes =
+      {
+        HardwareCheck.cpuLongterm: (
+          legionAttribute: 'cpu_longterm_powerlimit',
+          firmwareAttribute: 'ppt_pl1_spl',
+        ),
+        HardwareCheck.cpuShortterm: (
+          legionAttribute: 'cpu_shortterm_powerlimit',
+          firmwareAttribute: 'ppt_pl2_sppt',
+        ),
+        HardwareCheck.cpuPeak: (
+          legionAttribute: 'cpu_peak_powerlimit',
+          firmwareAttribute: 'ppt_pl3_fppt',
+        ),
+        HardwareCheck.cpuCrossLoading: (
+          legionAttribute: 'cpu_cross_loading_powerlimit',
+          firmwareAttribute: 'ppt_cpu_cl',
+        ),
+        HardwareCheck.cpuTemperature: (
+          legionAttribute: 'cpu_temperature_limit',
+          firmwareAttribute: 'cpu_temp',
+        ),
+        HardwareCheck.cpuApuSppt: (
+          legionAttribute: 'cpu_apu_sppt_powerlimit',
+          firmwareAttribute: 'ppt_pl1_apu_spl',
+        ),
+        HardwareCheck.cpuDefault: (
+          legionAttribute: 'cpu_default_powerlimit',
+          firmwareAttribute: null,
+        ),
+        HardwareCheck.gpuCtgp: (
+          legionAttribute: 'gpu_ctgp_powerlimit',
+          firmwareAttribute: 'gpu_nv_ctgp',
+        ),
+        HardwareCheck.gpuPowerTargetOffset: (
+          legionAttribute: 'gpu_power_target_offset',
+          firmwareAttribute: 'gpu_nv_ac_offset',
+        ),
+        HardwareCheck.gpuPpab: (
+          legionAttribute: 'gpu_ppab_powerlimit',
+          firmwareAttribute: 'gpu_nv_ppab',
+        ),
+        HardwareCheck.gpuBoostClock: (
+          legionAttribute: 'gpu_boost_clock',
+          firmwareAttribute: 'dgpu_boost_clk',
+        ),
+        HardwareCheck.gpuTemperature: (
+          legionAttribute: 'gpu_temperature_limit',
+          firmwareAttribute: 'gpu_temp',
+        ),
+      };
+
+  /// Tests can supply filesystem roots or a byte reader. Production uses the
+  /// kernel paths directly.
   final String _hwmonRoot;
   final List<String> _legionPlatformRoots;
   final List<String> _fanHwmonRoots;
@@ -25,6 +120,7 @@ class LegionSysfsService {
   final String _cpuFreqRoot;
   final String _sysRoot;
   final String _procRoot;
+  final Future<List<int>> Function(String path)? _fileBytesReader;
 
   LegionSysfsService({
     String? hwmonRoot,
@@ -35,6 +131,7 @@ class LegionSysfsService {
     String? cpuFreqRoot,
     String sysRoot = '/sys',
     this._procRoot = '/proc',
+    this._fileBytesReader,
   }) : _hwmonRoot = hwmonRoot ?? '$sysRoot/class/hwmon',
        _legionPlatformRoots = legionPlatformRoots ?? _platformRoots(sysRoot),
        _fanHwmonRoots = fanHwmonRoot == null
@@ -89,6 +186,10 @@ class LegionSysfsService {
   static const String _legacyBatteryPath = '/sys/class/power_supply/BAT0';
 
   static final RegExp _cpuDirPattern = RegExp(r'^cpu\d+$');
+  static final RegExp _platformProfileDirPattern = RegExp(
+    r'^platform-profile-(\d+)$',
+  );
+  static final RegExp _lenovoWmiOtherIndexPattern = RegExp(r'-(\d+)$');
 
   final Map<String, String?> _powerSupplyDirCache = {};
   final Map<String, String> _staticTextCache = {};
@@ -101,6 +202,7 @@ class LegionSysfsService {
   List<String>? _cpuFreqPathsCache;
   final _profileReadings = <String, Future<String?>>{};
   StreamSubscription<FileSystemEvent>? _profileWatch;
+  String? _watchedProfilePath;
   final _profileChanges = StreamController<void>.broadcast();
 
   bool _closed = false;
@@ -125,11 +227,15 @@ class LegionSysfsService {
     probes[HardwareCheck.moduleVersion] = await _probePaths([
       _sys('/sys/module/legion_laptop/version'),
     ]);
-    probes[HardwareCheck.platformProfile] = await _probePaths([
-      _sys(_platformProfilePath),
+    final profileCandidates = await _platformProfileCandidates();
+    final profileProbe = await _probePaths([
+      for (final candidate in profileCandidates) candidate.profilePath,
     ]);
+    probes[HardwareCheck.platformProfile] = profileProbe;
+    probes[HardwareCheck.platformProfileProvider] =
+        await _probePlatformProfileProvider(profileCandidates, profileProbe);
     probes[HardwareCheck.platformProfileChoices] = await _probePaths([
-      _sys(_platformProfileChoicesPath),
+      for (final candidate in profileCandidates) candidate.choicesPath,
     ]);
     for (final entry in {
       HardwareCheck.hybridMode: 'gsync',
@@ -155,7 +261,10 @@ class LegionSysfsService {
     }.entries) {
       probes[entry.key] = await _probePaths([
         ...await _ideapadPaths(entry.value),
+        if (entry.key == HardwareCheck.batteryConservation)
+          ..._legionPaths('battery_conservation'),
         if (entry.key == HardwareCheck.touchpad) ..._legionPaths('touchpad'),
+        if (entry.key == HardwareCheck.fnLock) ..._legionPaths('fn_lock'),
       ], kind: _ProbeValue.boolean);
     }
     for (final entry in {
@@ -168,26 +277,36 @@ class LegionSysfsService {
         kind: _ProbeValue.integer,
       );
     }
-    // These attributes are the readings displayed by PowerRepository.
-    for (final entry in {
-      HardwareCheck.cpuLongterm: 'cpu_longterm_powerlimit',
-      HardwareCheck.cpuShortterm: 'cpu_shortterm_powerlimit',
-      HardwareCheck.cpuPeak: 'cpu_peak_powerlimit',
-      HardwareCheck.cpuCrossLoading: 'cpu_cross_loading_powerlimit',
-      HardwareCheck.cpuTemperature: 'cpu_temperature_limit',
-      HardwareCheck.cpuApuSppt: 'cpu_apu_sppt_powerlimit',
-      HardwareCheck.cpuDefault: 'cpu_default_powerlimit',
-      HardwareCheck.gpuCtgp: 'gpu_ctgp_powerlimit',
-      HardwareCheck.gpuPowerTargetOffset: 'gpu_power_target_offset',
-      HardwareCheck.gpuPpab: 'gpu_ppab_powerlimit',
-      HardwareCheck.gpuBoostClock: 'gpu_boost_clock',
-      HardwareCheck.gpuTemperature: 'gpu_temperature_limit',
-    }.entries) {
-      probes[entry.key] = await _probePaths(
-        _legionPaths(entry.value),
-        kind: _ProbeValue.integer,
-      );
+    // PowerRepository displays these attributes.
+    // Prefer mainline lenovo-wmi-other firmware-attributes before falling back
+    // to legion_laptop sysfs attributes.
+    final wmiOtherDirs = await _lenovoWmiOtherDirs();
+    String? firstWmiPowerPath;
+    String? firstLegionPowerPath;
+    for (final entry in _powerLimitAttributes.entries) {
+      final fwAttr = entry.value.firmwareAttribute;
+      final probe = await _probePaths([
+        if (fwAttr != null)
+          for (final dir in wmiOtherDirs)
+            '$dir/attributes/$fwAttr/current_value',
+        ..._legionPaths(entry.value.legionAttribute),
+      ], kind: _ProbeValue.integer);
+      probes[entry.key] = probe;
+      final selectedPath = probe.selectedRead?.path;
+      if (selectedPath == null) continue;
+      if (selectedPath.startsWith(
+        '/sys/class/firmware-attributes/lenovo-wmi-other',
+      )) {
+        firstWmiPowerPath ??= selectedPath;
+      } else {
+        firstLegionPowerPath ??= selectedPath;
+      }
     }
+    probes[HardwareCheck.powerLimitsProvider] = _buildPowerLimitsProviderProbe(
+      wmiOtherDirs: wmiOtherDirs,
+      firstWmiPath: firstWmiPowerPath,
+      firstLegionPath: firstLegionPowerPath,
+    );
     final mains = await _powerSupplyDirOfType('Mains');
     final mainsProbe = await _probePaths([
       if (mains != null) '$mains/online',
@@ -267,6 +386,83 @@ class LegionSysfsService {
     );
   }
 
+  Future<SysfsProbe> _probePlatformProfileProvider(
+    List<_PlatformProfileCandidate> candidates,
+    SysfsProbe profileProbe,
+  ) async {
+    final selectedRead = profileProbe.selectedRead;
+    if (selectedRead == null) return const SysfsProbe([]);
+    _PlatformProfileCandidate? selected;
+    for (final candidate in candidates) {
+      if (_reportPath(candidate.profilePath) == selectedRead.path) {
+        selected = candidate;
+        break;
+      }
+    }
+    if (selected == null) return const SysfsProbe([]);
+    if (selected.namePath != null) {
+      final nameProbe = await _probePaths([selected.namePath!]);
+      if (nameProbe.selectedRead != null) return nameProbe;
+    }
+    final fallbackName = selected.fallbackProviderName;
+    if (fallbackName == null || fallbackName.isEmpty) {
+      return const SysfsProbe([]);
+    }
+    return SysfsProbe([
+      SysfsRead(
+        path: selectedRead.path,
+        outcome: SysfsReadOutcome.readable,
+        value: fallbackName,
+      ),
+    ]);
+  }
+
+  SysfsProbe _buildPowerLimitsProviderProbe({
+    required List<String> wmiOtherDirs,
+    required String? firstWmiPath,
+    required String? firstLegionPath,
+  }) {
+    if (firstWmiPath != null && firstLegionPath != null) {
+      return SysfsProbe([
+        SysfsRead(
+          path: firstWmiPath,
+          outcome: SysfsReadOutcome.readable,
+          value: 'lenovo-wmi-other, legion_laptop',
+        ),
+      ]);
+    }
+    if (firstWmiPath != null) {
+      return SysfsProbe([
+        SysfsRead(
+          path: firstWmiPath,
+          outcome: SysfsReadOutcome.readable,
+          value: 'lenovo-wmi-other',
+        ),
+      ]);
+    }
+    if (firstLegionPath != null) {
+      return SysfsProbe([
+        SysfsRead(
+          path: firstLegionPath,
+          outcome: SysfsReadOutcome.readable,
+          value: 'legion_laptop',
+        ),
+      ]);
+    }
+    if (wmiOtherDirs.isNotEmpty) {
+      // Mainline lenovo-wmi-other returns -EINVAL for current_value outside
+      // Custom mode; report the present driver so diagnostics stay accurate.
+      return SysfsProbe([
+        SysfsRead(
+          path: _reportPath(wmiOtherDirs.first),
+          outcome: SysfsReadOutcome.readable,
+          value: 'lenovo-wmi-other',
+        ),
+      ]);
+    }
+    return const SysfsProbe([]);
+  }
+
   Future<SysfsProbe> _probePaths(
     List<String> paths, {
     _ProbeValue kind = _ProbeValue.text,
@@ -277,7 +473,7 @@ class LegionSysfsService {
       String? value;
       var stopOnMalformed = true;
       try {
-        final raw = utf8.decode(await File(path).readAsBytes()).trim();
+        final raw = utf8.decode(await _readBytes(path)).trim();
         // Report empty files as invalid, then try the next file as readers do.
         stopOnMalformed = raw.isNotEmpty;
         final valid =
@@ -322,7 +518,7 @@ class LegionSysfsService {
   static SysfsReadOutcome _readFailure(FileSystemException error) =>
       switch (error.osError?.errorCode) {
         2 || 20 => SysfsReadOutcome.missing, // ENOENT, ENOTDIR
-        1 || 13 || 21 => SysfsReadOutcome.unreadable, // EPERM, EACCES, EISDIR
+        1 || 13 || 21 || 22 => SysfsReadOutcome.unreadable, // EPERM, EACCES, EISDIR, EINVAL
         _ => SysfsReadOutcome.unknown,
       };
 
@@ -358,18 +554,96 @@ class LegionSysfsService {
 
   Stream<void> get platformProfileChanges => _profileChanges.stream;
   bool get isWatchingPlatformProfile => _profileWatch != null;
+  String? get watchedPlatformProfilePath => _watchedProfilePath;
 
-  Future<String?> readPlatformProfile({bool forDisplay = false}) {
-    final path = _sys(_platformProfilePath);
-    return forDisplay ? _readProfileSetting(path) : _readTrimmedFile(path);
+  Future<List<_PlatformProfileCandidate>> _platformProfileCandidates() async {
+    final classDirs = await _sortedPlatformProfileDirs(
+      _sys('/sys/class/platform-profile'),
+    );
+    final gamezone = <_PlatformProfileCandidate>[];
+    final classLegion = <_PlatformProfileCandidate>[];
+    final otherClass = <_PlatformProfileCandidate>[];
+    for (final dir in classDirs) {
+      final name = await _readTrimmedFile('${dir.path}/name');
+      final candidate = (
+        profilePath: '${dir.path}/profile',
+        choicesPath: '${dir.path}/choices',
+        namePath: '${dir.path}/name',
+        fallbackProviderName: name,
+      );
+      if (name == 'lenovo-wmi-gamezone') {
+        gamezone.add(candidate);
+      } else if (name == 'lenovo-legion') {
+        classLegion.add(candidate);
+      } else {
+        otherClass.add(candidate);
+      }
+    }
+    final legionDevice = <_PlatformProfileCandidate>[];
+    for (final root in _legionPlatformRoots) {
+      for (final dir in await _sortedPlatformProfileDirs(
+        '$root/platform-profile',
+      )) {
+        legionDevice.add((
+          profilePath: '${dir.path}/profile',
+          choicesPath: '${dir.path}/choices',
+          namePath: '${dir.path}/name',
+          fallbackProviderName: 'lenovo-legion',
+        ));
+      }
+    }
+    return [
+      ...gamezone,
+      ...classLegion,
+      ...legionDevice,
+      ...otherClass,
+      (
+        profilePath: _sys(_platformProfilePath),
+        choicesPath: _sys(_platformProfileChoicesPath),
+        namePath: null,
+        fallbackProviderName: 'acpi_platform_profile',
+      ),
+    ];
   }
 
-  /// Linux notifies this file when the platform profile changes, including
-  /// changes from the firmware hotkey. The fan limits depend on that profile.
-  Future<String?> _readProfileSetting(String path) async {
+  Future<String?> _resolvePlatformProfilePath() async {
+    for (final candidate in await _platformProfileCandidates()) {
+      final value = await _readTrimmedFile(candidate.profilePath);
+      if (value != null) return candidate.profilePath;
+    }
+    return null;
+  }
+
+  Future<String?> readPlatformProfile({bool forDisplay = false}) async {
+    if (!forDisplay) {
+      for (final candidate in await _platformProfileCandidates()) {
+        final value = await _readTrimmedFile(candidate.profilePath);
+        if (value != null) return value;
+      }
+      return null;
+    }
+    final path = await _resolvePlatformProfilePath();
+    if (path == null) return null;
+    return _readProfileSetting(path, watchPath: path);
+  }
+
+  /// Linux notifies the active platform profile file when the profile changes,
+  /// including changes from the firmware hotkey. Fan limits depend on it.
+  Future<String?> _readProfileSetting(String path, {String? watchPath}) async {
     if (_closed) return null;
+    final targetWatch =
+        watchPath ?? _watchedProfilePath ?? await _resolvePlatformProfilePath();
+    if (targetWatch == null) return _readTrimmedFile(path);
+    if (_closed) return null;
+    if (_profileWatch != null && _watchedProfilePath != targetWatch) {
+      final previous = _profileWatch;
+      _profileWatch = null;
+      _watchedProfilePath = null;
+      await previous?.cancel();
+      if (_closed) return null;
+    }
     if (_profileWatch == null) {
-      final profile = File(_sys(_platformProfilePath));
+      final profile = File(targetWatch);
       if (!profile.existsSync()) return _readTrimmedFile(path);
       try {
         _profileWatch = profile.watch().listen(
@@ -378,6 +652,7 @@ class LegionSysfsService {
           onDone: _forgetProfileWatch,
           cancelOnError: true,
         );
+        _watchedProfilePath = targetWatch;
       } on FileSystemException {
         return _readTrimmedFile(path);
       }
@@ -397,6 +672,7 @@ class LegionSysfsService {
 
   void _forgetProfileWatch() {
     _profileWatch = null;
+    _watchedProfilePath = null;
     invalidateProfileReadings();
   }
 
@@ -408,21 +684,21 @@ class LegionSysfsService {
   }
 
   Future<List<String>> readPlatformProfileChoices() async {
-    final raw = await _readTrimmedFile(_sys(_platformProfileChoicesPath));
-    if (raw == null || raw.isEmpty) {
-      return const [];
-    }
+    for (final candidate in await _platformProfileCandidates()) {
+      final raw = await _readTrimmedFile(candidate.choicesPath);
+      if (raw == null || raw.isEmpty) continue;
 
-    final values = <String>[];
-    for (final token in raw.split(RegExp(r'\s+'))) {
-      final cleaned = token.replaceAll('[', '').replaceAll(']', '').trim();
-      if (cleaned.isEmpty || values.contains(cleaned)) {
-        continue;
+      final values = <String>[];
+      for (final token in raw.split(RegExp(r'\s+'))) {
+        final cleaned = token.replaceAll('[', '').replaceAll(']', '').trim();
+        if (cleaned.isEmpty || values.contains(cleaned)) {
+          continue;
+        }
+        values.add(cleaned);
       }
-      values.add(cleaned);
+      if (values.isNotEmpty) return values;
     }
-
-    return values;
+    return const [];
   }
 
   Future<bool?> readHybridMode() async {
@@ -434,7 +710,8 @@ class LegionSysfsService {
   }
 
   Future<bool?> readBatteryConservationMode() async {
-    return _readIdeapadBool(_batteryConservationPath);
+    return await _readIdeapadBool(_batteryConservationPath) ??
+        await _readLegionBoolFile('battery_conservation');
   }
 
   Future<bool?> readRapidChargingMode() async {
@@ -459,7 +736,8 @@ class LegionSysfsService {
   }
 
   Future<bool?> readFnLockMode() async {
-    return _readIdeapadBool(_fnLockPath);
+    return await _readIdeapadBool(_fnLockPath) ??
+        await _readLegionBoolFile('fn_lock');
   }
 
   Future<bool?> readWhiteKeyboardBacklightMode() async {
@@ -800,8 +1078,8 @@ class LegionSysfsService {
 
   // ── CPU utilisation ──────────────────────────────────────────────────────
 
-  /// CPU utilisation percentage (0–100). Computed from /proc/stat deltas.
-  /// Returns null if /proc/stat is not readable.
+  /// CPU utilization percentage (0–100) from /proc/stat deltas, or null when
+  /// /proc/stat is unreadable.
   Future<double?> readCpuUtilisationPercent() async {
     try {
       final line1 = await _readFirstCpuStatLine();
@@ -1179,6 +1457,95 @@ class LegionSysfsService {
   Future<bool?> _readLegionBoolFile(String attribute) =>
       _readBoolFromPaths(_legionPaths(attribute));
 
+  /// Reads a power or thermal limit, preferring mainline `lenovo-wmi-other`
+  /// firmware-attributes before falling back to `legion_laptop` sysfs.
+  ///
+  /// When a mainline attribute returns `-EINVAL` for `current_value` (such as
+  /// outside Custom mode), keeps its dynamic min/max/step metadata when the
+  /// `legion_laptop` fallback supplies the current value.
+  Future<PowerLimitSysfsReading?> readPowerLimit({
+    required String legionAttribute,
+    String? firmwareAttribute,
+  }) async {
+    ({int? minValue, int? maxValue, int? scalarIncrement})? fallbackBounds;
+    if (firmwareAttribute != null) {
+      for (final dir in await _lenovoWmiOtherDirs()) {
+        final attrDir = '$dir/attributes/$firmwareAttribute';
+        final current = await readIntFile('$attrDir/current_value');
+        final minValue = await readIntFile('$attrDir/min_value');
+        final maxValue = await readIntFile('$attrDir/max_value');
+        final scalarIncrement = await readIntFile('$attrDir/scalar_increment');
+        if (current != null) {
+          return PowerLimitSysfsReading(
+            value: current,
+            minValue: minValue,
+            maxValue: maxValue,
+            scalarIncrement: scalarIncrement,
+            provider: dir.split('/').last,
+          );
+        }
+        if (fallbackBounds == null && minValue != null && maxValue != null) {
+          fallbackBounds = (
+            minValue: minValue,
+            maxValue: maxValue,
+            scalarIncrement: scalarIncrement,
+          );
+        }
+      }
+    }
+    final legacyValue = await readLegionIntFile(legionAttribute);
+    if (legacyValue == null) return null;
+    return PowerLimitSysfsReading(
+      value: legacyValue,
+      minValue: fallbackBounds?.minValue,
+      maxValue: fallbackBounds?.maxValue,
+      scalarIncrement: fallbackBounds?.scalarIncrement,
+      provider: 'legion_laptop',
+    );
+  }
+
+  Future<List<String>> _lenovoWmiOtherDirs() async {
+    final dirs = [
+      for (final dir in await _sortedDirectories(
+        _sys('/sys/class/firmware-attributes'),
+      ))
+        if (dir.path.split('/').last.startsWith('lenovo-wmi-other')) dir.path,
+    ];
+    dirs.sort((a, b) {
+      final aIndex = _trailingIndex(a.split('/').last, _lenovoWmiOtherIndexPattern);
+      final bIndex = _trailingIndex(b.split('/').last, _lenovoWmiOtherIndexPattern);
+      final byIndex = aIndex.compareTo(bIndex);
+      return byIndex != 0 ? byIndex : a.compareTo(b);
+    });
+    return dirs;
+  }
+
+  Future<List<Directory>> _sortedPlatformProfileDirs(String root) async {
+    final dirs = [
+      for (final dir in await _sortedDirectories(root))
+        if (_platformProfileDirPattern.hasMatch(dir.path.split('/').last)) dir,
+    ];
+    dirs.sort((a, b) {
+      final aIndex = _trailingIndex(
+        a.path.split('/').last,
+        _platformProfileDirPattern,
+      );
+      final bIndex = _trailingIndex(
+        b.path.split('/').last,
+        _platformProfileDirPattern,
+      );
+      final byIndex = aIndex.compareTo(bIndex);
+      return byIndex != 0 ? byIndex : a.path.compareTo(b.path);
+    });
+    return dirs;
+  }
+
+  static int _trailingIndex(String name, RegExp pattern) {
+    final match = pattern.firstMatch(name);
+    if (match == null) return 0x7fffffff;
+    return int.tryParse(match.group(1) ?? '') ?? 0x7fffffff;
+  }
+
   Future<int?> readLegionIntFile(String attribute) async {
     for (final path in _legionPaths(attribute)) {
       final value = await readIntFile(path);
@@ -1196,9 +1563,8 @@ class LegionSysfsService {
   }
 
   Future<List<String>> _fanRpmPaths(int fanNumber) async {
-    // Keep the legion controller as the preferred source: it is also the
-    // source used for curve control. Some kernels expose live RPMs only from
-    // a separate hwmon provider (for example yogafan), however.
+    // Prefer the Legion controller because it also owns fan-curve control.
+    // Fall back to separate hwmon providers such as yogafan when needed.
     final controller = await _findFanHwmonDir();
     final paths = <String>[
       if (controller != null) '${controller}fan${fanNumber}_input',
@@ -1413,19 +1779,29 @@ class LegionSysfsService {
     return value > 0;
   }
 
+  Future<List<int>> _readBytes(String path) => _fileBytesReader != null
+      ? _fileBytesReader(path)
+      : File(path).readAsBytes();
+
   Future<String?> _readTrimmedFile(String path) async {
     try {
-      final file = File(path);
-      if (!await file.exists()) {
-        return null;
-      }
+      final bytes = _fileBytesReader != null
+          ? await _fileBytesReader(path)
+          : await _readFileBytesIfExists(path);
+      if (bytes == null) return null;
 
-      final value = (await file.readAsString()).trim();
+      final value = utf8.decode(bytes).trim();
       return value.isEmpty ? null : value;
     } on FileSystemException {
       return null;
     } on FormatException {
       return null;
     }
+  }
+
+  Future<List<int>?> _readFileBytesIfExists(String path) async {
+    final file = File(path);
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
   }
 }
