@@ -7,7 +7,7 @@ enum TrayRegistration { unavailable, registered, hosted, disposed }
 abstract interface class TrayTransport {
   Stream<bool> get watcherChanges;
   Stream<void> get hostChanges;
-  Future<void> open();
+  Future<void> open({Future<bool> Function(int id)? onAboutToShow});
   Future<bool> watcherPresent();
   Future<bool> hostPresent();
   Future<void> register();
@@ -33,11 +33,14 @@ class PlatformTray {
   TrayRegistration get state => _state;
   Stream<TrayRegistration> get changes => _changes.stream;
 
-  Future<void> start({List<TrayMenuItem>? menu}) async {
+  Future<void> start({
+    List<TrayMenuItem>? menu,
+    Future<bool> Function(int id)? onAboutToShow,
+  }) async {
     if (_started || _disposed) return;
     _started = true;
     try {
-      _opening = _transport.open();
+      _opening = _transport.open(onAboutToShow: onAboutToShow);
       await _opening;
       if (_disposed) return;
       if (menu != null) await updateMenu(menu);
