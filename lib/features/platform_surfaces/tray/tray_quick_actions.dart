@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
+import '../../../core/providers/system_services_provider.dart';
 import '../../battery/bloc/battery_event.dart';
 import '../../battery/bloc/battery_state.dart';
 import '../../battery/providers/battery_provider.dart';
@@ -210,8 +211,10 @@ class TrayQuickActionsBridge {
 
   ProviderSubscription<PowerState>? _powerSubscription;
   ProviderSubscription<BatteryState>? _batterySubscription;
+  StreamSubscription<void>? _profileSubscription;
   TrayQuickActionsSnapshot _lastSnapshot =
       const TrayQuickActionsSnapshot.empty();
+  Future<void> _updateChain = Future<void>.value();
   bool _pendingPowerAction = false;
   bool _pendingBatteryAction = false;
   bool _started = false;
@@ -229,11 +232,17 @@ class TrayQuickActionsBridge {
       batteryBlocProvider,
       (_, next) => _handleBatteryChanged(next),
     );
+    _profileSubscription = _container
+        .read(legionSysfsServiceProvider)
+        .platformProfileChanges
+        .listen((_) => _handleProfileChanged());
 
     final power = _container.read(powerBlocProvider);
     final battery = _container.read(batteryBlocProvider);
-    _publishSnapshot(
-      TrayQuickActionsSnapshot.fromStates(power: power, battery: battery),
+    unawaited(
+      _publishSnapshot(
+        TrayQuickActionsSnapshot.fromStates(power: power, battery: battery),
+      ),
     );
 
     if (!power.hasLoaded && !power.isLoading && !power.isApplying) {
@@ -335,10 +344,7 @@ class TrayQuickActionsBridge {
       power: _container.read(powerBlocProvider),
       battery: _container.read(batteryBlocProvider),
     );
-    if (after != _lastSnapshot) {
-      _lastSnapshot = after;
-      await _onSnapshotChanged(after);
-    }
+    await _publishSnapshot(after);
     return after != before;
   }
 
@@ -364,6 +370,14 @@ class TrayQuickActionsBridge {
     }
   }
 
+  void _handleProfileChanged() {
+    if (_disposed || !_started) return;
+    final power = _container.read(powerBlocProvider);
+    if (!power.isLoading && !power.isApplying) {
+      _container.read(powerBlocProvider.bloc).add(const PowerRefreshRequested());
+    }
+  }
+
   void _handlePowerChanged(PowerState next) {
     if (_disposed) return;
     if (_pendingPowerAction && !next.isApplying) {
@@ -374,10 +388,12 @@ class TrayQuickActionsBridge {
         _container.read(dashboardBlocProvider.bloc).add(const DashboardTicked());
       }
     }
-    _publishSnapshot(
-      TrayQuickActionsSnapshot.fromStates(
-        power: next,
-        battery: _container.read(batteryBlocProvider),
+    unawaited(
+      _publishSnapshot(
+        TrayQuickActionsSnapshot.fromStates(
+          power: next,
+          battery: _container.read(batteryBlocProvider),
+        ),
       ),
     );
   }
@@ -390,18 +406,27 @@ class TrayQuickActionsBridge {
         unawaited(_onActionFailed(AppSection.battery));
       }
     }
-    _publishSnapshot(
-      TrayQuickActionsSnapshot.fromStates(
-        power: _container.read(powerBlocProvider),
-        battery: next,
+    unawaited(
+      _publishSnapshot(
+        TrayQuickActionsSnapshot.fromStates(
+          power: _container.read(powerBlocProvider),
+          battery: next,
+        ),
       ),
     );
   }
 
-  void _publishSnapshot(TrayQuickActionsSnapshot snapshot) {
-    if (_disposed || snapshot == _lastSnapshot) return;
+  Future<void> _publishSnapshot(TrayQuickActionsSnapshot snapshot) {
+    if (_disposed || snapshot == _lastSnapshot) return _updateChain;
     _lastSnapshot = snapshot;
-    unawaited(_onSnapshotChanged(snapshot));
+    _updateChain = _updateChain
+        .then(
+          (_) => _disposed
+              ? Future<void>.value()
+              : _onSnapshotChanged(snapshot),
+        )
+        .catchError((Object _) {});
+    return _updateChain;
   }
 
   void dispose() {
@@ -409,7 +434,9 @@ class TrayQuickActionsBridge {
     _disposed = true;
     _powerSubscription?.close();
     _batterySubscription?.close();
+    unawaited(_profileSubscription?.cancel());
     _powerSubscription = null;
     _batterySubscription = null;
+    _profileSubscription = null;
   }
 }

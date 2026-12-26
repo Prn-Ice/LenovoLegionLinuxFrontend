@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legion_frontend/core/models/app_failure.dart';
+import 'package:legion_frontend/core/providers/system_services_provider.dart';
 import 'package:legion_frontend/core/providers/window_polling.dart';
+import 'package:legion_frontend/core/services/legion_sysfs_service.dart';
 import 'package:legion_frontend/features/battery/bloc/battery_bloc.dart';
 import 'package:legion_frontend/features/battery/models/battery_snapshot.dart';
 import 'package:legion_frontend/features/battery/providers/battery_provider.dart';
@@ -539,6 +541,99 @@ void main() {
       expect(await bridge.refreshBeforeShow(0), isFalse);
       await _pumpEventQueue();
       expect(snapshots.length, countBeforeDispose);
+    });
+
+    test('refreshes immediately when platformProfileChanges fires', () async {
+      final sysfs = LegionSysfsService();
+      addTearDown(sysfs.close);
+      final powerRepo = FakePowerRepository();
+      final batteryRepo = FakeBatteryRepository();
+      final container = ProviderContainer(
+        overrides: [
+          legionSysfsServiceProvider.overrideWithValue(sysfs),
+          powerRepositoryProvider.overrideWithValue(powerRepo),
+          batteryRepositoryProvider.overrideWithValue(batteryRepo),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(windowVisibleProvider.notifier).setVisible(false);
+      final snapshots = <TrayQuickActionsSnapshot>[];
+      final bridge = TrayQuickActionsBridge(
+        container: container,
+        onSnapshotChanged: (snapshot) async => snapshots.add(snapshot),
+        onActionFailed: (_) async {},
+      );
+      addTearDown(bridge.dispose);
+
+      bridge.start();
+      await _pumpEventQueue();
+      expect(snapshots.last.currentPowerMode, const PowerMode('balanced'));
+
+      powerRepo.snapshot = const PowerSnapshot(
+        currentMode: PowerMode('low-power'),
+        availableModes: [PowerMode('low-power'), PowerMode('balanced')],
+        powerLimits: [],
+        cpuOverclockEnabled: null,
+        gpuOverclockEnabled: null,
+        onPowerSupply: false,
+      );
+      sysfs.invalidateProfileReadings();
+      await _pumpEventQueue();
+      expect(snapshots.last.currentPowerMode, const PowerMode('low-power'));
+      expect(snapshots.last.onPowerSupply, isFalse);
+    });
+
+    test('refreshBeforeShow awaits async onSnapshotChanged before returning', () async {
+      final powerRepo = FakePowerRepository();
+      final batteryRepo = FakeBatteryRepository();
+      final container = ProviderContainer(
+        overrides: [
+          powerRepositoryProvider.overrideWithValue(powerRepo),
+          batteryRepositoryProvider.overrideWithValue(batteryRepo),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(windowVisibleProvider.notifier).setVisible(false);
+      var emitCompleted = false;
+      final gate = Completer<void>();
+      final bridge = TrayQuickActionsBridge(
+        container: container,
+        onSnapshotChanged: (snapshot) async {
+          if (snapshot.currentPowerMode == const PowerMode('performance')) {
+            await gate.future;
+            emitCompleted = true;
+          }
+        },
+        onActionFailed: (_) async {},
+      );
+      addTearDown(bridge.dispose);
+
+      bridge.start();
+      await _pumpEventQueue();
+
+      powerRepo.snapshot = const PowerSnapshot(
+        currentMode: PowerMode('performance'),
+        availableModes: [PowerMode('balanced'), PowerMode('performance')],
+        powerLimits: [],
+        cpuOverclockEnabled: null,
+        gpuOverclockEnabled: null,
+        onPowerSupply: true,
+      );
+
+      var refreshReturned = false;
+      final refreshing = bridge.refreshBeforeShow(0).then((changed) {
+        refreshReturned = true;
+        return changed;
+      });
+      await _pumpEventQueue();
+      expect(refreshReturned, isFalse);
+      expect(emitCompleted, isFalse);
+
+      gate.complete();
+      expect(await refreshing, isTrue);
+      expect(emitCompleted, isTrue);
     });
   });
 }
