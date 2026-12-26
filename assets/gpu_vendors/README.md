@@ -1,7 +1,7 @@
 # GPU vendor marks
 
-The NVIDIA, AMD, and Intel SVGs in this directory were retrieved from
-[Simple Icons](https://simpleicons.org/) on 2026-08-30:
+This directory holds NVIDIA, AMD, and Intel SVGs from
+[Simple Icons](https://simpleicons.org/), downloaded on 2026-08-30:
 
 - <https://cdn.simpleicons.org/nvidia>
 - <https://cdn.simpleicons.org/amd>
@@ -29,7 +29,7 @@ per-icon license data leaves the vendor's terms unverified.
 - [NVIDIA's brand guidelines](https://www.nvidia.com/en-us/about-nvidia/legal-info/logo-brand-usage/)
   require express written authorization for use of its branded assets.
 - [Intel's trademark page](https://www.intel.com/content/www/us/en/legal/trademarks.html)
-  returned HTTP 403 during this check; its current terms were not verified.
+  returned HTTP 403 during this check, leaving its current terms unverified.
 
 These marks identify detected hardware and do not imply endorsement. The
 repository has no recorded vendor permission to redistribute them.
