@@ -180,8 +180,11 @@ class _PowerLimitValueDialogState extends State<_PowerLimitValueDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'App input limits: ${spec.effectiveMin}-${spec.max} ${spec.unit}. '
-            'Firmware may enforce different limits.',
+            spec.hasFirmwareBounds
+                ? 'Firmware limits: ${spec.effectiveMin}-${spec.max} ${spec.unit}'
+                      '${spec.step > 1 ? ' (step ${spec.step} ${spec.unit})' : ''}.'
+                : 'App input limits: ${spec.effectiveMin}-${spec.max} ${spec.unit}. '
+                      'Firmware may enforce different limits.',
           ),
           const SizedBox(height: 12),
           TextField(
@@ -217,6 +220,14 @@ class _PowerLimitValueDialogState extends State<_PowerLimitValueDialog> {
       setState(
         () => _errorText =
             'Enter a value from ${spec.effectiveMin} to ${spec.max}.',
+      );
+      return;
+    }
+    if (!spec.isValidValue(parsed)) {
+      setState(
+        () => _errorText =
+            'Enter a value from ${spec.effectiveMin} to ${spec.max} '
+            'in steps of ${spec.step}.',
       );
       return;
     }
@@ -717,7 +728,11 @@ class _PowerLimitSlider extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final spec = reading.spec;
-    final value = reading.value.clamp(spec.effectiveMin, spec.max).toDouble();
+    final canSlide = spec.max > spec.effectiveMin;
+    final step = spec.step > 0 ? spec.step : 1;
+    final rawDivisions = canSlide ? (spec.max - spec.effectiveMin) ~/ step : 0;
+    final divisions = rawDivisions > 0 ? rawDivisions : null;
+    final value = _snapToStep(reading.value.toDouble(), spec);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -771,9 +786,11 @@ class _PowerLimitSlider extends StatelessWidget {
             value: value,
             min: spec.effectiveMin.toDouble(),
             max: spec.max.toDouble(),
-            divisions: spec.max - spec.effectiveMin,
+            divisions: divisions,
             label: '${value.round()} ${spec.unit}',
-            onChanged: enabled ? (value) => onChanged(value.round()) : null,
+            onChanged: enabled && canSlide
+                ? (next) => onChanged(_snapToStep(next, spec).round())
+                : null,
           ),
         ),
         Row(
@@ -904,6 +921,18 @@ class _LimitDatum extends StatelessWidget {
 String _referenceValue(PowerLimitReading reading) {
   final value = reading.reference;
   return value == null ? 'Unavailable' : '$value ${reading.spec.unit}';
+}
+
+double _snapToStep(double value, PowerLimitSpec spec) {
+  final step = spec.step > 0 ? spec.step : 1;
+  final min = spec.effectiveMin;
+  final max = spec.max;
+  if (max <= min) return min.toDouble();
+  final clamped = value.clamp(min.toDouble(), max.toDouble());
+  if (step <= 1) return clamped.roundToDouble();
+  final index = ((clamped - min) / step).round();
+  final snapped = min + (index * step);
+  return snapped.clamp(min, max).toDouble();
 }
 
 enum _OverclockKind {

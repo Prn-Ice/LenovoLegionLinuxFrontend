@@ -7,6 +7,10 @@ enum HardwareCheck {
   kernelVersion('kernel_version', 'Kernel version'),
   moduleVersion('module_version', 'Module version'),
   platformProfile('platform_profile', 'Platform profile', writable: true),
+  platformProfileProvider(
+    'platform_profile_provider',
+    'Platform profile provider',
+  ),
   platformProfileChoices(
     'platform_profile_choices',
     'Platform profile choices',
@@ -44,6 +48,7 @@ enum HardwareCheck {
   hwmonDiscovery('hwmon_discovery', 'Sensor discovery'),
   ideapadDiscovery('ideapad_discovery', 'Ideapad discovery'),
   ledDiscovery('led_discovery', 'LED discovery'),
+  powerLimitsProvider('power_limits_provider', 'Power limits provider'),
   cpuLongterm('cpu_longterm', 'CPU sustained (PL1, W)', writable: true),
   cpuShortterm('cpu_shortterm', 'CPU boost (PL2, W)', writable: true),
   cpuPeak('cpu_peak', 'CPU peak power limit (W)', writable: true),

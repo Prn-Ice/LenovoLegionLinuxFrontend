@@ -59,15 +59,22 @@ void main() {
     when(() => sysfs.readDeviceProductName()).thenAnswer((_) async => '82Y4');
     when(() => sysfs.readBiosVersion()).thenAnswer((_) async => 'M1CN48WW');
     for (final spec in PowerRepository.allPowerLimits) {
-      when(() => sysfs.readLegionIntFile(spec.sysfsAttribute)).thenAnswer(
-        (_) async => switch (spec.id) {
-          'cpu_longterm' => 35,
-          'cpu_shortterm' => 201,
-          'cpu_temperature' => 100,
-          'cpu_default' => 45,
-          'gpu_power_target_offset' => 45,
-          _ => 0,
-        },
+      when(
+        () => sysfs.readPowerLimit(
+          legionAttribute: spec.sysfsAttribute,
+          firmwareAttribute: spec.firmwareAttribute,
+        ),
+      ).thenAnswer(
+        (_) async => PowerLimitSysfsReading(
+          value: switch (spec.id) {
+            'cpu_longterm' => 35,
+            'cpu_shortterm' => 201,
+            'cpu_temperature' => 100,
+            'cpu_default' => 45,
+            'gpu_power_target_offset' => 45,
+            _ => 0,
+          },
+        ),
       );
     }
 
@@ -212,8 +219,14 @@ void main() {
     when(() => sysfs.readPlatformProfile()).thenAnswer((_) async => 'custom');
     when(() => sysfs.readOnPowerSupplyMode()).thenAnswer((_) async => true);
     var reads = 0;
-    when(() => sysfs.readLegionIntFile(reading.spec.sysfsAttribute))
-        .thenAnswer((_) async => reads++ == 0 ? 55 : 60);
+    when(
+      () => sysfs.readPowerLimit(
+        legionAttribute: reading.spec.sysfsAttribute,
+        firmwareAttribute: reading.spec.firmwareAttribute,
+      ),
+    ).thenAnswer(
+      (_) async => PowerLimitSysfsReading(value: reads++ == 0 ? 55 : 60),
+    );
     when(
       () => bridge.runControlOperation(
         operation: any(named: 'operation'),
@@ -239,12 +252,19 @@ void main() {
     when(() => sysfs.readPlatformProfile()).thenAnswer((_) async => 'custom');
     when(() => sysfs.readOnPowerSupplyMode()).thenAnswer((_) async => true);
     var reads = 0;
-    when(() => sysfs.readLegionIntFile(reading.spec.sysfsAttribute)).thenAnswer(
-      (_) async => switch (reads++) {
-        0 => 55,
-        1 => 50,
-        _ => 55,
-      },
+    when(
+      () => sysfs.readPowerLimit(
+        legionAttribute: reading.spec.sysfsAttribute,
+        firmwareAttribute: reading.spec.firmwareAttribute,
+      ),
+    ).thenAnswer(
+      (_) async => PowerLimitSysfsReading(
+        value: switch (reads++) {
+          0 => 55,
+          1 => 50,
+          _ => 55,
+        },
+      ),
     );
     when(
       () => bridge.runControlOperation(
@@ -278,11 +298,16 @@ void main() {
     when(() => sysfs.readPlatformProfile()).thenAnswer((_) async => 'custom');
     when(() => sysfs.readOnPowerSupplyMode()).thenAnswer((_) async => true);
     var reads = 0;
-    when(() => sysfs.readLegionIntFile(reading.spec.sysfsAttribute)).thenAnswer(
+    when(
+      () => sysfs.readPowerLimit(
+        legionAttribute: reading.spec.sysfsAttribute,
+        firmwareAttribute: reading.spec.firmwareAttribute,
+      ),
+    ).thenAnswer(
       (_) async => switch (reads++) {
-        0 => 55,
+        0 => const PowerLimitSysfsReading(value: 55),
         1 => null,
-        _ => 55,
+        _ => const PowerLimitSysfsReading(value: 55),
       },
     );
     when(
@@ -327,22 +352,34 @@ void main() {
       when(() => sysfs.readOnPowerSupplyMode()).thenAnswer((_) async => true);
       var firstReads = 0;
       var secondReads = 0;
-      when(() => sysfs.readLegionIntFile(reading.spec.sysfsAttribute))
-          .thenAnswer(
-            (_) async => switch (firstReads++) {
-              0 => 55,
-              1 => 60,
-              _ => 55,
-            },
-          );
-      when(() => sysfs.readLegionIntFile(second.spec.sysfsAttribute))
-          .thenAnswer(
-            (_) async => switch (secondReads++) {
-              0 => 75,
-              1 => 70,
-              _ => 75,
-            },
-          );
+      when(
+        () => sysfs.readPowerLimit(
+          legionAttribute: reading.spec.sysfsAttribute,
+          firmwareAttribute: reading.spec.firmwareAttribute,
+        ),
+      ).thenAnswer(
+        (_) async => PowerLimitSysfsReading(
+          value: switch (firstReads++) {
+            0 => 55,
+            1 => 60,
+            _ => 55,
+          },
+        ),
+      );
+      when(
+        () => sysfs.readPowerLimit(
+          legionAttribute: second.spec.sysfsAttribute,
+          firmwareAttribute: second.spec.firmwareAttribute,
+        ),
+      ).thenAnswer(
+        (_) async => PowerLimitSysfsReading(
+          value: switch (secondReads++) {
+            0 => 75,
+            1 => 70,
+            _ => 75,
+          },
+        ),
+      );
       for (final args in [
         [reading.spec.feature!.wireValue, '60'],
         [second.spec.feature!.wireValue, '80'],
@@ -398,16 +435,26 @@ void main() {
             .thenAnswer((_) async => 'custom');
         when(() => sysfs.readOnPowerSupplyMode()).thenAnswer((_) async => true);
         var firstReads = 0;
-        when(() => sysfs.readLegionIntFile(reading.spec.sysfsAttribute))
-            .thenAnswer(
-              (_) async => switch (firstReads++) {
-                0 => 55,
-                1 => 60,
-                _ => 55,
-              },
-            );
-        when(() => sysfs.readLegionIntFile(second.spec.sysfsAttribute))
-            .thenAnswer((_) async => 75);
+        when(
+          () => sysfs.readPowerLimit(
+            legionAttribute: reading.spec.sysfsAttribute,
+            firmwareAttribute: reading.spec.firmwareAttribute,
+          ),
+        ).thenAnswer(
+          (_) async => PowerLimitSysfsReading(
+            value: switch (firstReads++) {
+              0 => 55,
+              1 => 60,
+              _ => 55,
+            },
+          ),
+        );
+        when(
+          () => sysfs.readPowerLimit(
+            legionAttribute: second.spec.sysfsAttribute,
+            firmwareAttribute: second.spec.firmwareAttribute,
+          ),
+        ).thenAnswer((_) async => const PowerLimitSysfsReading(value: 75));
         when(
           () => bridge.runControlOperation(
             operation: any(named: 'operation'),
@@ -482,4 +529,123 @@ void main() {
       },
     );
   }
+
+  group('dynamic firmware bounds', () {
+    test('applies lenovo-wmi-other min, max, and step bounds', () async {
+      when(() => sysfs.readPlatformProfile(forDisplay: true))
+          .thenAnswer((_) async => 'custom');
+      when(() => sysfs.readPlatformProfileChoices())
+          .thenAnswer((_) async => ['low-power', 'balanced', 'custom']);
+      when(() => sysfs.readCpuOverclockMode()).thenAnswer((_) async => null);
+      when(() => sysfs.readGpuOverclockMode()).thenAnswer((_) async => null);
+      when(() => sysfs.readOnPowerSupplyMode()).thenAnswer((_) async => true);
+      when(() => sysfs.readCpuPolicySnapshot()).thenAnswer((_) async => null);
+      when(() => profileService.loadDaemonSnapshot())
+          .thenAnswer((_) async => null);
+      when(
+        () => profileService.availableProfiles(
+          hardwareProfiles: ['low-power', 'balanced', 'custom'],
+          daemon: null,
+        ),
+      ).thenReturn(['low-power', 'balanced', 'custom']);
+
+      for (final spec in PowerRepository.allPowerLimits) {
+        when(
+          () => sysfs.readPowerLimit(
+            legionAttribute: spec.sysfsAttribute,
+            firmwareAttribute: spec.firmwareAttribute,
+          ),
+        ).thenAnswer((_) async => switch (spec.id) {
+              'cpu_longterm' => const PowerLimitSysfsReading(
+                  value: 55,
+                  minValue: 30,
+                  maxValue: 85,
+                  scalarIncrement: 5,
+                  provider: 'lenovo-wmi-other-0',
+                ),
+              'gpu_ctgp' => const PowerLimitSysfsReading(
+                  value: 60,
+                  minValue: 60,
+                  maxValue: 115,
+                  scalarIncrement: 0,
+                  provider: 'lenovo-wmi-other-0',
+                ),
+              'gpu_ppab' => const PowerLimitSysfsReading(
+                  value: 20,
+                  minValue: 0,
+                  maxValue: 25,
+                  scalarIncrement: 1,
+                  provider: 'lenovo-wmi-other-0',
+                ),
+              'cpu_peak' => const PowerLimitSysfsReading(
+                  value: 65,
+                  minValue: 65,
+                  maxValue: 65,
+                  scalarIncrement: 1,
+                  provider: 'lenovo-wmi-other-0',
+                ),
+              _ => null,
+            });
+      }
+
+      final snapshot = await repository.loadSnapshot();
+      final byId = {
+        for (final item in snapshot.powerLimits) item.spec.id: item.spec,
+      };
+      expect(byId['cpu_longterm']!.min, 30);
+      expect(byId['cpu_longterm']!.max, 85);
+      expect(byId['cpu_longterm']!.step, 5);
+      expect(byId['cpu_longterm']!.hasFirmwareBounds, isTrue);
+
+      // scalar_increment == 0 (observed on gpu_nv_ctgp) normalizes to 1.
+      expect(byId['gpu_ctgp']!.min, 60);
+      expect(byId['gpu_ctgp']!.max, 115);
+      expect(byId['gpu_ctgp']!.step, 1);
+
+      // Writable lower bound stays at least 1 even if firmware advertises 0.
+      expect(byId['gpu_ppab']!.effectiveMin, 1);
+      expect(byId['gpu_ppab']!.max, 25);
+
+      // Fixed min == max stays valid for that single value.
+      expect(byId['cpu_peak']!.min, 65);
+      expect(byId['cpu_peak']!.max, 65);
+      expect(byId['cpu_peak']!.isValidValue(65), isTrue);
+      expect(byId['cpu_peak']!.isValidValue(64), isFalse);
+    });
+
+    test('rejects writes outside firmware step alignment', () async {
+      final steppedSpec = PowerRepository.allPowerLimits.first.withFirmwareBounds(
+        minValue: 30,
+        maxValue: 85,
+        scalarIncrement: 5,
+      );
+
+      await expectLater(
+        repository.setPowerLimit(steppedSpec, 52),
+        throwsA(
+          isA<PowerRepositoryException>().having(
+            (error) => error.message,
+            'message',
+            contains('steps of 5 W'),
+          ),
+        ),
+      );
+      verifyZeroInteractions(bridge);
+      verifyZeroInteractions(sysfs);
+    });
+
+    test('clamps writable firmware bounds to helper allow-list range', () {
+      final clamped = PowerRepository.allPowerLimits.first.withFirmwareBounds(
+        minValue: 2,
+        maxValue: 250,
+        scalarIncrement: 5,
+      );
+      expect(clamped.min, 7);
+      expect(clamped.max, 197);
+      expect(clamped.step, 5);
+      expect(clamped.isValidValue(7), isTrue);
+      expect(clamped.isValidValue(197), isTrue);
+      expect(clamped.isValidValue(10), isFalse);
+    });
+  });
 }

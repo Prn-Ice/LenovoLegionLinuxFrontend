@@ -64,6 +64,7 @@ class PowerRepository extends PrivilegedRepository {
       label: 'CPU sustained (PL1)',
       feature: ControlFeature.cpuLongtermPowerLimit,
       sysfsAttribute: 'cpu_longterm_powerlimit',
+      firmwareAttribute: 'ppt_pl1_spl',
       min: 5,
       max: 200,
     ),
@@ -72,6 +73,7 @@ class PowerRepository extends PrivilegedRepository {
       label: 'CPU boost (PL2)',
       feature: ControlFeature.cpuShorttermPowerLimit, // legion_linux/legion.py:CPUShorttermPowerLimit
       sysfsAttribute: 'cpu_shortterm_powerlimit',
+      firmwareAttribute: 'ppt_pl2_sppt',
       min: 5,
       max: 200,
     ),
@@ -81,6 +83,7 @@ class PowerRepository extends PrivilegedRepository {
       feature: ControlFeature
           .cpuPeakPowerLimit, // legion_linux/legion.py:CPUPeakPowerLimit
       sysfsAttribute: 'cpu_peak_powerlimit',
+      firmwareAttribute: 'ppt_pl3_fppt',
       min: 0,
       max: 200,
     ),
@@ -89,6 +92,7 @@ class PowerRepository extends PrivilegedRepository {
       label: 'CPU Cross Loading Power Limit',
       feature: ControlFeature.cpuCrossLoadingPowerLimit, // legion_linux/legion.py:CPUCrossLoadingPowerLimit
       sysfsAttribute: 'cpu_cross_loading_powerlimit',
+      firmwareAttribute: 'ppt_cpu_cl',
       min: 0,
       max: 100,
     ),
@@ -96,6 +100,7 @@ class PowerRepository extends PrivilegedRepository {
       id: 'cpu_temperature',
       label: 'CPU temperature limit',
       sysfsAttribute: 'cpu_temperature_limit',
+      firmwareAttribute: 'cpu_temp',
       unit: '°C',
       min: 0,
       max: 120,
@@ -105,6 +110,7 @@ class PowerRepository extends PrivilegedRepository {
       label: 'CPU APU SPPT Power Limit',
       feature: ControlFeature.cpuApuSpptPowerLimit,
       sysfsAttribute: 'cpu_apu_sppt_powerlimit',
+      firmwareAttribute: 'ppt_pl1_apu_spl',
       min: 0,
       max: 100,
     ),
@@ -121,6 +127,7 @@ class PowerRepository extends PrivilegedRepository {
       label: 'GPU total power (cTGP)',
       feature: ControlFeature.gpuCtgpPowerLimit,
       sysfsAttribute: 'gpu_ctgp_powerlimit',
+      firmwareAttribute: 'gpu_nv_ctgp',
       min: 0,
       max: 200,
     ),
@@ -128,6 +135,7 @@ class PowerRepository extends PrivilegedRepository {
       id: 'gpu_power_target_offset',
       label: 'GPU AC power-target offset',
       sysfsAttribute: 'gpu_power_target_offset',
+      firmwareAttribute: 'gpu_nv_ac_offset',
       min: 0,
       max: 200,
     ),
@@ -137,6 +145,7 @@ class PowerRepository extends PrivilegedRepository {
       feature: ControlFeature
           .gpuPpabPowerLimit, // legion_linux/legion.py:GPUPPABPowerLimit
       sysfsAttribute: 'gpu_ppab_powerlimit',
+      firmwareAttribute: 'gpu_nv_ppab',
       min: 0,
       max: 200,
     ),
@@ -146,6 +155,7 @@ class PowerRepository extends PrivilegedRepository {
       feature:
           ControlFeature.gpuBoostClock, // legion_linux/legion.py:GPUBoostClock
       sysfsAttribute: 'gpu_boost_clock',
+      firmwareAttribute: 'dgpu_boost_clk',
       unit: 'MHz',
       min: 0,
       max: 10000,
@@ -156,6 +166,7 @@ class PowerRepository extends PrivilegedRepository {
       feature: ControlFeature
           .gpuTemperatureLimit, // legion_linux/legion.py:GPUTemperatureLimit
       sysfsAttribute: 'gpu_temperature_limit',
+      firmwareAttribute: 'gpu_temp',
       unit: '°C',
       min: 0,
       max: 120,
@@ -203,14 +214,22 @@ class PowerRepository extends PrivilegedRepository {
 
     final powerLimits = <PowerLimitReading>[];
     for (final spec in allPowerLimits) {
-      final value = await _sysfsService.readLegionIntFile(spec.sysfsAttribute);
+      final reading = await _sysfsService.readPowerLimit(
+        legionAttribute: spec.sysfsAttribute,
+        firmwareAttribute: spec.firmwareAttribute,
+      );
       // App bounds validate requests, not hardware readback. Keep every
       // nonnegative value so clamping remains visible to the user.
-      if (value != null && value >= 0) {
+      if (reading != null && reading.value >= 0) {
+        final resolvedSpec = spec.withFirmwareBounds(
+          minValue: reading.minValue,
+          maxValue: reading.maxValue,
+          scalarIncrement: reading.scalarIncrement,
+        );
         powerLimits.add(
           PowerLimitReading(
-            spec: spec,
-            value: value,
+            spec: resolvedSpec,
+            value: reading.value,
             reference: references[spec.id],
           ),
         );
@@ -250,11 +269,7 @@ class PowerRepository extends PrivilegedRepository {
     if (feature == null) {
       throw PowerRepositoryException('${limit.label} is read-only.');
     }
-    if (value < limit.effectiveMin || value > limit.max) {
-      throw PowerRepositoryException(
-        '${limit.label} must be between ${limit.effectiveMin} and ${limit.max}.',
-      );
-    }
+    _validateLimitValue(limit, value);
 
     await _requireLimitWriteContext();
 
@@ -272,21 +287,16 @@ class PowerRepository extends PrivilegedRepository {
       if (!reading.spec.isWritable) {
         throw PowerRepositoryException('${reading.spec.label} is read-only.');
       }
-      if (reading.value < reading.spec.effectiveMin ||
-          reading.value > reading.spec.max) {
-        throw PowerRepositoryException(
-          '${reading.spec.label} must be between '
-          '${reading.spec.effectiveMin} and ${reading.spec.max}.',
-        );
-      }
+      _validateLimitValue(reading.spec, reading.value);
     }
     await _requireLimitWriteContext();
 
     final originals = <String, int>{};
     for (final reading in readings) {
-      final value = await _sysfsService.readLegionIntFile(
-        reading.spec.sysfsAttribute,
-      );
+      final value = (await _sysfsService.readPowerLimit(
+        legionAttribute: reading.spec.sysfsAttribute,
+        firmwareAttribute: reading.spec.firmwareAttribute,
+      ))?.value;
       if (value == null) {
         throw PowerRepositoryException(
           'Could not verify the current ${reading.spec.label}. No limits were changed.',
@@ -341,8 +351,25 @@ class PowerRepository extends PrivilegedRepository {
     }
   }
 
+  void _validateLimitValue(PowerLimitSpec limit, int value) {
+    if (value < limit.effectiveMin || value > limit.max) {
+      throw PowerRepositoryException(
+        '${limit.label} must be between ${limit.effectiveMin} and ${limit.max}.',
+      );
+    }
+    if (!limit.isValidValue(value)) {
+      throw PowerRepositoryException(
+        '${limit.label} must use steps of ${limit.step} ${limit.unit} '
+        'starting from ${limit.effectiveMin}.',
+      );
+    }
+  }
+
   Future<void> _verifyReadback(PowerLimitSpec limit, int requested) async {
-    final actual = await _sysfsService.readLegionIntFile(limit.sysfsAttribute);
+    final actual = (await _sysfsService.readPowerLimit(
+      legionAttribute: limit.sysfsAttribute,
+      firmwareAttribute: limit.firmwareAttribute,
+    ))?.value;
     if (actual != requested) {
       throw PowerLimitReadbackException(
         limit: limit,

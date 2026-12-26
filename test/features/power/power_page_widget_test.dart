@@ -758,6 +758,115 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('slider respects firmware bounds, step, and fixed min == max', (
+    tester,
+  ) async {
+    final stepped = PowerRepository.allPowerLimits
+        .firstWhere((spec) => spec.id == 'cpu_longterm')
+        .withFirmwareBounds(minValue: 30, maxValue: 85, scalarIncrement: 5);
+    final fixed = PowerRepository.allPowerLimits
+        .firstWhere((spec) => spec.id == 'cpu_shortterm')
+        .withFirmwareBounds(minValue: 65, maxValue: 65, scalarIncrement: 1);
+    final zeroStep = PowerRepository.allPowerLimits
+        .firstWhere((spec) => spec.id == 'gpu_ctgp')
+        .withFirmwareBounds(minValue: 60, maxValue: 115, scalarIncrement: 0);
+
+    await _pumpPage(
+      tester,
+      width: 800,
+      snapshot: PowerSnapshot(
+        currentMode: const PowerMode('custom'),
+        availableModes: const [PowerMode('custom')],
+        powerLimits: [
+          PowerLimitReading(spec: stepped, value: 55),
+          PowerLimitReading(spec: fixed, value: 65),
+          PowerLimitReading(spec: zeroStep, value: 60),
+        ],
+        cpuOverclockEnabled: null,
+        gpuOverclockEnabled: null,
+        onPowerSupply: true,
+      ),
+    );
+
+    final cpuSlider = tester.widget<Slider>(
+      find.byKey(const ValueKey('power-limit-slider-cpu_longterm')),
+    );
+    expect(cpuSlider.min, 30);
+    expect(cpuSlider.max, 85);
+    expect(cpuSlider.divisions, 11);
+    expect(cpuSlider.onChanged, isNotNull);
+
+    final fixedSlider = tester.widget<Slider>(
+      find.byKey(const ValueKey('power-limit-slider-cpu_shortterm')),
+    );
+    expect(fixedSlider.min, 65);
+    expect(fixedSlider.max, 65);
+    expect(fixedSlider.divisions, isNull);
+    expect(fixedSlider.onChanged, isNull);
+
+    final gpuSlider = tester.widget<Slider>(
+      find.byKey(const ValueKey('power-limit-slider-gpu_ctgp')),
+    );
+    expect(gpuSlider.min, 60);
+    expect(gpuSlider.max, 115);
+    expect(gpuSlider.divisions, 55);
+    expect(gpuSlider.onChanged, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('additional limit dialog shows firmware bounds and rejects bad step', (
+    tester,
+  ) async {
+    final steppedTemp = PowerRepository.allPowerLimits
+        .firstWhere((spec) => spec.id == 'gpu_temperature')
+        .withFirmwareBounds(minValue: 75, maxValue: 87, scalarIncrement: 2);
+
+    await _pumpPage(
+      tester,
+      width: 800,
+      snapshot: PowerSnapshot(
+        currentMode: const PowerMode('custom'),
+        availableModes: const [PowerMode('custom')],
+        powerLimits: [PowerLimitReading(spec: steppedTemp, value: 85)],
+        cpuOverclockEnabled: null,
+        gpuOverclockEnabled: null,
+        onPowerSupply: true,
+      ),
+    );
+
+    final additionalLimits = find.text('Additional limits');
+    await tester.ensureVisible(additionalLimits);
+    await tester.pumpAndSettle();
+    await tester.tap(additionalLimits);
+    await tester.pumpAndSettle();
+
+    final change = find.byKey(
+      const ValueKey('power-limit-change-gpu_temperature'),
+    );
+    await tester.ensureVisible(change);
+    await tester.pumpAndSettle();
+    await tester.tap(change);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Firmware limits: 75-87 °C (step 2 °C).'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '76');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Enter a value from 75 to 87 in steps of 2.'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(find.byType(TextField), '79');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Unsaved limit changes'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Future<_PowerHarness> _pumpPage(
