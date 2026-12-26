@@ -112,6 +112,25 @@ class DisplayBloc extends Bloc<DisplayEvent, DisplayState> {
         emit(state.copyWith(isApplying: false));
         return;
       }
+      final actual = state.overdriveEnabled;
+      if (actual != event.enabled) {
+        final action = event.enabled ? 'enabling' : 'disabling';
+        final result = switch (actual) {
+          true => 'Hardware still reports it as on.',
+          false => 'Hardware still reports it as off.',
+          null => 'The hardware setting is unavailable.',
+        };
+        emit(
+          state.copyWith(
+            isApplying: false,
+            errorMessage: AppFailure(
+              'Could not confirm $action Overdrive. $result Check the current '
+              'setting before retrying.',
+            ),
+          ),
+        );
+        return;
+      }
       emit(
         state.copyWith(isApplying: false, noticeMessage: 'Overdrive updated.'),
       );
@@ -140,6 +159,25 @@ class DisplayBloc extends Bloc<DisplayEvent, DisplayState> {
       if (_closing || emit.isDone) return;
       if (!loaded) {
         emit(state.copyWith(isApplying: false));
+        return;
+      }
+      final actual = state.currentRefreshRate;
+      if (actual == null || (actual - event.rate).abs() >= 0.5) {
+        final requestedHz = event.rate.round();
+        emit(
+          state.copyWith(
+            isApplying: false,
+            errorMessage: AppFailure(
+              actual == null
+                  ? 'Could not confirm setting refresh rate to $requestedHz Hz. '
+                        'The current refresh rate is unavailable. Refresh '
+                        'display settings before retrying.'
+                  : 'Could not confirm setting refresh rate to $requestedHz Hz. '
+                        'The display still reports ${actual.round()} Hz. Check '
+                        'the display settings before retrying.',
+            ),
+          ),
+        );
         return;
       }
       emit(

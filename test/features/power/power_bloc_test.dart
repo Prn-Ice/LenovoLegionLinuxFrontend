@@ -218,4 +218,108 @@ void main() {
       expect(settled.noticeMessage, isNull);
     });
   });
+
+  group('power mode readback confirmation', () {
+    for (final (label, requested, readback, expectedError) in [
+      (
+        'confirms matching alias (low-power vs quiet)',
+        const PowerMode('low-power'),
+        const PowerMode('quiet'),
+        null,
+      ),
+      (
+        'confirms matching custom alias (balanced-performance vs custom)',
+        const PowerMode('balanced-performance'),
+        const PowerMode('custom'),
+        null,
+      ),
+      (
+        'reports unchanged mode when hardware stays balanced',
+        const PowerMode('performance'),
+        const PowerMode('balanced'),
+        'Could not confirm switching power mode to Performance. '
+            'Hardware still reports Balanced. Check the current power mode '
+            'before retrying.',
+      ),
+      (
+        'reports unavailable mode when readback is null',
+        const PowerMode('performance'),
+        null,
+        'Could not confirm switching power mode to Performance. '
+            'The current power mode is unavailable. Refresh readings before '
+            'retrying.',
+      ),
+    ]) {
+      test(label, () async {
+        PowerSnapshot makeSnapshot(PowerMode? mode) => PowerSnapshot(
+          currentMode: mode,
+          availableModes: const [
+            PowerMode('low-power'),
+            PowerMode('balanced'),
+            PowerMode('performance'),
+            PowerMode('balanced-performance'),
+          ],
+          powerLimits: const [],
+          cpuOverclockEnabled: null,
+          gpuOverclockEnabled: null,
+        );
+
+        var current = makeSnapshot(const PowerMode('balanced'));
+        when(() => repo.loadSnapshot()).thenAnswer((_) async => current);
+        when(() => repo.setPowerMode(requested)).thenAnswer((_) async {
+          current = makeSnapshot(readback);
+        });
+
+        final bloc = PowerBloc(repository: repo);
+        addTearDown(bloc.close);
+        bloc.add(const PowerStarted());
+        await bloc.stream.firstWhere((s) => !s.isLoading);
+
+        bloc.add(PowerModeSetRequested(requested));
+        final settled = await bloc.stream.firstWhere((s) => !s.isApplying);
+
+        expect(settled.currentMode, readback);
+        if (expectedError == null) {
+          expect(settled.errorMessage, isNull);
+          expect(
+            settled.noticeMessage,
+            'Power mode set to ${requested.label}.',
+          );
+        } else {
+          expect(settled.errorMessage?.message, expectedError);
+          expect(settled.noticeMessage, isNull);
+        }
+      });
+    }
+
+    test('write failure surfaces error without notice', () async {
+      when(() => repo.loadSnapshot()).thenAnswer(
+        (_) async => const PowerSnapshot(
+          currentMode: PowerMode('balanced'),
+          availableModes: [PowerMode('balanced'), PowerMode('performance')],
+          powerLimits: [],
+          cpuOverclockEnabled: null,
+          gpuOverclockEnabled: null,
+        ),
+      );
+      when(() => repo.setPowerMode(const PowerMode('performance'))).thenThrow(
+        const PowerRepositoryException(
+          'Could not switch power mode.',
+          kind: AppFailureKind.commandFailed,
+        ),
+      );
+
+      final bloc = PowerBloc(repository: repo);
+      addTearDown(bloc.close);
+      bloc.add(const PowerStarted());
+      await bloc.stream.firstWhere((s) => !s.isLoading);
+
+      bloc.add(const PowerModeSetRequested(PowerMode('performance')));
+      final settled = await bloc.stream.firstWhere((s) => !s.isApplying);
+
+      expect(settled.currentMode, const PowerMode('balanced'));
+      expect(settled.errorMessage?.message, 'Could not switch power mode.');
+      expect(settled.noticeMessage, isNull);
+    });
+  });
 }

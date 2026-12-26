@@ -119,6 +119,25 @@ class PowerBloc extends Bloc<PowerEvent, PowerState> {
         emit(state.copyWith(isApplying: false));
         return;
       }
+      final actual = state.currentMode;
+      if (actual == null || !event.mode.matches(actual)) {
+        emit(
+          state.copyWith(
+            isApplying: false,
+            errorMessage: AppFailure(
+              actual == null
+                  ? 'Could not confirm switching power mode to '
+                        '${event.mode.label}. The current power mode is '
+                        'unavailable. Refresh readings before retrying.'
+                  : 'Could not confirm switching power mode to '
+                        '${event.mode.label}. Hardware still reports '
+                        '${actual.label}. Check the current power mode before '
+                        'retrying.',
+            ),
+          ),
+        );
+        return;
+      }
       emit(
         state.copyWith(
           isApplying: false,

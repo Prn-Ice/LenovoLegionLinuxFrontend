@@ -2,6 +2,7 @@ import 'package:riverbloc/riverbloc.dart';
 
 import '../../../core/models/app_failure.dart';
 import '../../../core/providers/window_polling.dart';
+import '../../power/models/power_mode.dart';
 import '../repository/dashboard_repository.dart';
 import 'dashboard_event.dart';
 import 'dashboard_state.dart';
@@ -77,10 +78,30 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     DashboardPowerModeSetRequested event,
     Emitter<DashboardState> emit,
   ) async {
+    final requested = PowerMode.fromRaw(event.mode);
     await _apply(
       emit,
       action: () => _repository.setPowerMode(event.mode),
       successMessage: 'Power mode set to "${event.mode}".',
+      verifyReadback: (current) {
+        final actualRaw = current.snapshot.status.powerProfile;
+        if (actualRaw == null) {
+          return AppFailure(
+            'Could not confirm switching power mode to ${requested.label}. '
+            'The current power mode is unavailable. Refresh readings before '
+            'retrying.',
+          );
+        }
+        final actual = PowerMode.fromRaw(actualRaw);
+        if (!requested.matches(actual)) {
+          return AppFailure(
+            'Could not confirm switching power mode to ${requested.label}. '
+            'Hardware still reports ${actual.label}. Check the current power '
+            'mode before retrying.',
+          );
+        }
+        return null;
+      },
     );
   }
 
@@ -92,6 +113,11 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
       emit,
       action: () => _repository.setHybridMode(event.enabled),
       successMessage: 'Hybrid mode ${event.enabled ? 'enabled' : 'disabled'}.',
+      verifyReadback: (current) => _verifyBoolReadback(
+        label: 'Hybrid mode',
+        requested: event.enabled,
+        actual: current.snapshot.hybridModeEnabled,
+      ),
     );
   }
 
@@ -114,15 +140,38 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
       emit,
       action: () => _repository.setOverdriveMode(event.enabled),
       successMessage: 'Overdrive ${event.enabled ? 'enabled' : 'disabled'}.',
+      verifyReadback: (current) => _verifyBoolReadback(
+        label: 'Overdrive',
+        requested: event.enabled,
+        actual: current.snapshot.overdriveEnabled,
+      ),
     );
   }
 
-  Future<void> _loadStatus(
+  AppFailure? _verifyBoolReadback({
+    required String label,
+    required bool requested,
+    required bool? actual,
+  }) {
+    if (actual == requested) return null;
+    final action = requested ? 'enabling' : 'disabling';
+    final result = switch (actual) {
+      true => 'Hardware still reports it as on.',
+      false => 'Hardware still reports it as off.',
+      null => 'The hardware setting is unavailable.',
+    };
+    return AppFailure(
+      'Could not confirm $action $label. $result Check the current setting '
+      'before retrying.',
+    );
+  }
+
+  Future<bool> _loadStatus(
     Emitter<DashboardState> emit, {
     required bool showLoading,
   }) async {
     if (_refreshInFlight) {
-      return;
+      return false;
     }
 
     _refreshInFlight = true;
@@ -130,7 +179,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     if (showLoading) {
       if (isClosed || emit.isDone) {
         _refreshInFlight = false;
-        return;
+        return false;
       }
 
       emit(
@@ -145,7 +194,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     try {
       final snapshot = await _repository.loadSnapshot();
       if (isClosed || emit.isDone) {
-        return;
+        return false;
       }
 
       emit(
@@ -156,9 +205,10 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
           errorMessage: null,
         ),
       );
+      return true;
     } catch (error) {
       if (isClosed || emit.isDone) {
-        return;
+        return false;
       }
 
       emit(
@@ -171,6 +221,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
           ),
         ),
       );
+      return false;
     } finally {
       _refreshInFlight = false;
     }
@@ -180,6 +231,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     Emitter<DashboardState> emit, {
     required Future<void> Function() action,
     required String successMessage,
+    AppFailure? Function(DashboardState state)? verifyReadback,
   }) async {
     if (state.isApplying) {
       return;
@@ -199,8 +251,17 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
         return;
       }
 
-      await _loadStatus(emit, showLoading: false);
+      final loaded = await _loadStatus(emit, showLoading: false);
       if (isClosed || emit.isDone) {
+        return;
+      }
+      if (!loaded) {
+        emit(state.copyWith(isApplying: false));
+        return;
+      }
+      final readbackFailure = verifyReadback?.call(state);
+      if (readbackFailure != null) {
+        emit(state.copyWith(isApplying: false, errorMessage: readbackFailure));
         return;
       }
 
