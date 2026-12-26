@@ -564,4 +564,185 @@ void main() {
       expect(seenIds, [0, 1, 0]);
     },
   );
+
+  test(
+    'emits ItemsPropertiesUpdated for toggle changes, removals, and LayoutUpdated for structure changes',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('tray-');
+      addTearDown(() => directory.delete(recursive: true));
+      final server = DBusServer();
+      addTearDown(server.close);
+      final address = await server.listenAddress(
+        DBusAddress.unix(dir: directory),
+      );
+      final client = DBusClient(address);
+      final peer = DBusClient(address);
+      final transport = DBusTrayTransport(client: client);
+      addTearDown(() async {
+        await transport.close();
+        await peer.close();
+      });
+
+      await transport.open();
+      final signals = <DBusSignal>[];
+      final signalSub = DBusSignalStream(
+        peer,
+        sender: client.uniqueName,
+        path: DBusObjectPath('/MenuBar'),
+        interface: 'com.canonical.dbusmenu',
+      ).listen(signals.add);
+      addTearDown(signalSub.cancel);
+      List<TrayMenuItem> buildMenu({
+        required bool? quietChecked,
+        required bool balancedChecked,
+        required bool conservationChecked,
+        bool includeExtra = false,
+      }) => [
+        TrayMenuItem(
+          id: 10,
+          label: 'Power mode',
+          enabled: true,
+          children: [
+            TrayMenuItem(
+              id: 100,
+              label: 'Quiet',
+              enabled: true,
+              toggleType: TrayMenuToggleType.radio,
+              checked: quietChecked,
+            ),
+            TrayMenuItem(
+              id: 101,
+              label: 'Balanced',
+              enabled: true,
+              toggleType: TrayMenuToggleType.radio,
+              checked: balancedChecked,
+            ),
+          ],
+        ),
+        TrayMenuItem(
+          id: 20,
+          label: 'Battery conservation',
+          enabled: true,
+          toggleType: TrayMenuToggleType.checkmark,
+          checked: conservationChecked,
+        ),
+        if (includeExtra) TrayMenuItem(id: 99, label: 'Extra', enabled: true),
+      ];
+
+      await transport.updateMenu(
+        buildMenu(
+          quietChecked: true,
+          balancedChecked: false,
+          conservationChecked: false,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      signals.clear();
+
+      // Updating an identical menu emits no signals.
+      await transport.updateMenu(
+        buildMenu(
+          quietChecked: true,
+          balancedChecked: false,
+          conservationChecked: false,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(signals, isEmpty);
+
+      // Flipping toggle states emits ItemsPropertiesUpdated without LayoutUpdated.
+      await transport.updateMenu(
+        buildMenu(
+          quietChecked: false,
+          balancedChecked: true,
+          conservationChecked: true,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(signals.map((s) => s.name), ['ItemsPropertiesUpdated']);
+      final updated = signals.single.values[0]
+          .asArray()
+          .map((e) => e.asStruct())
+          .toList();
+      final updatedById = {
+        for (final entry in updated)
+          entry[0].asInt32(): entry[1].asStringVariantDict(),
+      };
+      expect(updatedById[100]?['toggle-type']?.asString(), 'radio');
+      expect(updatedById[100]?['toggle-state']?.asInt32(), 0);
+      expect(updatedById[101]?['toggle-type']?.asString(), 'radio');
+      expect(updatedById[101]?['toggle-state']?.asInt32(), 1);
+      expect(updatedById[20]?['toggle-type']?.asString(), 'checkmark');
+      expect(updatedById[20]?['toggle-state']?.asInt32(), 1);
+      expect(signals.single.values[1].asArray(), isEmpty);
+      signals.clear();
+
+      // Clearing checked removes toggle-type and toggle-state.
+      await transport.updateMenu(
+        buildMenu(
+          quietChecked: null,
+          balancedChecked: true,
+          conservationChecked: true,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(signals.map((s) => s.name), ['ItemsPropertiesUpdated']);
+      final removed = signals.single.values[1]
+          .asArray()
+          .map((e) => e.asStruct())
+          .toList();
+      expect(removed.single[0].asInt32(), 100);
+      expect(
+        removed.single[1].asStringArray().toSet(),
+        {'toggle-type', 'toggle-state'},
+      );
+      signals.clear();
+
+      // Adding an item emits LayoutUpdated (plus ItemsPropertiesUpdated for changes).
+      await transport.updateMenu(
+        buildMenu(
+          quietChecked: false,
+          balancedChecked: true,
+          conservationChecked: true,
+          includeExtra: true,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(
+        signals.map((s) => s.name),
+        ['ItemsPropertiesUpdated', 'LayoutUpdated'],
+      );
+    },
+  );
+
+  test('Event accepts root ID 0 opened and closed events', () async {
+    final directory = await Directory.systemTemp.createTemp('tray-');
+    addTearDown(() => directory.delete(recursive: true));
+    final server = DBusServer();
+    addTearDown(server.close);
+    final address = await server.listenAddress(
+      DBusAddress.unix(dir: directory),
+    );
+    final client = DBusClient(address);
+    final peer = DBusClient(address);
+    final transport = DBusTrayTransport(client: client);
+    addTearDown(() async {
+      await transport.close();
+      await peer.close();
+    });
+    await transport.open();
+    final menu = DBusRemoteObject(
+      peer,
+      name: client.uniqueName,
+      path: DBusObjectPath('/MenuBar'),
+    );
+    for (final eventId in ['opened', 'closed']) {
+      await menu.callMethod('com.canonical.dbusmenu', 'Event', [
+        DBusInt32(0),
+        DBusString(eventId),
+        DBusVariant(DBusInt32(0)),
+        DBusUint32(0),
+      ]);
+    }
+  });
 }

@@ -74,6 +74,7 @@ class DBusTrayTransport implements TrayTransport {
         );
     await _client.registerObject(_item);
     await _client.registerObject(_menu);
+    _menu.registered = true;
   }
 
   @override
@@ -136,6 +137,7 @@ class DBusTrayTransport implements TrayTransport {
     await _subscription?.cancel();
     await _hostSubscription?.cancel();
     _menu.onAboutToShow = null;
+    _menu.registered = false;
     await _client.close();
     await _changes.close();
     await _hostChanges.close();
@@ -198,7 +200,25 @@ class _Menu extends DBusObject {
     TrayMenuItem(id: 1, label: 'Status unavailable'),
   ];
   Future<bool> Function(int id)? onAboutToShow;
+  bool registered = false;
   int _revision = 0;
+
+  String _structureKey(List<TrayMenuItem> items) => items
+      .map((item) => '${item.id}:[${_structureKey(item.children)}]')
+      .join(',');
+
+  Map<int, Map<String, DBusValue>> _collectProperties(List<TrayMenuItem> items) {
+    final result = <int, Map<String, DBusValue>>{};
+    void visit(List<TrayMenuItem> entries) {
+      for (final item in entries) {
+        result[item.id] = itemProperties(item, const []);
+        visit(item.children);
+      }
+    }
+
+    visit(items);
+    return result;
+  }
 
   Future<void> update(List<TrayMenuItem> items) async {
     final ids = <int>{0};
@@ -212,12 +232,69 @@ class _Menu extends DBusObject {
     }
 
     validate(items);
+    final previousStructure = _structureKey(_items);
+    final previousProps = _collectProperties(_items);
+    final nextStructure = _structureKey(items);
+    final nextProps = _collectProperties(items);
+    final structureChanged = previousStructure != nextStructure;
+
+    final updatedEntries = <DBusValue>[];
+    final removedEntries = <DBusValue>[];
+    for (final entry in nextProps.entries) {
+      final id = entry.key;
+      final prevMap = previousProps[id];
+      if (prevMap == null) continue;
+      final nextMap = entry.value;
+      final changed = <String, DBusValue>{};
+      for (final prop in nextMap.entries) {
+        if (!prevMap.containsKey(prop.key) ||
+            prevMap[prop.key] != prop.value) {
+          changed[prop.key] = prop.value;
+        }
+      }
+      // Keep toggle-type alongside toggle-state so desktop hosts always
+      // know which indicator (radio dot vs checkmark) to redraw.
+      if (changed.containsKey('toggle-state') &&
+          nextMap.containsKey('toggle-type')) {
+        changed['toggle-type'] = nextMap['toggle-type']!;
+      }
+      final removed = <String>[
+        for (final key in prevMap.keys)
+          if (!nextMap.containsKey(key)) key,
+      ];
+      if (changed.isNotEmpty) {
+        updatedEntries.add(
+          DBusStruct([DBusInt32(id), DBusDict.stringVariant(changed)]),
+        );
+      }
+      if (removed.isNotEmpty) {
+        removedEntries.add(
+          DBusStruct([DBusInt32(id), DBusArray.string(removed)]),
+        );
+      }
+    }
+
     _items = List.unmodifiable(items);
+    if (!structureChanged &&
+        updatedEntries.isEmpty &&
+        removedEntries.isEmpty) {
+      return;
+    }
+
     _revision = (_revision + 1) & 0xffffffff;
-    await emitSignal(_menuInterface, 'LayoutUpdated', [
-      DBusUint32(_revision),
-      DBusInt32(0),
-    ]);
+    if (!registered) return;
+    if (updatedEntries.isNotEmpty || removedEntries.isNotEmpty) {
+      await emitSignal(_menuInterface, 'ItemsPropertiesUpdated', [
+        DBusArray(DBusSignature('(ia{sv})'), updatedEntries),
+        DBusArray(DBusSignature('(ias)'), removedEntries),
+      ]);
+    }
+    if (structureChanged) {
+      await emitSignal(_menuInterface, 'LayoutUpdated', [
+        DBusUint32(_revision),
+        DBusInt32(0),
+      ]);
+    }
   }
 
   TrayMenuItem? find(int id, [List<TrayMenuItem>? entries]) {
@@ -316,7 +393,9 @@ class _Menu extends DBusObject {
       ]);
     }
     if (call.name == 'Event' && call.signature == DBusSignature('isvu')) {
-      final item = find(call.values[0].asInt32());
+      final id = call.values[0].asInt32();
+      if (id == 0) return DBusMethodSuccessResponse();
+      final item = find(id);
       if (item == null) return DBusMethodErrorResponse.invalidArgs();
       if (call.values[1].asString() == 'clicked' && item.enabled) {
         item.onActivate?.call();
