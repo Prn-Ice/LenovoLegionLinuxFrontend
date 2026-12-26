@@ -80,6 +80,6 @@ enum HardwareCheck {
   final String jsonId;
   final String label;
 
-  /// A write action is implemented and allowed. Writes are still untested.
+  /// The app allows writing this setting; hardware writes remain unverified.
   final bool writable;
 }

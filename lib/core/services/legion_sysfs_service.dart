@@ -277,7 +277,7 @@ class LegionSysfsService {
         kind: _ProbeValue.integer,
       );
     }
-    // These attributes are the readings displayed by PowerRepository.
+    // PowerRepository displays these attributes.
     // Prefer mainline lenovo-wmi-other firmware-attributes before falling back
     // to legion_laptop sysfs attributes.
     final wmiOtherDirs = await _lenovoWmiOtherDirs();
@@ -1078,8 +1078,8 @@ class LegionSysfsService {
 
   // ── CPU utilisation ──────────────────────────────────────────────────────
 
-  /// CPU utilisation percentage (0–100). Computed from /proc/stat deltas.
-  /// Returns null if /proc/stat is not readable.
+  /// CPU utilization percentage (0–100) from /proc/stat deltas, or null when
+  /// /proc/stat is unreadable.
   Future<double?> readCpuUtilisationPercent() async {
     try {
       final line1 = await _readFirstCpuStatLine();
@@ -1460,9 +1460,9 @@ class LegionSysfsService {
   /// Reads a power or thermal limit, preferring mainline `lenovo-wmi-other`
   /// firmware-attributes before falling back to `legion_laptop` sysfs.
   ///
-  /// When a mainline attribute exists but returns `-EINVAL` for `current_value`
-  /// (for example outside Custom mode), its dynamic min/max/step metadata is
-  /// retained if the `legion_laptop` fallback supplies the current value.
+  /// When a mainline attribute returns `-EINVAL` for `current_value` (such as
+  /// outside Custom mode), keeps its dynamic min/max/step metadata when the
+  /// `legion_laptop` fallback supplies the current value.
   Future<PowerLimitSysfsReading?> readPowerLimit({
     required String legionAttribute,
     String? firmwareAttribute,
@@ -1563,9 +1563,8 @@ class LegionSysfsService {
   }
 
   Future<List<String>> _fanRpmPaths(int fanNumber) async {
-    // Keep the legion controller as the preferred source: it is also the
-    // source used for curve control. Some kernels expose live RPMs only from
-    // a separate hwmon provider (for example yogafan), however.
+    // Prefer the Legion controller because it also owns fan-curve control.
+    // Fall back to separate hwmon providers such as yogafan when needed.
     final controller = await _findFanHwmonDir();
     final paths = <String>[
       if (controller != null) '${controller}fan${fanNumber}_input',

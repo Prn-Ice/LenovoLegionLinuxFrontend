@@ -27,10 +27,9 @@ class PowerLimitSpec extends Equatable {
   final int step;
   final bool hasFirmwareBounds;
 
-  /// The lower bound accepted for requests by the app.
+  /// Minimum request value accepted by the app, separate from hardware readings.
   ///
-  /// This is separate from the values the hardware reports. A device can
-  /// truthfully report zero or a value above this app input bound.
+  /// Hardware can report zero or a value outside this request range.
   int get effectiveMin {
     if (min > 0) return min;
     if (step > 1 && step <= max) return step;
@@ -47,10 +46,9 @@ class PowerLimitSpec extends Equatable {
 
   /// Applies dynamic firmware bounds from `lenovo-wmi-other` attributes.
   ///
-  /// Writable limits stay intersected with this spec's safe request bounds so
-  /// requests never exceed the control helper's allow-list. Non-positive
-  /// `scalar_increment` values (seen on real kernels such as `gpu_nv_ctgp`)
-  /// normalize to a step of 1.
+  /// Clamps writable limits to this spec's request bounds so requests stay
+  /// within the control helper's allow-list. Non-positive `scalar_increment`
+  /// values (such as on `gpu_nv_ctgp`) normalize to a step of 1.
   PowerLimitSpec withFirmwareBounds({
     int? minValue,
     int? maxValue,
