@@ -119,4 +119,121 @@ void main() {
     expect: () => isEmpty,
     verify: (_) => verifyNever(() => repo.setCamera(any())),
   );
+
+  group('device write readback confirmation', () {
+    for (final (label, target, requested, readback, expectedError) in [
+      ('touchpad confirms enable', 'touchpad', true, true, null),
+      ('win key confirms disable', 'winKey', false, false, null),
+      ('fn lock confirms enable', 'fnLock', true, true, null),
+      ('camera confirms disable', 'camera', false, false, null),
+      (
+        'touchpad reports unchanged value',
+        'touchpad',
+        true,
+        false,
+        'Could not confirm enabling Touchpad. Hardware still reports it as off. '
+            'Check the current setting before retrying.',
+      ),
+      (
+        'win key reports unavailable value',
+        'winKey',
+        false,
+        null,
+        'Could not confirm disabling Win key. The hardware setting is unavailable. '
+            'Check the current setting before retrying.',
+      ),
+      (
+        'fn lock reports unchanged value',
+        'fnLock',
+        true,
+        false,
+        'Could not confirm enabling Fn lock. Hardware still reports it as off. '
+            'Check the current setting before retrying.',
+      ),
+      (
+        'camera reports unchanged value',
+        'camera',
+        false,
+        true,
+        'Could not confirm disabling Camera. Hardware still reports it as on. '
+            'Check the current setting before retrying.',
+      ),
+    ]) {
+      test(label, () async {
+        DevicesSnapshot makeSnapshot(bool? value) => DevicesSnapshot(
+          touchpadEnabled: target == 'touchpad' ? value : false,
+          touchpadSupported: true,
+          winKeyEnabled: target == 'winKey' ? value : true,
+          winKeySupported: true,
+          fnLockEnabled: target == 'fnLock' ? value : false,
+          fnLockSupported: true,
+          cameraEnabled: target == 'camera' ? value : true,
+          cameraSupported: true,
+          cameraWriteSupported: true,
+        );
+
+        var current = makeSnapshot(!requested);
+        when(() => repo.loadSnapshot()).thenAnswer((_) async => current);
+        switch (target) {
+          case 'touchpad':
+            when(() => repo.setTouchpad(requested)).thenAnswer((_) async {
+              current = makeSnapshot(readback);
+            });
+          case 'winKey':
+            when(() => repo.setWinKey(requested)).thenAnswer((_) async {
+              current = makeSnapshot(readback);
+            });
+          case 'fnLock':
+            when(() => repo.setFnLock(requested)).thenAnswer((_) async {
+              current = makeSnapshot(readback);
+            });
+          case 'camera':
+            when(() => repo.setCamera(requested)).thenAnswer((_) async {
+              current = makeSnapshot(readback);
+            });
+        }
+
+        final bloc = DevicesBloc(
+          repository: repo,
+          pollInterval: const Duration(seconds: 60),
+        );
+        addTearDown(bloc.close);
+        bloc.add(const DevicesStarted());
+        await bloc.stream.firstWhere((s) => !s.isLoading);
+
+        bloc.add(switch (target) {
+          'touchpad' => TouchpadSetRequested(requested),
+          'winKey' => WinKeySetRequested(requested),
+          'fnLock' => FnLockSetRequested(requested),
+          _ => CameraSetRequested(requested),
+        });
+        final settled = await bloc.stream.firstWhere((s) => !s.isApplying);
+
+        if (expectedError == null) {
+          expect(settled.errorMessage, isNull);
+          expect(settled.noticeMessage, isNotNull);
+        } else {
+          expect(settled.errorMessage?.message, expectedError);
+          expect(settled.noticeMessage, isNull);
+        }
+      });
+    }
+
+    test('write failure surfaces error without notice', () async {
+      when(() => repo.loadSnapshot()).thenAnswer((_) async => snapshotWithData);
+      when(() => repo.setTouchpad(false)).thenThrow(Exception('write failed'));
+      final bloc = DevicesBloc(
+        repository: repo,
+        pollInterval: const Duration(seconds: 60),
+      );
+      addTearDown(bloc.close);
+      bloc.add(const DevicesStarted());
+      await bloc.stream.firstWhere((s) => !s.isLoading);
+
+      bloc.add(const TouchpadSetRequested(false));
+      final settled = await bloc.stream.firstWhere((s) => !s.isApplying);
+      expect(settled.errorMessage?.message, contains('write failed'));
+      expect(settled.noticeMessage, isNull);
+    });
+  });
 }

@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+enum _PowerModeFamily { quiet, balanced, performance, custom, extreme }
+
 class PowerMode extends Equatable {
   const PowerMode(this.value);
 
@@ -53,6 +55,23 @@ class PowerMode extends Equatable {
   bool get isCustom => value == 'custom' || value == 'balanced-performance';
 
   bool get isVendorMode => isCustom || value == 'max-power';
+
+  _PowerModeFamily? get _family => switch (value) {
+    'quiet' || 'low-power' || 'power-saver' => _PowerModeFamily.quiet,
+    'balanced' => _PowerModeFamily.balanced,
+    'performance' => _PowerModeFamily.performance,
+    'balanced-performance' || 'custom' => _PowerModeFamily.custom,
+    'max-power' => _PowerModeFamily.extreme,
+    _ => null,
+  };
+
+  /// Matches equivalent platform-profile aliases (for example `quiet` and
+  /// `low-power`). Unknown mode strings compare by exact value.
+  bool matches(PowerMode other) {
+    final family = _family;
+    if (family != null && family == other._family) return true;
+    return value == other.value;
+  }
 
   @override
   List<Object?> get props => [value];

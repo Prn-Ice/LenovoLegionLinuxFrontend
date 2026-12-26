@@ -103,6 +103,9 @@ class DevicesBloc extends Bloc<DevicesEvent, DevicesState> {
     await _apply(
       emit,
       action: () => _repository.setTouchpad(event.enabled),
+      readActual: (current) => current.touchpadEnabled,
+      requested: event.enabled,
+      settingLabel: 'Touchpad',
       successMessage: 'Touchpad ${event.enabled ? 'enabled' : 'disabled'}.',
     );
   }
@@ -114,6 +117,9 @@ class DevicesBloc extends Bloc<DevicesEvent, DevicesState> {
     await _apply(
       emit,
       action: () => _repository.setWinKey(event.enabled),
+      readActual: (current) => current.winKeyEnabled,
+      requested: event.enabled,
+      settingLabel: 'Win key',
       successMessage: 'Win key ${event.enabled ? 'enabled' : 'disabled'}.',
     );
   }
@@ -125,6 +131,9 @@ class DevicesBloc extends Bloc<DevicesEvent, DevicesState> {
     await _apply(
       emit,
       action: () => _repository.setFnLock(event.enabled),
+      readActual: (current) => current.fnLockEnabled,
+      requested: event.enabled,
+      settingLabel: 'Fn lock',
       successMessage: 'Fn lock ${event.enabled ? 'enabled' : 'disabled'}.',
     );
   }
@@ -141,6 +150,9 @@ class DevicesBloc extends Bloc<DevicesEvent, DevicesState> {
     await _apply(
       emit,
       action: () => _repository.setCamera(event.enabled),
+      readActual: (current) => current.cameraEnabled,
+      requested: event.enabled,
+      settingLabel: 'Camera',
       successMessage: 'Camera ${event.enabled ? 'enabled' : 'disabled'}.',
     );
   }
@@ -148,6 +160,9 @@ class DevicesBloc extends Bloc<DevicesEvent, DevicesState> {
   Future<void> _apply(
     Emitter<DevicesState> emit, {
     required Future<void> Function() action,
+    required bool? Function(DevicesState state) readActual,
+    required bool requested,
+    required String settingLabel,
     required String successMessage,
   }) async {
     if (state.isApplying) return;
@@ -162,6 +177,25 @@ class DevicesBloc extends Bloc<DevicesEvent, DevicesState> {
       if (_closing || emit.isDone) return;
       if (!loaded) {
         emit(state.copyWith(isApplying: false));
+        return;
+      }
+      final actual = readActual(state);
+      if (actual != requested) {
+        final actionLabel = requested ? 'enabling' : 'disabling';
+        final result = switch (actual) {
+          true => 'Hardware still reports it as on.',
+          false => 'Hardware still reports it as off.',
+          null => 'The hardware setting is unavailable.',
+        };
+        emit(
+          state.copyWith(
+            isApplying: false,
+            errorMessage: AppFailure(
+              'Could not confirm $actionLabel $settingLabel. $result Check '
+              'the current setting before retrying.',
+            ),
+          ),
+        );
         return;
       }
       emit(state.copyWith(isApplying: false, noticeMessage: successMessage));
