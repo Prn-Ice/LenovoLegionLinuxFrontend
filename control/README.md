@@ -33,6 +33,5 @@ cmake --build build/control
 ctest --test-dir build/control --output-on-failure
 ```
 
-For design details, trust boundaries, and VM qualification, see
-[the control helper architecture](../docs/architecture/control-helper.md) and
-[control helper tests](../docs/architecture/control-helper-tests.md).
+For design details and the Polkit session flow, see
+[the architecture overview](../docs/architecture/overview.md#privileged-control-helper).

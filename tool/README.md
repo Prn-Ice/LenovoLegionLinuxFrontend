@@ -12,5 +12,4 @@ hardware diagnostics.
 - [`diagnostics/`](diagnostics/) — Hardware probes for native control helper testing and keyboard lighting.
 
 For Dart scripting conventions, see [Dart scripting](../docs/dart-scripting.md).
-For CI and release workflows, see [CI](../docs/ci.md) and
-[releases](../docs/releases.md).
+For CI checks and release tagging, see [CI and releases](../docs/releases.md).

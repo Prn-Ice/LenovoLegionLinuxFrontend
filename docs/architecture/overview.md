@@ -1,46 +1,28 @@
 # Architecture overview
 
-The app uses Flutter on Linux. It reads hardware data through sysfs and D-Bus.
-Privileged hardware changes go through the bundled C++ control helper
-(`io.github.prnice.LegionControl1`), which checks permissions with Polkit and
-accepts only approved operations. Optional automation runs as the current user.
-
-Keyboard lighting uses native Spectrum HID or OpenRGB, not the control helper.
+Legion Linux Frontend is a Flutter desktop app for Linux. Read-only sysfs and telemetry readings run unprivileged as the current user. Privileged hardware writes go through the bundled C++ control helper (`io.github.prnice.LegionControl1`), which checks authorization with Polkit and runs only allow-listed operations. Keyboard lighting uses native Spectrum HID or OpenRGB directly, without the control helper.
 
 ## Code layout
 
-- `lib/core/services/` contains shared sysfs, D-Bus, and desktop service access.
-- `lib/features/<feature>/` contains each feature's models, repositories, blocs,
-  providers, and views.
-- `lib/features/navigation/` connects pages to the application shell.
-- `control/` contains the bundled helper and CPU power sampler. The helper serves each approved app session over a
-  private D-Bus connection.
-- `test/` contains tests that run without hardware, including widget tests.
+- `lib/core/` — shared sysfs, CLI, D-Bus, and control-helper clients, plus shared Yaru widgets and theme utilities.
+- `lib/features/<feature>/` — feature models, repositories, Blocs/Cubits, Riverbloc providers, and views.
+- `lib/features/navigation/` — window shell, sidebar navigation, and title-bar actions.
+- `control/` — C++ privileged control helper (`legion-control-helper`) and CPU package-power sampler.
+- `packaging/` and `tool/` — Nix, Debian, and AppImage packaging definitions, CI runners, and release scripts.
+- `test/` and `integration_test/` — hardware-free unit, widget, tooling, and native Linux desktop tests.
 
-Repositories access services. Bloc/Cubit manages feature behavior. Riverpod
-creates and disposes dependencies.
+## Data and control flow
 
-## How reads and changes work
+- **Reads:** service (`LegionSysfsService` or telemetry reader) → repository → Bloc/Cubit state → UI.
+- **Writes:** UI → Bloc/Cubit → `PrivilegedRepository` → `LegionFrontendBridgeService` → `LegionControlClient` → bundled control helper → readback into state.
 
-**Reads:** service → repository → Bloc/Cubit state → UI.
+Commands use typed Dart enums in `lib/core/models/control_selectors.dart` and convert to protocol strings only at the D-Bus boundary. `LegionFrontendBridgeService` serializes requests, prevents duplicate writes, enforces timeouts, and maps helper errors to typed `AppFailure` results.
 
-**Changes:** UI → Bloc/Cubit → repository → `LegionControlClient` → bundled
-control helper. The helper checks and applies the change. The feature then
-reloads its state or reports an error.
+## Privileged control helper
 
-Most feature repositories pass typed `LegionControlClient` calls to
-`LegionFrontendBridgeService.runControlOperation`. Commands use the enums in
-`lib/core/models/control_selectors.dart`, such as `ControlToggle.rapidCharging`.
-The client converts them to the D-Bus names. The bridge owns serialization,
-duplicate detection, timeouts, history, and control-error translation. Its
-method/argument metadata is for history and duplicate keys, not CLI execution.
-`PrivilegedRepository` preserves failure kinds and details in feature exceptions.
-Fan curves and boot logos cross D-Bus as bytes; only the native control helper
-maps approved operations to backend commands. Read-only CLI queries still use
-`runCommand`.
+When an action needs administrator access and no helper session is active:
 
-
-For contributor workflow and safe hardware testing, see
-[Contributing](../../CONTRIBUTING.md) and the [model-support guide](../model-support.md).
-See the [sysfs/CLI access audit](sysfs-vs-cli-access-audit.md) for representative
-read paths and backend command mappings.
+1. `ControlLauncher` seals a memory snapshot of `libexec/legion-control-helper` and asks `systemd` (authorized via Polkit) to start a transient root service from that snapshot.
+2. Both peers verify each other's UID, PID, and `systemd` unit over a private Unix socket before exchanging commands.
+3. The helper validates a root-owned `legion_cli` on the host (`control/trusted_executable.cc`) and runs each allow-listed command (`control/control_commands.cc`) inside an isolated transient unit under a shared write lock (`/run/legion-control/operation.lock`).
+4. Quitting the app—or hitting the helper's idle or session timeout—stops the helper and removes its private socket.
