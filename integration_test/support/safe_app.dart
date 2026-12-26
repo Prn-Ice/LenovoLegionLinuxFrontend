@@ -583,8 +583,8 @@ String _editedFixtureCurve() {
   for (var point = 1; point <= 10; point++) {
     final pwm = point == 1 ? 40 : point * 20;
     document
-      ..writeln('- fan1_speed: ${(pwm / 255 * 10000).round()}.0')
-      ..writeln('  fan2_speed: ${(pwm / 255 * 9000).round()}.0')
+      ..writeln('- fan1_speed: ${((pwm * 10000 + 25499) ~/ 25500) * 100}.0')
+      ..writeln('  fan2_speed: ${((pwm * 9000 + 25499) ~/ 25500) * 100}.0')
       ..writeln('  cpu_lower_temp: 3')
       ..writeln('  cpu_upper_temp: ${point == 1 ? 40 : 30 + point * 5}')
       ..writeln('  gpu_lower_temp: 3')

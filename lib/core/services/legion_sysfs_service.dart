@@ -588,7 +588,7 @@ class LegionSysfsService {
             fan1Rpm: level != null
                 ? _rpmForLevel(level, fan1Table)
                 : unit == FanSpeedUnit.rpm && fan1Max != null && fan1Max > 0
-                ? ((value * fan1Max + 25499) ~/ 25500) * 100
+                ? _pwmToRpm(value, fan1Max, FanSpeedUnit.rpm)
                 : null,
             fan2Rpm: level == null ? null : _rpmForLevel(level, fan2Table),
           ),
@@ -618,6 +618,7 @@ class LegionSysfsService {
       );
     }
 
+    final resolvedUnit = rawUnit == null ? FanSpeedUnit.rpm : unit;
     final fan1Max = await _fanMaximum(hwmonPath, 1, forDisplay: forDisplay);
     final fan2Max = await _fanMaximum(hwmonPath, 2, forDisplay: forDisplay);
 
@@ -662,8 +663,8 @@ class LegionSysfsService {
 
       points.add(
         FanCurvePoint(
-          fan1Rpm: _pwmToRpm(pwm1, fan1Max),
-          fan2Rpm: _pwmToRpm(pwm2, fan2Max),
+          fan1Rpm: _pwmToRpm(pwm1, fan1Max, resolvedUnit),
+          fan2Rpm: _pwmToRpm(pwm2, fan2Max, resolvedUnit),
           cpuLowerTemp: cpuLower,
           cpuUpperTemp: cpuUpper,
           gpuLowerTemp: gpuLower,
@@ -676,14 +677,24 @@ class LegionSysfsService {
       );
     }
 
+    if (pointCount == null) {
+      while (points.isNotEmpty && _isEmptyFullPoint(points.last)) {
+        points.removeLast();
+      }
+    }
+
     if (!_usableFanCurve(points)) return null;
+    final miniFanCurve = await _readOptionalBoolFile(
+      '${hwmonPath}minifancurve',
+    );
     return FanCurve(
       name: 'custom',
       points: List.unmodifiable(points),
+      enableMiniFanCurve: miniFanCurve ?? true,
       fan1MaxRpm: fan1Max,
       fan2MaxRpm: fan2Max,
-      speedUnit: rawUnit == null ? FanSpeedUnit.rpm : unit,
-      activePointCount: count,
+      speedUnit: resolvedUnit,
+      activePointCount: points.length,
       // Preserve the existing full-schema editor. In the reviewed backend all
       // unvalidated-write model configurations use speed-only tables above.
       // Supported here describes the app contract, not hardware qualification.
@@ -1248,14 +1259,30 @@ class LegionSysfsService {
     }
   }
 
-  static int _pwmToRpm(int pwm, int maxRpm) {
-    return (pwm / 255.0 * maxRpm).round();
+  static int _pwmToRpm(int pwm, int maxRpm, FanSpeedUnit unit) {
+    if (unit == FanSpeedUnit.percent) {
+      final percent = (pwm * 100 + 254) ~/ 255;
+      return (percent * maxRpm / 100).round();
+    }
+    // EC full-curve tables store speeds in 100-RPM steps, matching
+    // legion-laptop.c's FAN_SPEED_UNIT_RPM_HUNDRED and legion.py.
+    return ((pwm * maxRpm + 25499) ~/ 25500) * 100;
   }
+
+  static bool _isEmptyFullPoint(FanCurvePoint point) =>
+      point.fan1Rpm == 0 &&
+      point.fan2Rpm == 0 &&
+      point.cpuLowerTemp == 0 &&
+      point.cpuUpperTemp == 0 &&
+      point.gpuLowerTemp == 0 &&
+      point.gpuUpperTemp == 0 &&
+      point.icLowerTemp == 0 &&
+      point.icUpperTemp == 0;
 
   static bool _validPwm(int value) => value >= 0 && value <= 255;
 
   static bool _validTemperatureRange(int lower, int upper) =>
-      lower >= 0 && upper >= lower && upper <= 120;
+      lower >= 0 && upper >= lower && upper <= FanCurve.maxTemperatureC;
 
   static bool _usableFanCurve(List<FanCurvePoint> points) {
     if (points.isEmpty ||

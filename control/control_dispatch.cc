@@ -250,6 +250,11 @@ void dispatch(ControlContext *context, const gchar *method,
   }
 
   if (g_strcmp0(method, "SetGraphicsMode") == 0) {
+    if (!context->supports_graphics_mode) {
+      reply_error(invocation, "NotSupported",
+                  "Installed legion_cli does not support graphics-mode.");
+      return;
+    }
     const gchar *mode_raw = nullptr;
     g_variant_get(parameters, "(&s)", &mode_raw);
     if (!within_limit(mode_raw, "graphics mode", &error)) {
@@ -267,6 +272,11 @@ void dispatch(ControlContext *context, const gchar *method,
   }
 
   if (g_strcmp0(method, "SwitchIntegratedLive") == 0) {
+    if (!context->supports_graphics_mode) {
+      reply_error(invocation, "NotSupported",
+                  "Installed legion_cli does not support graphics-mode.");
+      return;
+    }
     start_operation(context, invocation,
                     {{"--donotexpecthwmon", "graphics-mode", "switch-integrated-live"}},
                     {}, true, ManagedCommandStorage::graphicsState, 95);
@@ -274,6 +284,11 @@ void dispatch(ControlContext *context, const gchar *method,
   }
 
   if (g_strcmp0(method, "SetGraphicsBootSupport") == 0) {
+    if (!context->supports_graphics_mode) {
+      reply_error(invocation, "NotSupported",
+                  "Installed legion_cli does not support graphics-mode.");
+      return;
+    }
     gboolean enabled = FALSE;
     g_variant_get(parameters, "(b)", &enabled);
     start_operation(context, invocation,
@@ -284,6 +299,11 @@ void dispatch(ControlContext *context, const gchar *method,
   }
 
   if (g_strcmp0(method, "SetAlwaysStartIntegrated") == 0) {
+    if (!context->supports_graphics_mode) {
+      reply_error(invocation, "NotSupported",
+                  "Installed legion_cli does not support graphics-mode.");
+      return;
+    }
     gboolean enabled = FALSE;
     g_variant_get(parameters, "(b)", &enabled);
     start_operation(context, invocation, AlwaysStartIntegratedCommand(enabled),

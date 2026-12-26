@@ -178,6 +178,15 @@ class FanCurveUnavailablePanel extends StatelessWidget {
 
 class _FanCurveEditorState extends State<FanCurveEditor> {
   int _selectedIndex = 0;
+  late int _maxTemperature = _curveMaxTemperature(widget.curve);
+
+  static int _curveMaxTemperature(FanCurve curve) =>
+      curve.points.any(
+        (point) =>
+            (point.cpuUpperTemp ?? 0) > 100 || (point.gpuUpperTemp ?? 0) > 100,
+      )
+      ? FanCurve.maxTemperatureC
+      : 100;
 
   bool get _canEdit => widget.enabled && !widget.isApplying;
 
@@ -204,6 +213,11 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
       _selectedIndex = widget.curve.points.isEmpty
           ? 0
           : widget.curve.points.length - 1;
+    }
+    final curveMax = _curveMaxTemperature(widget.curve);
+    if (curveMax > _maxTemperature ||
+        (!widget.dirty && curveMax < _maxTemperature)) {
+      _maxTemperature = curveMax;
     }
   }
 
@@ -253,6 +267,7 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
                           channel: widget.channel,
                           selectedIndex: _selectedIndex,
                           currentTemperature: widget.currentTemperature,
+                          maxTemperature: _maxTemperature,
                           accent: widget.accent,
                           enabled: _canEdit,
                           onSelected: _selectPoint,
@@ -290,6 +305,7 @@ class _FanCurveEditorState extends State<FanCurveEditor> {
                     curve: widget.curve,
                     channel: widget.channel,
                     selectedIndex: _selectedIndex,
+                    maxTemperature: _maxTemperature,
                     enabled: _canEdit,
                     onSelected: _selectPoint,
                     onPointChanged: _changePoint,
@@ -619,6 +635,7 @@ class _FanCurveChart extends StatefulWidget {
     required this.channel,
     required this.selectedIndex,
     required this.currentTemperature,
+    required this.maxTemperature,
     required this.accent,
     required this.enabled,
     required this.onSelected,
@@ -629,6 +646,7 @@ class _FanCurveChart extends StatefulWidget {
   final FanChannel channel;
   final int selectedIndex;
   final double? currentTemperature;
+  final int maxTemperature;
   final Color accent;
   final bool enabled;
   final ValueChanged<int> onSelected;
@@ -650,7 +668,7 @@ class _FanCurveChartState extends State<_FanCurveChart> {
     for (var i = 0; i < widget.curve.points.length; i++) {
       final point = widget.curve.points[i];
       final pointPosition = Offset(
-        widget.channel.temperature(point) / 100 * size.width,
+        widget.channel.temperature(point) / widget.maxTemperature * size.width,
         (1 - widget.channel.rpm(point) / _maxRpm) * size.height,
       );
       final candidate = (pointPosition - position).distanceSquared;
@@ -672,8 +690,9 @@ class _FanCurveChartState extends State<_FanCurveChart> {
       widget.channel.updatePoint(
         widget.curve,
         index,
-        temperature: (position.dx / size.width * 100).round(),
+        temperature: (position.dx / size.width * widget.maxTemperature).round(),
         rpm: (percent * _maxRpm / 100).round(),
+        maxTemperature: widget.maxTemperature,
       ),
     );
     setState(() {
@@ -705,7 +724,10 @@ class _FanCurveChartState extends State<_FanCurveChart> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final currentTemperature = widget.currentTemperature?.clamp(0, 100);
+    final currentTemperature = widget.currentTemperature?.clamp(
+      0,
+      widget.maxTemperature,
+    );
     final selectedPoint = widget.curve.points[widget.selectedIndex];
     final selectedPercent = widget.channel.rpm(selectedPoint) / _maxRpm * 100;
 
@@ -804,11 +826,11 @@ class _FanCurveChartState extends State<_FanCurveChart> {
                     },
                   ),
                 ),
-                const Positioned(
+                Positioned(
                   left: plotLeft,
                   right: plotRight,
                   bottom: 19,
-                  child: _XAxisLabels(),
+                  child: _XAxisLabels(maxTemperature: widget.maxTemperature),
                 ),
                 Positioned(
                   right: plotRight,
@@ -831,7 +853,7 @@ class _FanCurveChartState extends State<_FanCurveChart> {
   LineChartData _chartData(ColorScheme scheme, double? currentTemperature) {
     return LineChartData(
       minX: 0,
-      maxX: 100,
+      maxX: widget.maxTemperature.toDouble(),
       minY: 0,
       maxY: 100,
       clipData: const FlClipData.all(),
@@ -847,7 +869,7 @@ class _FanCurveChartState extends State<_FanCurveChart> {
       gridData: FlGridData(
         show: true,
         horizontalInterval: 25,
-        verticalInterval: 20,
+        verticalInterval: widget.maxTemperature == 100 ? 20 : 25,
         getDrawingHorizontalLine: (_) => FlLine(
           color: scheme.onSurface.withValues(alpha: 0.08),
           strokeWidth: 1,
@@ -1048,6 +1070,7 @@ class _FanPointControls extends StatelessWidget {
     required this.curve,
     required this.channel,
     required this.selectedIndex,
+    required this.maxTemperature,
     required this.enabled,
     required this.onSelected,
     required this.onPointChanged,
@@ -1056,6 +1079,7 @@ class _FanPointControls extends StatelessWidget {
   final FanCurve curve;
   final FanChannel channel;
   final int selectedIndex;
+  final int maxTemperature;
   final bool enabled;
   final ValueChanged<int> onSelected;
   final void Function(int index, FanCurvePoint point) onPointChanged;
@@ -1109,6 +1133,8 @@ class _FanPointControls extends StatelessWidget {
                 label: 'Temperature',
                 valueLabel: '$temperature°C',
                 value: temperature.toDouble(),
+                maxValue: maxTemperature.toDouble(),
+                divisions: maxTemperature,
                 enabled: enabled,
                 onChanged: (value) => onPointChanged(
                   selectedIndex,
@@ -1116,6 +1142,7 @@ class _FanPointControls extends StatelessWidget {
                     curve,
                     selectedIndex,
                     temperature: value.round(),
+                    maxTemperature: maxTemperature,
                   ),
                 ),
               ),
@@ -1173,18 +1200,20 @@ extension _FanChannelEditing on FanChannel {
       (this == FanChannel.cpu ? point.cpuLowerTemp : point.gpuLowerTemp)!;
 
   int hysteresis(FanCurvePoint point) =>
-      (temperature(point) - lowerTemperature(point)).clamp(0, 100);
+      (temperature(point) - lowerTemperature(point))
+          .clamp(0, FanCurve.maxTemperatureC);
 
   FanCurvePoint updatePoint(
     FanCurve curve,
     int index, {
     int? temperature,
     int? rpm,
+    int maxTemperature = 100,
   }) {
     final point = curve.points[index];
     final boundedTemperature = temperature == null
         ? this.temperature(point)
-        : _boundedTemperature(curve, index, temperature);
+        : _boundedTemperature(curve, index, temperature, maxTemperature);
     final boundedRpm = rpm == null
         ? this.rpm(point)
         : _boundedRpm(curve, index, rpm);
@@ -1193,16 +1222,21 @@ extension _FanChannelEditing on FanChannel {
         : point.copyWith(gpuUpperTemp: boundedTemperature, fan2Rpm: boundedRpm);
   }
 
-  int _boundedTemperature(FanCurve curve, int index, int value) {
+  int _boundedTemperature(
+    FanCurve curve,
+    int index,
+    int value,
+    int maxTemperature,
+  ) {
     final points = curve.points;
-    var minimum = lowerTemperature(points[index]).clamp(0, 100);
+    var minimum = lowerTemperature(points[index]).clamp(0, maxTemperature);
     if (index > 0) {
-      final previous = temperature(points[index - 1]).clamp(0, 100);
+      final previous = temperature(points[index - 1]).clamp(0, maxTemperature);
       if (previous > minimum) minimum = previous;
     }
-    var maximum = 100;
+    var maximum = maxTemperature;
     if (index < points.length - 1) {
-      maximum = temperature(points[index + 1]).clamp(0, 100);
+      maximum = temperature(points[index + 1]).clamp(0, maxTemperature);
     }
     if (minimum > maximum) return temperature(points[index]);
     return value.clamp(minimum, maximum);
@@ -1332,6 +1366,8 @@ class _CurveValueControl extends StatelessWidget {
     required this.label,
     required this.valueLabel,
     required this.value,
+    this.maxValue = 100,
+    this.divisions = 100,
     required this.enabled,
     required this.onChanged,
   });
@@ -1340,6 +1376,8 @@ class _CurveValueControl extends StatelessWidget {
   final String label;
   final String valueLabel;
   final double value;
+  final double maxValue;
+  final int divisions;
   final bool enabled;
   final ValueChanged<double> onChanged;
 
@@ -1362,10 +1400,10 @@ class _CurveValueControl extends StatelessWidget {
         ),
         Slider(
           key: controlKey,
-          value: value.clamp(0, 100),
+          value: value.clamp(0, maxValue),
           min: 0,
-          max: 100,
-          divisions: 100,
+          max: maxValue,
+          divisions: divisions,
           label: valueLabel,
           onChanged: enabled ? onChanged : null,
         ),
@@ -1392,16 +1430,22 @@ class _YAxisLabels extends StatelessWidget {
 }
 
 class _XAxisLabels extends StatelessWidget {
-  const _XAxisLabels();
+  const _XAxisLabels({required this.maxTemperature});
+
+  final int maxTemperature;
 
   @override
   Widget build(BuildContext context) {
     final style = monoMetaStyle(Theme.of(context).colorScheme);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final values = constraints.maxWidth < 220
-            ? const [0, 50, 100]
-            : const [0, 20, 40, 60, 80, 100];
+        final values = maxTemperature > 100
+            ? (constraints.maxWidth < 220
+                  ? const [0, 64, 127]
+                  : const [0, 25, 50, 75, 100, 127])
+            : (constraints.maxWidth < 220
+                  ? const [0, 50, 100]
+                  : const [0, 20, 40, 60, 80, 100]);
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [for (final value in values) Text('$value°', style: style)],

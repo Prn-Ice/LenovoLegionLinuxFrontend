@@ -121,6 +121,9 @@ class FanCurvePoint extends Equatable {
 }
 
 class FanCurve extends Equatable {
+  /// Maximum temperature supported by the `legion_laptop` EC fan curve interface.
+  static const int maxTemperatureC = 127;
+
   const FanCurve({
     required this.name,
     required this.points,
@@ -247,8 +250,9 @@ class FanCurve extends Equatable {
     return true;
   }
 
-  /// Compares the fields the sysfs backend can preserve. Fan RPMs are
-  /// normalised through the PWM byte because the backend quantises them.
+  /// Compares the fields the sysfs backend can preserve. Full-curve fan speeds
+  /// are compared using the backend's quantization (100-RPM steps for
+  /// [FanSpeedUnit.rpm], integer percent for [FanSpeedUnit.percent]).
   bool matchesReadback(FanCurve other) {
     if (schema != other.schema ||
         speedUnit != other.speedUnit ||
@@ -289,19 +293,24 @@ class FanCurve extends Equatable {
           expected.icUpperTemp != actual.icUpperTemp ||
           expected.accel != actual.accel ||
           expected.decel != actual.decel ||
-          _pwm(expected.fan1Rpm, fan1MaxRpm) !=
-              _pwm(actual.fan1Rpm, other.fan1MaxRpm) ||
-          _pwm(expected.fan2Rpm, fan2MaxRpm) !=
-              _pwm(actual.fan2Rpm, other.fan2MaxRpm)) {
+          _quantizedSpeed(expected.fan1Rpm, fan1MaxRpm, speedUnit) !=
+              _quantizedSpeed(actual.fan1Rpm, other.fan1MaxRpm, other.speedUnit) ||
+          _quantizedSpeed(expected.fan2Rpm, fan2MaxRpm, speedUnit) !=
+              _quantizedSpeed(actual.fan2Rpm, other.fan2MaxRpm, other.speedUnit)) {
         return false;
       }
     }
     return true;
   }
 
-  static int? _pwm(int? rpm, int? maximum) {
+  static int? _quantizedSpeed(int? rpm, int? maximum, FanSpeedUnit unit) {
     if (rpm == null || maximum == null || maximum <= 0) return null;
-    return (rpm / maximum * 255).round().clamp(0, 255);
+    final clamped = rpm.clamp(0, maximum);
+    return switch (unit) {
+      FanSpeedUnit.rpm => clamped ~/ 100,
+      FanSpeedUnit.percent => (clamped * 100 / maximum).round(),
+      _ => (clamped / maximum * 255).round().clamp(0, 255),
+    };
   }
 
   FanCurve copyWithPoint(int index, FanCurvePoint point) {

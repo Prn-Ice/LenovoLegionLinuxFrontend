@@ -38,8 +38,11 @@ std::set<std::string> Tokens(const std::string &text) {
 }
 }  // namespace
 
-bool ValidateHelperCliHelp(const std::string &help, std::string *error) {
+bool ValidateHelperCliHelp(const std::string &help, std::string *error,
+                           bool *supports_graphics_mode) {
   error->clear();
+  if (supports_graphics_mode)
+    *supports_graphics_mode = false;
   if (help.size() > 64 * 1024 || help.find('\0') != std::string::npos) {
     *error =
         "Installed legion_cli --help returned invalid or excessive output.";
@@ -66,6 +69,8 @@ bool ValidateHelperCliHelp(const std::string &help, std::string *error) {
         return false;
       }
     }
+    if (supports_graphics_mode)
+      *supports_graphics_mode = commands.count("graphics-mode") > 0;
     return true;
   }
   *error = "Installed legion_cli did not report its supported commands.";
@@ -77,7 +82,9 @@ bool ValidateHelperCliHelp(const std::string &help, std::string *error) {
 // single clear message.
 bool QualifyHelperCli(std::shared_ptr<ManagedCommandRunner> runner,
                         const std::string &cli, int app, int launcher,
-                        GError **error) {
+                        GError **error, bool *supports_graphics_mode) {
+  if (supports_graphics_mode)
+    *supports_graphics_mode = false;
   if (!Alive(app) || !Alive(launcher)) {
     g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_CLOSED,
                         "The app session ended before CLI qualification.");
@@ -128,7 +135,8 @@ bool QualifyHelperCli(std::shared_ptr<ManagedCommandRunner> runner,
              (check.result.error.empty()
                   ? "exit status " + std::to_string(check.result.exit_status)
                   : check.result.error);
-  else if (ValidateHelperCliHelp(check.result.output, &reason))
+  else if (ValidateHelperCliHelp(check.result.output, &reason,
+                                 supports_graphics_mode))
     return true;
   g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, reason.c_str());
   return false;

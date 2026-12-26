@@ -10,6 +10,7 @@ struct ControlContext {
   guint registration_id = 0;
   std::string cli_path;
   std::shared_ptr<ManagedCommandRunner> runner;
+  bool supports_graphics_mode = true;
   bool cleanup_failed = false;
 
   // Only one hardware operation runs at a time. The runner callback owns this

@@ -89,17 +89,34 @@ void test_dead_session_never_starts_cli() {
 
 void test_supported_help() {
   std::string error;
-  g_assert_true(
-      legion_control::ValidateHelperCliHelp(cli_help_fixture, &error));
+  bool supports_graphics_mode = false;
+  g_assert_true(legion_control::ValidateHelperCliHelp(
+      cli_help_fixture, &error, &supports_graphics_mode));
   g_assert_true(error.empty());
+  g_assert_true(supports_graphics_mode);
+}
+
+void test_upstream_help_without_graphics_mode() {
+  std::string help(cli_help_fixture), error;
+  bool supports_graphics_mode = true;
+  const auto position = help.find("graphics-mode");
+  help.replace(position, strlen("graphics-mode"), "graphics-mode-extra");
+  g_assert_true(legion_control::ValidateHelperCliHelp(
+      help, &error, &supports_graphics_mode));
+  g_assert_true(error.empty());
+  g_assert_false(supports_graphics_mode);
 }
 
 void test_missing_command() {
   std::string help(cli_help_fixture), error;
-  const auto position = help.find("graphics-mode");
-  help.replace(position, strlen("graphics-mode"), "graphics-mode-extra");
-  g_assert_false(legion_control::ValidateHelperCliHelp(help, &error));
-  g_assert_nonnull(strstr(error.c_str(), "graphics-mode"));
+  bool supports_graphics_mode = true;
+  const auto position = help.find("fancurve-write-file-to-hw");
+  help.replace(position, strlen("fancurve-write-file-to-hw"),
+               "fancurve-write-file-to-hw-extra");
+  g_assert_false(legion_control::ValidateHelperCliHelp(
+      help, &error, &supports_graphics_mode));
+  g_assert_nonnull(strstr(error.c_str(), "fancurve-write-file-to-hw"));
+  g_assert_false(supports_graphics_mode);
 }
 
 void test_missing_flag_and_choices() {
@@ -117,6 +134,8 @@ void test_missing_flag_and_choices() {
 int main(int argc, char **argv) {
   g_test_init(&argc, &argv, nullptr);
   g_test_add_func("/helper-cli/supported-help", test_supported_help);
+  g_test_add_func("/helper-cli/upstream-without-graphics-mode",
+                  test_upstream_help_without_graphics_mode);
   g_test_add_func("/helper-cli/exact-command", test_missing_command);
   g_test_add_func("/helper-cli/missing-syntax",
                   test_missing_flag_and_choices);

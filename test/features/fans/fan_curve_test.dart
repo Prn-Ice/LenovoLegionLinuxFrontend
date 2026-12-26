@@ -100,21 +100,64 @@ void main() {
       );
     });
 
-    test('normalizes full-curve RPM readback through PWM bytes', () {
-      final requested = FanCurve(
+    test('normalizes full-curve RPM readback through backend units', () {
+      final rpmCurve = FanCurve(
         name: 'test',
-        fan1MaxRpm: 5000,
-        fan2MaxRpm: 5000,
+        fan1MaxRpm: 4500,
+        fan2MaxRpm: 4500,
+        speedUnit: FanSpeedUnit.rpm,
         points: List.generate(
           1,
-          (_) => _makePoint(fan1Rpm: 1234, fan2Rpm: 2345),
+          (_) => _makePoint(fan1Rpm: 2345, fan2Rpm: 2345),
         ),
       );
-      final readback = requested.copyWithPoint(
-        0,
-        requested.points.first.copyWith(fan1Rpm: 1235, fan2Rpm: 2344),
+      expect(
+        rpmCurve.matchesReadback(
+          rpmCurve.copyWithPoint(
+            0,
+            rpmCurve.points.first.copyWith(fan1Rpm: 2300, fan2Rpm: 2300),
+          ),
+        ),
+        isTrue,
       );
-      expect(requested.matchesReadback(readback), isTrue);
+      expect(
+        rpmCurve.matchesReadback(
+          rpmCurve.copyWithPoint(
+            0,
+            rpmCurve.points.first.copyWith(fan1Rpm: 2200, fan2Rpm: 2300),
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        rpmCurve.matchesReadback(
+          rpmCurve.copyWithPoint(
+            0,
+            rpmCurve.points.first.copyWith(fan1Rpm: 2400, fan2Rpm: 2300),
+          ),
+        ),
+        isFalse,
+      );
+
+      final percentCurve = rpmCurve.copyWith(speedUnit: FanSpeedUnit.percent);
+      expect(
+        percentCurve.matchesReadback(
+          percentCurve.copyWithPoint(
+            0,
+            percentCurve.points.first.copyWith(fan1Rpm: 2340, fan2Rpm: 2340),
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        percentCurve.matchesReadback(
+          percentCurve.copyWithPoint(
+            0,
+            percentCurve.points.first.copyWith(fan1Rpm: 2295, fan2Rpm: 2340),
+          ),
+        ),
+        isFalse,
+      );
     });
   });
 
