@@ -1,9 +1,7 @@
-// Graphics-mode switching, live 82Y4 dGPU detach/rollback, boot/resume apply,
-// and AppImage boot-support setup inside the privileged helper.
-//
-// Moving this orchestration out of legion_cli lets the frontend run against
-// stock upstream LenovoLegionLinux. Only small, single-purpose sysfs
-// attributes (gsync, igpumode, notify_dgpu) are touched on the kernel side.
+// Switches Lenovo graphics modes, detaches or restores the 82Y4 dGPU live,
+// applies scheduled boot/resume switches, and manages AppImage boot support.
+// Writes only the kernel driver's gsync, igpumode, and notify_dgpu sysfs
+// attributes.
 
 #include "graphics_mode.h"
 

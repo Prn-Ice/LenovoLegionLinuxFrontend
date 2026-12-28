@@ -336,7 +336,7 @@ void test_live_switch_happy_path_and_lsof_args() {
     g_assert_true(has(f.paths.dev_root + "/dri/card1"));
     g_assert_true(has(f.paths.dev_root + "/snd/controlC1"));
 
-    // Verify synthetic remove uevents were sent before client check.
+    // Verify the live switch emitted remove uevents before checking clients.
     AssertFileEquals(f.gpu_dir + "/drm/card1/uevent", "remove\n");
     AssertFileEquals(f.gpu_dir + "/drm/renderD128/uevent", "remove\n");
     AssertFileEquals(f.audio_dir + "/sound/card1/uevent", "remove\n");
@@ -407,7 +407,7 @@ void test_live_switch_rejects_changed_device_node() {
   Fixture f;
   f.paths.run_lsof = [](const std::vector<std::string> &, std::string *,
                         std::string *) { return 1; };
-  // Swap /dev/dri/card1 to /dev/zero during sleep so major:minor mismatches.
+  // Point /dev/dri/card1 at /dev/zero so its major:minor mismatches sysfs.
   struct stat null_st{};
   g_assert_cmpint(stat("/dev/null", &null_st), ==, 0);
   MakeSymlink("/dev/zero", f.paths.dev_root + "/dri/card1");
@@ -490,7 +490,7 @@ void test_boot_support_nixos_and_foreign_owner() {
   g_assert_cmpint(r.exit_code, ==, 0);
   g_assert_false(Exists(f.paths.nixos_sleep_hooks_dir + "/legion-graphics"));
 
-  // Foreign-owned unit must not be overwritten.
+  // Refuse to overwrite a foreign-owned unit.
   WriteFile(f.paths.local_units_dir + "/legion-graphics.service",
             "[Unit]\nDescription=Admin unit\n");
   r = ConfigureGraphicsBootSupport(GraphicsBootAction::kEnable, f.paths);

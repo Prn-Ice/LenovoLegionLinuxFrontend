@@ -751,7 +751,7 @@ void test_self_exec_passes_exe_fd() {
   m.ReleaseStart();
   m.Finish();
   g_assert_true(m.result.status == ManagedCommandStatus::success);
-  // Once finished, the lock is released.
+  // Once the unit finishes, the manager releases the lock.
   g_assert_cmpint(flock(probe_fd, LOCK_EX | LOCK_NB), ==, 0);
   close(probe_fd);
   unlink(lock_template);
