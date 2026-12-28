@@ -729,7 +729,7 @@ class LegionSysfsService {
   ];
 
   /// Reads graphics-mode state, PCI dGPU topology, boot-support unit links,
-  /// and pending/default policies directly without calling `legion_cli`.
+  /// and pending/default policies from sysfs and `/var/lib/legion-graphics`.
   ///
   /// Returns `null` when the firmware exposes neither `gsync` nor `igpumode`.
   /// Throws [FormatException] when an advertised `igpumode` value is invalid so
