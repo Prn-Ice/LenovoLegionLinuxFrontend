@@ -60,6 +60,18 @@ this Linux hardware frontend; Ester's product and deployment rules do not apply.
   maintenance, and reading cost; remove it when it does not.
 - Use supported platform and upstream workflows for installation, launch, and
   runtime compatibility. Keep the user's steps as simple as the standard flow.
+- **Target stock upstream `LenovoLegionLinux` (`johnfanv2/LenovoLegionLinux`).**
+  Do not require unmerged fork-only sysfs attributes or `legion_cli`
+  subcommands without a stock-upstream fallback. Keep multi-step desktop, PCI,
+  boot-unit, and sleep-hook orchestration in this repository's privileged
+  helper and packaging; propose only small, single-purpose hardware primitives
+  and `Feature` wrappers upstream.
+- **Verify Linux paths against stock upstream distributions, not NixOS alone.**
+  Check standard systemd, udev, and FHS locations before choosing install or
+  runtime paths (for example, stock `systemd-suspend.service(8)` runs sleep
+  hooks only from `/usr/lib/systemd/system-sleep/`, whereas
+  `/etc/systemd/system-sleep/` is a NixOS-only patch). Gate NixOS-specific
+  locations behind `/etc/NIXOS` or the NixOS module.
 - Reject custom, overcomplicated workarounds. When our design conflicts with a
   standard workflow, fix the integration or simplify the design. Do not make
   users adopt a project-specific launcher, compatibility layer, or alternate

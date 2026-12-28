@@ -4,8 +4,9 @@ import 'dart:io';
 
 import 'package:equatable/equatable.dart';
 
-import '../../features/fans/models/fan_curve.dart';
 import '../../features/dashboard/models/system_status.dart';
+import '../../features/fans/models/fan_curve.dart';
+import '../../features/power/models/power_mode.dart';
 import '../models/cpu_policy_snapshot.dart';
 import '../models/sysfs_probe.dart';
 import '../models/hardware_check.dart';
@@ -518,7 +519,10 @@ class LegionSysfsService {
   static SysfsReadOutcome _readFailure(FileSystemException error) =>
       switch (error.osError?.errorCode) {
         2 || 20 => SysfsReadOutcome.missing, // ENOENT, ENOTDIR
-        1 || 13 || 21 || 22 => SysfsReadOutcome.unreadable, // EPERM, EACCES, EISDIR, EINVAL
+        1 ||
+        13 ||
+        21 ||
+        22 => SysfsReadOutcome.unreadable, // EPERM, EACCES, EISDIR, EINVAL
         _ => SysfsReadOutcome.unknown,
       };
 
@@ -882,16 +886,11 @@ class LegionSysfsService {
         fan1LevelRpmTable: fan1Table,
         fan2LevelRpmTable: fan2Table,
         writeStatus: unit == FanSpeedUnit.level
-            ? switch (await _readFirstLegionAttribute(
-                'fancurve_write_status',
-              )) {
-                'supported' => FanCurveWriteStatus.supported,
-                'requires-ac' => FanCurveWriteStatus.requiresAc,
-                'requires-custom' => FanCurveWriteStatus.requiresCustom,
-                'read-only' => FanCurveWriteStatus.readOnly,
-                'unvalidated' => FanCurveWriteStatus.unvalidated,
-                _ => FanCurveWriteStatus.unsupported,
-              }
+            ? await _levelCurveWriteStatus(
+                fan1Max: fan1Max,
+                fan1Table: fan1Table,
+                forDisplay: forDisplay,
+              )
             : FanCurveWriteStatus.unsupported,
       );
     }
@@ -1314,25 +1313,26 @@ class LegionSysfsService {
   // ── CPU identity ──────────────────────────────────────────────────────────
 
   /// CPU model name from /proc/cpuinfo.
-  Future<String?> readCpuName() => _readCachedText('proc:cpuinfo_model', () async {
-    try {
-      final file = File(_proc('/proc/cpuinfo'));
-      if (!await file.exists()) return null;
-      await for (final line
-          in file
-              .openRead()
-              .transform(utf8.decoder)
-              .transform(const LineSplitter())) {
-        if (line.startsWith('model name')) {
-          final parts = line.split(':');
-          if (parts.length >= 2) return parts.sublist(1).join(':').trim();
+  Future<String?> readCpuName() =>
+      _readCachedText('proc:cpuinfo_model', () async {
+        try {
+          final file = File(_proc('/proc/cpuinfo'));
+          if (!await file.exists()) return null;
+          await for (final line
+              in file
+                  .openRead()
+                  .transform(utf8.decoder)
+                  .transform(const LineSplitter())) {
+            if (line.startsWith('model name')) {
+              final parts = line.split(':');
+              if (parts.length >= 2) return parts.sublist(1).join(':').trim();
+            }
+          }
+        } catch (_) {
+          return null;
         }
-      }
-    } catch (_) {
-      return null;
-    }
-    return null;
-  });
+        return null;
+      });
 
   /// Kernel release string, e.g. `7.0.12`.
   Future<String?> readKernelRelease() => _readCachedText(
@@ -1512,8 +1512,14 @@ class LegionSysfsService {
         if (dir.path.split('/').last.startsWith('lenovo-wmi-other')) dir.path,
     ];
     dirs.sort((a, b) {
-      final aIndex = _trailingIndex(a.split('/').last, _lenovoWmiOtherIndexPattern);
-      final bIndex = _trailingIndex(b.split('/').last, _lenovoWmiOtherIndexPattern);
+      final aIndex = _trailingIndex(
+        a.split('/').last,
+        _lenovoWmiOtherIndexPattern,
+      );
+      final bIndex = _trailingIndex(
+        b.split('/').last,
+        _lenovoWmiOtherIndexPattern,
+      );
       final byIndex = aIndex.compareTo(bIndex);
       return byIndex != 0 ? byIndex : a.compareTo(b);
     });
@@ -1590,10 +1596,79 @@ class LegionSysfsService {
     return paths;
   }
 
+  // Stock legion_laptop defaults fan1_max to MAX_RPM (10000) when a model does
+  // not read its per-mode maximum from LENOVO_FAN_TABLE_DATA.
+  static const int _uncalibratedDriverMaxRpm = 10000;
+
+  /// Resolves whether a shared-level fan table can be edited.
+  ///
+  /// Uses `fancurve_write_status` when the loaded driver provides it. Otherwise
+  /// evaluates the model, BIOS, AC adapter, and Custom-mode rules that upstream
+  /// `legion_laptop` enforces on the qualified Legion Slim 7 16APH8 (`82Y4`,
+  /// `M1CN48WW`). Upstream enables M1CN fan-table maxima and live thermal-mode
+  /// writes together, so a `fan1_max` reading below 10000 RPM confirms a
+  /// write-capable driver is loaded.
+  Future<FanCurveWriteStatus> _levelCurveWriteStatus({
+    required int? fan1Max,
+    required List<int>? fan1Table,
+    required bool forDisplay,
+  }) async {
+    final explicit = await _readFirstLegionAttribute('fancurve_write_status');
+    if (explicit != null) {
+      return switch (explicit) {
+        'supported' => FanCurveWriteStatus.supported,
+        'requires-ac' => FanCurveWriteStatus.requiresAc,
+        'requires-custom' => FanCurveWriteStatus.requiresCustom,
+        'read-only' => FanCurveWriteStatus.readOnly,
+        'unvalidated' => FanCurveWriteStatus.unvalidated,
+        _ => FanCurveWriteStatus.unsupported,
+      };
+    }
+
+    final productName = await _readTrimmedFile(
+      '${_sys(_dmiPath)}/product_name',
+    );
+    final biosVersion = await _readTrimmedFile(
+      '${_sys(_dmiPath)}/bios_version',
+    );
+    final hasCalibratedMax =
+        fan1Max != null && fan1Max > 0 && fan1Max < _uncalibratedDriverMaxRpm;
+    if (productName == '82Y4' &&
+        biosVersion != null &&
+        biosVersion.startsWith('M1CN') &&
+        fan1Table != null &&
+        hasCalibratedMax) {
+      if (biosVersion != 'M1CN48WW') {
+        return FanCurveWriteStatus.unvalidated;
+      }
+      final onAc = await readOnPowerSupplyMode();
+      if (onAc == null) return FanCurveWriteStatus.unsupported;
+      if (!onAc) return FanCurveWriteStatus.requiresAc;
+      final profile = await readPlatformProfile(forDisplay: forDisplay);
+      if (profile == null) return FanCurveWriteStatus.unsupported;
+      return PowerMode.fromRaw(profile).isCustom
+          ? FanCurveWriteStatus.supported
+          : FanCurveWriteStatus.requiresCustom;
+    }
+
+    return FanCurveWriteStatus.unsupported;
+  }
+
   Future<int?> _readFanMaxRpm(int fanNumber) async {
     final controller = await _findFanHwmonDir();
     if (controller == null) return null;
-    return _fanMaximum(controller, fanNumber, forDisplay: true);
+    final hwmonMax = await _fanMaximum(controller, fanNumber, forDisplay: true);
+    if (hwmonMax != null) return hwmonMax;
+    // Speed-only WMI drivers hide hwmon fan2_max while publishing the per-mode
+    // GPU fan RPM ladder on the platform device.
+    if (fanNumber == 2) {
+      final raw = await _readFirstLegionAttribute(
+        'fan2_level_rpm_table',
+        cacheForProfile: true,
+      );
+      return _readLevelRpmTableValue(raw ?? '')?.last;
+    }
+    return null;
   }
 
   Future<int?> _fanMaximum(
@@ -1734,7 +1809,10 @@ class LegionSysfsService {
       ))
         directory.path,
     ]);
-    return [_sys(legacyPath), for (final dirPath in dirs) '$dirPath/$attribute'];
+    return [
+      _sys(legacyPath),
+      for (final dirPath in dirs) '$dirPath/$attribute',
+    ];
   }
 
   Future<bool?> _readLedBrightness(String legacyPath) async {

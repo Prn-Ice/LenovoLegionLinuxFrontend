@@ -51,6 +51,79 @@ void main() {
     }
   });
 
+  test('82Y4 levels resolve upstream write eligibility without fancurve_write_status', () async {
+    const fixture = 'test/fixtures/sysfs/82y4-m1cn48ww-kernel734-readonly.json';
+    const fan1MaxPath =
+        'sys/module/legion_laptop/drivers/platform:legion/'
+        'legion/hwmon/hwmon2/fan1_max';
+    const acOnlinePath = 'sys/class/power_supply/ACAD/online';
+    const profilePath = 'sys/firmware/acpi/platform_profile';
+    const biosPath = 'sys/class/dmi/id/bios_version';
+    const productPath = 'sys/class/dmi/id/product_name';
+
+    final onBattery = await _replayFixture(
+      fixture,
+      overrides: const {fan1MaxPath: '4700'},
+    );
+    final batteryCurve = (await onBattery.readFanCurve())!;
+    expect(batteryCurve.writeStatus, FanCurveWriteStatus.requiresAc);
+    expect(batteryCurve.canEdit, isFalse);
+
+    final onAcBalanced = await _replayFixture(
+      fixture,
+      overrides: const {
+        fan1MaxPath: '4700',
+        acOnlinePath: '1',
+        profilePath: 'balanced',
+      },
+    );
+    final balancedCurve = (await onAcBalanced.readFanCurve())!;
+    expect(balancedCurve.writeStatus, FanCurveWriteStatus.requiresCustom);
+    expect(balancedCurve.canEdit, isFalse);
+
+    final onAcCustom = await _replayFixture(
+      fixture,
+      overrides: const {
+        fan1MaxPath: '4700',
+        acOnlinePath: '1',
+        profilePath: 'custom',
+      },
+    );
+    final customCurve = (await onAcCustom.readFanCurve())!;
+    expect(customCurve.writeStatus, FanCurveWriteStatus.supported);
+    expect(customCurve.canEdit, isTrue);
+    expect(customCurve.canApplyPreset, isFalse);
+
+    final unvalidatedBios = await _replayFixture(
+      fixture,
+      overrides: const {
+        fan1MaxPath: '4700',
+        acOnlinePath: '1',
+        profilePath: 'custom',
+        biosPath: 'M1CN44WW',
+      },
+    );
+    expect(
+      (await unvalidatedBios.readFanCurve())!.writeStatus,
+      FanCurveWriteStatus.unvalidated,
+    );
+
+    final unqualifiedModel = await _replayFixture(
+      fixture,
+      overrides: const {
+        fan1MaxPath: '4700',
+        acOnlinePath: '1',
+        profilePath: 'custom',
+        productPath: '83DH',
+        biosPath: 'NRCN20WW',
+      },
+    );
+    expect(
+      (await unqualifiedModel.readFanCurve())!.writeStatus,
+      FanCurveWriteStatus.unsupported,
+    );
+  });
+
   test('replays the recorded 82Y4 power, fan and adapter paths', () async {
     final sysfs = await _replayFixture(
       'test/fixtures/sysfs/82y4-m1cn48ww-readonly.json',
@@ -115,22 +188,54 @@ void main() {
         4100,
         4700,
       ]);
-      expect(
-        curve.points.map((point) => point.fan1Level).toList(),
-        const [1, 2, 3, 4, 5, 6, 7, 8, 8, 8],
-      );
-      expect(
-        curve.points.map((point) => point.fan1Pwm).toList(),
-        const [25, 51, 76, 102, 127, 153, 178, 204, 204, 204],
-      );
-      expect(
-        curve.points.map((point) => point.fan1Rpm).toList(),
-        const [0, 1800, 1900, 2100, 2400, 2800, 2900, 3600, 3600, 3600],
-      );
-      expect(
-        curve.points.map((point) => point.fan2Rpm).toList(),
-        const [0, 1800, 1900, 2100, 2400, 2800, 2900, 3600, 3600, 3600],
-      );
+      expect(curve.points.map((point) => point.fan1Level).toList(), const [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        8,
+        8,
+      ]);
+      expect(curve.points.map((point) => point.fan1Pwm).toList(), const [
+        25,
+        51,
+        76,
+        102,
+        127,
+        153,
+        178,
+        204,
+        204,
+        204,
+      ]);
+      expect(curve.points.map((point) => point.fan1Rpm).toList(), const [
+        0,
+        1800,
+        1900,
+        2100,
+        2400,
+        2800,
+        2900,
+        3600,
+        3600,
+        3600,
+      ]);
+      expect(curve.points.map((point) => point.fan2Rpm).toList(), const [
+        0,
+        1800,
+        1900,
+        2100,
+        2400,
+        2800,
+        2900,
+        3600,
+        3600,
+        3600,
+      ]);
 
       expect(await sysfs.readMiniFanCurveMode(), isNull);
       expect(await sysfs.readLockFanControllerMode(), isNull);
@@ -139,6 +244,7 @@ void main() {
       expect(await sysfs.readFan2Rpm(), 0);
       expect(await sysfs.readFan3Rpm(), isNull);
       expect(await sysfs.readFan1MaxRpm(), 10000);
+      expect(await sysfs.readFan2MaxRpm(), 4700);
       expect(await sysfs.readRapidChargingMode(), isFalse);
       expect(await sysfs.readLegionIntFile('gpu_ppab_powerlimit'), 20);
 
