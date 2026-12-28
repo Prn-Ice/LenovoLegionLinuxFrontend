@@ -227,12 +227,16 @@ class SafeApp {
     await controller.create(recursive: true);
     await File('${controller.path}/name').writeAsString('legion_hwmon\n');
     if (schema == FixtureFanCurveSchema.sharedLevels) {
+      final dmi = Directory('${directory.path}/sys/class/dmi/id');
+      await dmi.create(recursive: true);
+      await File('${dmi.path}/product_name').writeAsString('82Y4\n');
+      await File('${dmi.path}/bios_version').writeAsString('M1CN48WW\n');
       final legion = controller.parent.parent.path;
       await File('$legion/fancurve_speed_unit').writeAsString('level\n');
-      await File('$legion/fancurve_write_status').writeAsString('supported\n');
       const ladder = '0 1800 1900 2100 2400 2800 2900 3600 4100 4700\n';
       await File('$legion/fan1_level_rpm_table').writeAsString(ladder);
       await File('$legion/fan2_level_rpm_table').writeAsString(ladder);
+      await File('${controller.path}/fan1_max').writeAsString('4700\n');
       await File('${controller.path}/auto_points_size').writeAsString('10\n');
       for (var point = 1; point <= 10; point++) {
         await File('${controller.path}/pwm1_auto_point${point}_pwm')
