@@ -6,15 +6,7 @@ case "$1" in
   *) exit 0 ;;
 esac
 
-# The host CLI coordinates request cleanup with the AppImage and local setup.
-for cli in /usr/bin/legion_cli /usr/local/bin/legion_cli; do
-  if [ -x "$cli" ] && "$cli" graphics-mode boot-support --help >/dev/null 2>&1; then
-    "$cli" graphics-mode boot-support cleanup || true
-    exit 0
-  fi
-done
-
-# The driver and its CLI are installed independently of the frontend package.
+# Keep pending and default policy files when another graphics unit remains enabled.
 state=/var/lib/legion-graphics
 if [ -d "$state" ] && [ ! -L "$state" ]; then
   (
@@ -25,7 +17,7 @@ if [ -d "$state" ] && [ ! -L "$state" ]; then
         exit 0
       fi
     done
-    rm -f -- "$state/igpu-only-request"
+    rm -f -- "$state/igpu-only-request" "$state/boot-default"
   ) 9>>"$state/lock"
 fi
 if [ -d /run/systemd/system ]; then

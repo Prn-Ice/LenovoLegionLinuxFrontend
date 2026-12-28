@@ -34,7 +34,7 @@ The AppImage bundles Flutter, GTK 3, GLib, Pango, fonts, and a static `legion-co
 - `legion-laptop` kernel module and root-owned `legion_cli`
 - `systemd`, Polkit, and a desktop authentication agent
 
-Running the AppImage installs no persistent background services. To set up next-boot **Integrated graphics only** switching on the **GPU** page, your host `legion_cli` must support `graphics-mode boot-support` and system-wide `lsof`. Undo that setup from the **GPU** page (**Remove boot support**) or run `sudo legion_cli graphics-mode boot-support disable`.
+Running the AppImage installs no persistent background services. To set up next-boot **Integrated graphics only** switching on the **GPU** page, install `lsof` system-wide. Undo that setup from the **GPU** page (**Remove boot support**) or run `sudo /var/lib/legion-graphics/legion-control-helper --graphics-boot-support disable`.
 
 ## Build and test
 

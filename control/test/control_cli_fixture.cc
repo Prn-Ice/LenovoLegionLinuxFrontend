@@ -161,24 +161,13 @@ int main(int argc, char **argv) {
       fputs(cli_help_fixture, stdout);
     return 0;
   }
-  if (argc == 4 && std::string(argv[1]) == "--donotexpecthwmon" &&
-      std::string(argv[2]) == "graphics-mode" &&
-      std::string(argv[3]) == "switch-integrated-live") {
-    execlp("lsof", "lsof", "-v", static_cast<char *>(nullptr));
-    return 69;
-  }
   const bool toggle = argc == 3 &&
                       std::string(argv[1]) == "--donotexpecthwmon" &&
                       (std::string(argv[2]) == "batteryconservation-enable" ||
                        std::string(argv[2]) == "batteryconservation-disable");
-  const bool graphics = argc == 5 &&
-                        std::string(argv[1]) == "--donotexpecthwmon" &&
-                        std::string(argv[2]) == "graphics-mode" &&
-                        std::string(argv[3]) == "set" &&
-                        std::string(argv[4]) == "hybrid-igpu-only";
   const bool fan =
       argc == 3 && std::string(argv[1]) == "fancurve-write-file-to-hw";
-  if (!toggle && !graphics && !fan)
+  if (!toggle && !fan)
     return 64;
 
   // The test writes the desired behavior into the fixture directory. The GUI

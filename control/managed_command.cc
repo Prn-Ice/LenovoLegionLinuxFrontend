@@ -428,7 +428,30 @@ struct Operation final : ManagedCommandOperation,
     property("CollectMode", g_variant_new_string("inactive-or-failed"));
     property("KillMode", g_variant_new_string("control-group"));
     property("Restart", g_variant_new_string("no"));
-    if (operation_lock >= 0) {
+    if (executable == "/proc/self/fd/0") {
+      // Transient execution of the helper binary itself passes /proc/self/exe
+      // as stdin while keeping operation_lock held in this process until the
+      // unit finishes.
+      const int self_exe = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+      if (self_exe < 0) {
+        g_variant_builder_clear(&props);
+        g_object_unref(fds);
+        End(ManagedCommandStatus::unavailable,
+            "could not open helper executable");
+        return;
+      }
+      const int self_handle = g_unix_fd_list_append(fds, self_exe, nullptr);
+      close(self_exe);
+      if (self_handle < 0) {
+        g_variant_builder_clear(&props);
+        g_object_unref(fds);
+        End(ManagedCommandStatus::unavailable,
+            "could not pass helper executable");
+        return;
+      }
+      property("StandardInputFileDescriptor",
+               g_variant_new_handle(self_handle));
+    } else if (operation_lock >= 0) {
       const int lock_handle =
           g_unix_fd_list_append(fds, operation_lock, nullptr);
       if (lock_handle < 0) {
@@ -462,8 +485,30 @@ struct Operation final : ManagedCommandOperation,
     property("ProtectSystem", g_variant_new_string("strict"));
     if (storage != ManagedCommandStorage::none)
       property("StateDirectory", strings({"legion-graphics"}));
-    if (storage == ManagedCommandStorage::graphicsBootSetup)
-      property("ConfigurationDirectory", strings({"systemd/system.attached"}));
+    if (storage == ManagedCommandStorage::graphicsBootSetup) {
+      struct stat st{};
+      const bool is_nixos = lstat("/etc/NIXOS", &st) == 0;
+      if (is_nixos) {
+        property("ConfigurationDirectory",
+                 strings({"systemd/system.attached", "systemd/system-sleep"}));
+      } else {
+        property("ConfigurationDirectory",
+                 strings({"systemd/system.attached"}));
+        std::vector<std::string> rw_paths;
+        if (stat("/usr/lib/systemd/system-sleep", &st) == 0 &&
+            S_ISDIR(st.st_mode)) {
+          rw_paths.push_back("/usr/lib/systemd/system-sleep");
+        } else if (stat("/usr/lib/systemd", &st) == 0 && S_ISDIR(st.st_mode)) {
+          rw_paths.push_back("/usr/lib/systemd");
+        }
+        if (stat("/etc/systemd/system-sleep", &st) == 0 &&
+            S_ISDIR(st.st_mode)) {
+          rw_paths.push_back("/etc/systemd/system-sleep");
+        }
+        if (!rw_paths.empty())
+          property("ReadWritePaths", strings(rw_paths));
+      }
+    }
     property("RestrictNamespaces", g_variant_new_uint64(0));
     property("RestrictAddressFamilies",
              g_variant_new("(b@as)", TRUE, strings({"AF_UNIX"})));

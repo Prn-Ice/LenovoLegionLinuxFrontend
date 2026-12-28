@@ -136,7 +136,8 @@ void start_operation(ControlContext *context, GDBusMethodInvocation *invocation,
                      const Command &command, const std::string &temp_path = {},
                      bool graphics = false,
                      ManagedCommandStorage storage = ManagedCommandStorage::none,
-                     unsigned runtime_seconds = 10) {
+                     unsigned runtime_seconds = 10,
+                     const std::string &executable = {}) {
   if (context->active) {
     if (!temp_path.empty())
       unlink(temp_path.c_str());
@@ -161,8 +162,10 @@ void start_operation(ControlContext *context, GDBusMethodInvocation *invocation,
   context->active = std::move(operation);
 
   // Each caller allows time for its firmware and client checks.
+  const std::string &target =
+      executable.empty() ? context->cli_path : executable;
   operation_ptr->command = context->runner->Start(
-      context->cli_path, command.argv, runtime_seconds,
+      target, command.argv, runtime_seconds,
       [operation_ptr](ManagedCommandResult result) {
         complete_operation(operation_ptr, std::move(result));
       }, storage);
@@ -250,11 +253,6 @@ void dispatch(ControlContext *context, const gchar *method,
   }
 
   if (g_strcmp0(method, "SetGraphicsMode") == 0) {
-    if (!context->supports_graphics_mode) {
-      reply_error(invocation, "NotSupported",
-                  "Installed legion_cli does not support graphics-mode.");
-      return;
-    }
     const gchar *mode_raw = nullptr;
     g_variant_get(parameters, "(&s)", &mode_raw);
     if (!within_limit(mode_raw, "graphics mode", &error)) {
@@ -267,47 +265,33 @@ void dispatch(ControlContext *context, const gchar *method,
       return;
     }
     start_operation(context, invocation, GraphicsModeCommand(mode), {}, true,
-                    ManagedCommandStorage::graphicsState, 35);
+                    ManagedCommandStorage::graphicsState, 35,
+                    context->helper_path);
     return;
   }
 
   if (g_strcmp0(method, "SwitchIntegratedLive") == 0) {
-    if (!context->supports_graphics_mode) {
-      reply_error(invocation, "NotSupported",
-                  "Installed legion_cli does not support graphics-mode.");
-      return;
-    }
-    start_operation(context, invocation,
-                    {{"--donotexpecthwmon", "graphics-mode", "switch-integrated-live"}},
-                    {}, true, ManagedCommandStorage::graphicsState, 95);
+    start_operation(context, invocation, SwitchIntegratedLiveCommand(), {},
+                    true, ManagedCommandStorage::graphicsState, 95,
+                    context->helper_path);
     return;
   }
 
   if (g_strcmp0(method, "SetGraphicsBootSupport") == 0) {
-    if (!context->supports_graphics_mode) {
-      reply_error(invocation, "NotSupported",
-                  "Installed legion_cli does not support graphics-mode.");
-      return;
-    }
     gboolean enabled = FALSE;
     g_variant_get(parameters, "(b)", &enabled);
-    start_operation(context, invocation,
-                    {{"--donotexpecthwmon", "graphics-mode", "boot-support",
-                      enabled ? "enable" : "disable"}}, {}, false,
-                    ManagedCommandStorage::graphicsBootSetup);
+    start_operation(context, invocation, GraphicsBootSupportCommand(enabled),
+                    {}, false, ManagedCommandStorage::graphicsBootSetup, 10,
+                    context->helper_path);
     return;
   }
 
   if (g_strcmp0(method, "SetAlwaysStartIntegrated") == 0) {
-    if (!context->supports_graphics_mode) {
-      reply_error(invocation, "NotSupported",
-                  "Installed legion_cli does not support graphics-mode.");
-      return;
-    }
     gboolean enabled = FALSE;
     g_variant_get(parameters, "(b)", &enabled);
     start_operation(context, invocation, AlwaysStartIntegratedCommand(enabled),
-                    {}, false, ManagedCommandStorage::graphicsState);
+                    {}, false, ManagedCommandStorage::graphicsState, 10,
+                    context->helper_path);
     return;
   }
 

@@ -75,16 +75,6 @@ List<Override> safeGraphicsOverrides(SafeGraphicsFixture fixture) {
   final cli = LegionCliService(
     cliPath: '/integration-test/graphics-fixture',
     processRunner: (_, arguments) async {
-      if (arguments.contains('graphics-mode') &&
-          arguments.contains('status') &&
-          arguments.contains('--json')) {
-        fixture.statusReads++;
-        if (fixture.statusUnavailable) {
-          fixture.rejectedCommands.add(List.unmodifiable(arguments));
-          return ProcessResult(0, 2, '', 'graphics mode unsupported');
-        }
-        return ProcessResult(0, 0, fixture.statusJson, '');
-      }
       fixture.rejectedCommands.add(List.unmodifiable(arguments));
       return ProcessResult(0, 2, '', 'unsupported graphics fixture command');
     },
@@ -111,6 +101,13 @@ List<Override> safeGraphicsOverrides(SafeGraphicsFixture fixture) {
         readRuntimeStatus: (_) async => true,
         readOpenDevices: (_) async => GpuProcessScan.noClients,
         queryPciName: (_) async => 'Synthetic NVIDIA GPU',
+        readGraphicsModeStatus: () async {
+          fixture.statusReads++;
+          if (fixture.statusUnavailable) {
+            return null;
+          }
+          return GraphicsModeStatus.parse(fixture.statusJson);
+        },
       );
     }),
     dgpuBlocProvider.overrideWith(

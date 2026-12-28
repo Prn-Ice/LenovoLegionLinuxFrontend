@@ -146,7 +146,7 @@ void main() {
     await process.listening.future;
     process.line('SNAPSHOT_READY launcher=${process.pid} unit=$helperTestUnit');
     process.line(
-      'CONTROL_SETUP_ERROR Installed legion_cli is missing command: graphics-mode',
+      'CONTROL_SETUP_ERROR Installed legion_cli is missing command: boot-logo',
     );
     await rejected;
     expect(process.signals, [ProcessSignal.sigterm]);

@@ -17,7 +17,13 @@ else
   esac
 fi
 
-igpumode_path="${LEGION_IGPUMODE_PATH:-/sys/devices/platform/legion/igpumode}"
+if [ -n "${LEGION_IGPUMODE_PATH:-}" ]; then
+  igpumode_path="$LEGION_IGPUMODE_PATH"
+elif [ -e /sys/module/legion_laptop/drivers/platform:legion/legion/igpumode ]; then
+  igpumode_path=/sys/module/legion_laptop/drivers/platform:legion/legion/igpumode
+else
+  igpumode_path=/sys/module/legion_laptop/drivers/platform:legion/PNP0C09:00/igpumode
+fi
 [ -e "$igpumode_path" ] || exit 0
 
 export PATH="${LEGION_SLEEP_PATH:-/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin}"
@@ -104,8 +110,9 @@ case "${1:-}" in
 esac
 
 status=0
-if command -v legion_cli >/dev/null 2>&1 && legion_cli graphics-mode apply --help >/dev/null 2>&1; then
-  LEGION_GRAPHICS_APPLY_TRIGGER=resume timeout --kill-after=5s 90s legion_cli graphics-mode apply || status=$?
+helper="${LEGION_GRAPHICS_HELPER:-/usr/lib/legion_frontend/libexec/legion-control-helper}"
+if [ -x "$helper" ]; then
+  LEGION_GRAPHICS_APPLY_TRIGGER=resume timeout --kill-after=5s 90s "$helper" --graphics-apply || status=$?
 fi
 
 restore_vt

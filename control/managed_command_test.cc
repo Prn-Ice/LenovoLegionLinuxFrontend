@@ -62,6 +62,7 @@ struct Manager {
   int output = -1, exit_status = 0, calls = 0, stops = 0, unrefs = 0;
   int input = -1;
   bool keep_input = false;
+  bool expect_self_exe = false;
   bool hold_start = false, reject_start = false, reject_unref = false;
   const char *start_error = "org.freedesktop.DBus.Error.InvalidArgs";
   bool keep_output = false, ignore_stop = false, status_read = false;
@@ -141,9 +142,10 @@ struct Manager {
 
   void Start(unsigned runtime = 10,
              legion_control::ManagedCommandStorage storage =
-                 legion_control::ManagedCommandStorage::none) {
+                 legion_control::ManagedCommandStorage::none,
+             const std::string &executable = "/trusted/backend") {
     operation = runner->Start(
-        "/trusted/backend", {"literal $HOME", "${PATH}", "a b", ""}, runtime,
+        executable, {"literal $HOME", "${PATH}", "a b", ""}, runtime,
         [this](legion_control::ManagedCommandResult value) {
           ++calls;
           result = std::move(value);
@@ -205,8 +207,15 @@ struct Manager {
             g_variant_get_handle(Property("StandardInputFileDescriptor", "h")),
             &error);
         g_assert_no_error(error);
-        char byte;
-        g_assert_cmpint(read(input, &byte, 1), ==, 0);
+        if (expect_self_exe) {
+          char magic[4] = {};
+          g_assert_cmpint(read(input, magic, 4), ==, 4);
+          g_assert_true(magic[0] == 0x7f && magic[1] == 'E' &&
+                        magic[2] == 'L' && magic[3] == 'F');
+        } else {
+          char byte;
+          g_assert_cmpint(read(input, &byte, 1), ==, 0);
+        }
       }
       g_assert_cmpint(
           g_variant_get_handle(Property("StandardErrorFileDescriptor", "h")),
@@ -683,17 +692,69 @@ void test_graphics_boot_setup_paths() {
   m.Start(10, legion_control::ManagedCommandStorage::graphicsBootSetup);
   m.Finish();
   g_assert_true(m.result.status == ManagedCommandStatus::success);
-  for (const auto &entry : std::map<std::string, std::string>{
-           {"StateDirectory", "legion-graphics"},
-           {"ConfigurationDirectory", "systemd/system.attached"}}) {
-    GVariant *paths = m.Property(entry.first.c_str(), "as");
-    g_assert_cmpuint(g_variant_n_children(paths), ==, 1);
-    const char *path;
-    g_variant_get_child(paths, 0, "&s", &path);
-    g_assert_cmpstr(path, ==, entry.second.c_str());
+  GVariant *state_paths = m.Property("StateDirectory", "as");
+  g_assert_cmpuint(g_variant_n_children(state_paths), ==, 1);
+  const char *state_path;
+  g_variant_get_child(state_paths, 0, "&s", &state_path);
+  g_assert_cmpstr(state_path, ==, "legion-graphics");
+
+  struct stat st{};
+  const bool is_nixos = lstat("/etc/NIXOS", &st) == 0;
+  GVariant *config_paths = m.Property("ConfigurationDirectory", "as");
+  if (is_nixos) {
+    g_assert_cmpuint(g_variant_n_children(config_paths), ==, 2);
+    const char *first, *second;
+    g_variant_get_child(config_paths, 0, "&s", &first);
+    g_variant_get_child(config_paths, 1, "&s", &second);
+    g_assert_cmpstr(first, ==, "systemd/system.attached");
+    g_assert_cmpstr(second, ==, "systemd/system-sleep");
+  } else {
+    g_assert_cmpuint(g_variant_n_children(config_paths), ==, 1);
+    const char *first;
+    g_variant_get_child(config_paths, 0, "&s", &first);
+    g_assert_cmpstr(first, ==, "systemd/system.attached");
+    if (stat("/usr/lib/systemd/system-sleep", &st) == 0 && S_ISDIR(st.st_mode)) {
+      GVariant *rw = m.Property("ReadWritePaths", "as");
+      bool found = false;
+      for (gsize i = 0; i < g_variant_n_children(rw); ++i) {
+        const char *path;
+        g_variant_get_child(rw, i, "&s", &path);
+        if (g_str_equal(path, "/usr/lib/systemd/system-sleep"))
+          found = true;
+      }
+      g_assert_true(found);
+    }
   }
   g_assert_cmpstr(g_variant_get_string(m.Property("ProtectSystem", "s"), nullptr),
                   ==, "strict");
+}
+
+void test_self_exec_passes_exe_fd() {
+  char lock_template[] = "/tmp/legion-lock-XXXXXX";
+  const int lock_fd = mkstemp(lock_template);
+  g_assert_cmpint(lock_fd, >=, 0);
+  close(lock_fd);
+  g_assert_cmpint(chmod(lock_template, 0600), ==, 0);
+
+  Manager m(lock_template);
+  m.expect_self_exe = true;
+  m.hold_start = true;
+  m.Start(10, legion_control::ManagedCommandStorage::graphicsState,
+          "/proc/self/fd/0");
+  until([&] { return !m.properties.empty(); });
+  // While the helper self-exec unit is active, the lock stays held by the
+  // manager process even though StandardInputFileDescriptor carries /proc/self/exe.
+  const int probe_fd = open(lock_template, O_RDWR);
+  g_assert_cmpint(probe_fd, >=, 0);
+  g_assert_cmpint(flock(probe_fd, LOCK_EX | LOCK_NB), ==, -1);
+  g_assert_cmpint(errno, ==, EWOULDBLOCK);
+  m.ReleaseStart();
+  m.Finish();
+  g_assert_true(m.result.status == ManagedCommandStatus::success);
+  // Once finished, the lock is released.
+  g_assert_cmpint(flock(probe_fd, LOCK_EX | LOCK_NB), ==, 0);
+  close(probe_fd);
+  unlink(lock_template);
 }
 
 void test_missing_cleanup_property(gconstpointer data) {
@@ -713,6 +774,8 @@ int main(int argc, char **argv) {
                   test_success_properties);
   g_test_add_func("/managed/graphics-boot-setup-paths",
                   test_graphics_boot_setup_paths);
+  g_test_add_func("/managed/self-exec-passes-exe-fd",
+                  test_self_exec_passes_exe_fd);
   g_test_add_func("/managed/helpers-share-operation-lock",
                   test_helpers_share_operation_lock);
   g_test_add_func("/managed/manager-retains-operation-lock",

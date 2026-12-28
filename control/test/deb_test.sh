@@ -28,6 +28,11 @@ boot_unit=/usr/lib/systemd/system/legion-graphics.service
 boot_link=/usr/lib/systemd/system/display-manager.service.wants/legion-graphics.service
 sleep_hook=/usr/lib/systemd/system-sleep/legion-graphics
 [[ -f $boot_unit && $(readlink "$boot_link") == ../legion-graphics.service && -x $sleep_hook ]]
+grep -F '/usr/lib/legion_frontend/libexec/legion-control-helper --graphics-apply' "$boot_unit"
+reject grep -F 'legion_cli' "$boot_unit"
+grep -F '/usr/lib/legion_frontend/libexec/legion-control-helper' "$sleep_hook"
+grep -F '--graphics-apply' "$sleep_hook"
+reject grep -F 'legion_cli' "$sleep_hook"
 without_package_boot_unit() {
   persistent_files | awk -F '\t' -v unit="$boot_unit" -v link="$boot_link" -v hook="$sleep_hook" \
     '$1 != unit && $1 != link && $1 != hook'

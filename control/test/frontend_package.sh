@@ -31,7 +31,11 @@ session_prepare app success
 session_send app connect
 session_send app authorize
 reject test -x /run/current-system/sw/bin/lsof
-session_send app switch-integrated-live
+helper_path=$(tr '\0' '\n' <"/proc/${app[helper]}/environ" | sed -n 's/^PATH=//p')
+PATH="$helper_path" command -v lsof >/dev/null
+# In this VM without firmware graphics modes, the helper handles the request
+# itself instead of returning NotSupported for a missing legion_cli subcommand.
+session_send app switch-integrated-live io.github.prnice.LegionControl1.Error.CommandFailed
 session_send app enable
 printf 'enabled\n' | diff - <(session_value app battery-conservation)
 session_send app disable
