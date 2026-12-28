@@ -27,7 +27,7 @@ The app starts its bundled control helper when you approve a privileged change; 
 sudo apt purge legion-linux-frontend
 ```
 
-If **Integrated graphics only** is active, switch back to **Hybrid** in the app before uninstalling, or run `sudo legion_cli graphics-mode set hybrid`.
+If **Integrated graphics only** is active, switch back to **Hybrid** in the app before uninstalling, or run `sudo /usr/lib/legion_frontend/libexec/legion-control-helper --graphics-set hybrid`.
 
 ## Build
 

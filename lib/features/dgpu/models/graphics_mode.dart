@@ -209,27 +209,21 @@ class GraphicsModeStatus extends Equatable {
       availableModes.contains(GraphicsMode.hybridIgpuOnly);
 
   static GraphicsModeStatus _parseStartupStatus(
-    Map<String, dynamic> decoded, {
-    List<GraphicsMode>? fallbackAvailableModes,
-    bool requireBootSupport = true,
-  }) {
+    Map<String, dynamic> decoded,
+  ) {
     final rawModes = decoded['available_modes'];
-    final List<GraphicsMode> availableModes;
-    if (rawModes is List) {
-      availableModes = rawModes.map(GraphicsMode.parse).toList(growable: false);
-    } else if (fallbackAvailableModes != null &&
-        fallbackAvailableModes.isNotEmpty) {
-      availableModes = List.unmodifiable(fallbackAvailableModes);
-    } else {
+    if (rawModes is! List) {
       throw const FormatException('Graphics status has invalid modes.');
     }
+    final availableModes = rawModes
+        .map(GraphicsMode.parse)
+        .toList(growable: false);
     final mode = GraphicsMode.parse(decoded['selected_mode']);
     final effective = DgpuTopology.parse(decoded['dgpu_state']);
     final expected = mode == GraphicsMode.hybridIgpuOnly
         ? DgpuTopology.detached
         : DgpuTopology.attached;
     final pending = decoded['pending_mode'];
-    final rawBootSupport = decoded['boot_support'];
     return GraphicsModeStatus(
       selectedMode: mode,
       effectiveState: effective,
@@ -243,34 +237,7 @@ class GraphicsModeStatus extends Equatable {
       reconciliationAttempts: null,
       pendingMode: pending == null ? null : GraphicsMode.parse(pending),
       supportsLiveSwitch: decoded['live_igpu_switch'] == true,
-      bootSupport: rawBootSupport == null && !requireBootSupport
-          ? null
-          : GraphicsBootSupport.parse(rawBootSupport),
-    );
-  }
-
-  /// Parses unversioned `legion_cli graphics-mode status` JSON combined with
-  /// lines from `legion_cli graphics-mode choices`.
-  static GraphicsModeStatus parseLegacyStatus(
-    String source,
-    List<GraphicsMode> availableModes,
-  ) {
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(source);
-    } on FormatException catch (error) {
-      throw FormatException('Invalid graphics status JSON: ${error.message}');
-    }
-    if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('Graphics status must be a JSON object.');
-    }
-    if (decoded.containsKey('schema_version')) {
-      return parse(source);
-    }
-    return _parseStartupStatus(
-      decoded,
-      fallbackAvailableModes: availableModes,
-      requireBootSupport: false,
+      bootSupport: GraphicsBootSupport.parse(decoded['boot_support']),
     );
   }
 

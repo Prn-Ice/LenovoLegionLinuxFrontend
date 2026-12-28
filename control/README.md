@@ -10,8 +10,9 @@ the Flutter desktop app.
   `executable_snapshot.*` verify the caller and helper binary before accepting
   commands.
 - **Allow-list and command execution:** `control_commands.*`,
-  `managed_command.*`, `control_dispatch.*`, `control_protocol.h` validate and
-  run allow-listed hardware actions.
+  `graphics_mode.*`, `managed_command.*`, `control_dispatch.*`,
+  `control_protocol.h` validate and run allow-listed hardware actions and
+  graphics-mode orchestration.
 - **Session and lifetime:** `helper_bootstrap.cc`, `helper_cli.*`,
   `control_session.*`, `helper_lifetime.*`, `helper_cleanup.cc` manage helper
   startup, the control socket, and process cleanup.

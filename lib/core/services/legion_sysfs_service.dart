@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:equatable/equatable.dart';
 
 import '../../features/dashboard/models/system_status.dart';
+import '../../features/dgpu/models/graphics_mode.dart';
 import '../../features/fans/models/fan_curve.dart';
 import '../../features/power/models/power_mode.dart';
 import '../models/cpu_policy_snapshot.dart';
@@ -707,6 +708,319 @@ class LegionSysfsService {
 
   Future<bool?> readHybridMode() async {
     return _readLegionBoolFile('gsync');
+  }
+
+  static const String _defaultGraphicsStateDir = '/var/lib/legion-graphics';
+  static const String _defaultLocalUnitsDir = '/etc/systemd/system.attached';
+  static const List<String> _defaultSystemUnitsDirs = [
+    '/etc/systemd/system',
+    '/usr/local/lib/systemd/system',
+    '/usr/lib/systemd/system',
+    '/lib/systemd/system',
+  ];
+  static const String _defaultSystemdRuntimeDir = '/run/systemd/system';
+  static const String _defaultBootPath =
+      '/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin';
+  static const String _graphicsUnitName = 'legion-graphics.service';
+  static const List<String> _graphicsUnitOwners = [
+    '# Managed by legion-control-helper graphics boot-support.',
+    '# Managed by legion_cli graphics-mode boot-support.',
+    '# Installed by legion_cli for AppImage graphics boot support.',
+  ];
+
+  /// Reads graphics-mode state, PCI dGPU topology, boot-support unit links,
+  /// and pending/default policies directly without calling `legion_cli`.
+  ///
+  /// Returns `null` when the firmware exposes neither `gsync` nor `igpumode`.
+  /// Throws [FormatException] when an advertised `igpumode` value is invalid so
+  /// callers fail closed.
+  Future<GraphicsModeStatus?> readGraphicsModeStatus({
+    String stateDir = _defaultGraphicsStateDir,
+    String localUnitsDir = _defaultLocalUnitsDir,
+    List<String> systemUnitsDirs = _defaultSystemUnitsDirs,
+    String systemdRuntimeDir = _defaultSystemdRuntimeDir,
+    String bootPath = _defaultBootPath,
+  }) async {
+    final mux = await _supportsLegionAttribute('gsync');
+    final policy = await _supportsLegionAttribute('igpumode');
+    final availableModes = <GraphicsMode>[
+      if (policy) ...[
+        GraphicsMode.hybrid,
+        GraphicsMode.hybridIgpuOnly,
+        GraphicsMode.hybridAuto,
+      ] else if (mux)
+        GraphicsMode.hybrid,
+      if (mux) GraphicsMode.discrete,
+    ];
+    if (availableModes.isEmpty) return null;
+
+    GraphicsMode selectedMode;
+    final gsync = mux ? await _readLegionAttribute('gsync') : null;
+    if (availableModes.contains(GraphicsMode.discrete) && gsync == '0') {
+      selectedMode = GraphicsMode.discrete;
+    } else if (!availableModes.contains(GraphicsMode.hybridIgpuOnly)) {
+      selectedMode = GraphicsMode.hybrid;
+    } else {
+      final rawIgpuMode = await _readLegionAttribute('igpumode');
+      final parsed = rawIgpuMode == null ? null : int.tryParse(rawIgpuMode);
+      selectedMode = switch (parsed) {
+        0 => GraphicsMode.hybrid,
+        1 => GraphicsMode.hybridIgpuOnly,
+        2 => GraphicsMode.hybridAuto,
+        _ => throw FormatException(
+          'Unknown firmware iGPU mode: ${rawIgpuMode ?? '(missing)'}',
+        ),
+      };
+    }
+
+    final effectiveState = await _readNvidiaDgpuTopology();
+    final expectedState = selectedMode == GraphicsMode.hybridIgpuOnly
+        ? DgpuTopology.detached
+        : DgpuTopology.attached;
+
+    final productName = await _readTrimmedFile(
+      '${_sys(_dmiPath)}/product_name',
+    );
+    final biosVersion = await _readTrimmedFile(
+      '${_sys(_dmiPath)}/bios_version',
+    );
+    final supportsIgpuDisconnect =
+        productName == '82Y4' &&
+        biosVersion != null &&
+        biosVersion.startsWith('M1CN') &&
+        policy;
+
+    final pendingFile = File('$stateDir/igpu-only-request');
+    final pendingMode =
+        await pendingFile.exists() ? GraphicsMode.hybridIgpuOnly : null;
+    final bootDefault = await _readTrimmedFile('$stateDir/boot-default');
+    final alwaysStartIgpuOnly =
+        bootDefault == GraphicsMode.hybridIgpuOnly.wireValue;
+
+    final enabledUnitLinks = await _enabledGraphicsUnitLinks(
+      systemUnitsDirs: systemUnitsDirs,
+      localUnitsDir: localUnitsDir,
+    );
+    final localUnitPath = '$localUnitsDir/$_graphicsUnitName';
+    final localWantsLink =
+        '$localUnitsDir/display-manager.service.wants/$_graphicsUnitName';
+    final appImageEnabled =
+        await _hasGraphicsUnitOwner(localUnitPath) &&
+        await _isEnabledUnitLink(localWantsLink);
+
+    final hasSystemd = await Directory(systemdRuntimeDir).exists();
+    final hasLsof = await _graphicsBootHasLsof(
+      enabledUnitLinks: enabledUnitLinks,
+      bootPath: bootPath,
+    );
+    final setupUnavailable = !supportsIgpuDisconnect
+        ? GraphicsBootSetupUnavailable.unsupportedModel
+        : !hasSystemd
+        ? GraphicsBootSetupUnavailable.missingSystemd
+        : !hasLsof
+        ? GraphicsBootSetupUnavailable.missingLsof
+        : null;
+
+    return GraphicsModeStatus(
+      selectedMode: selectedMode,
+      effectiveState: effectiveState,
+      expectedState: expectedState,
+      reconciliation: effectiveState == expectedState
+          ? GraphicsReconciliation.settled
+          : GraphicsReconciliation.needed,
+      clientInspectionComplete: false,
+      activeClients: const [],
+      availableModes: List.unmodifiable(availableModes),
+      reconciliationAttempts: null,
+      pendingMode: pendingMode,
+      supportsLiveSwitch: supportsIgpuDisconnect,
+      bootSupport: GraphicsBootSupport(
+        enabled: supportsIgpuDisconnect && hasSystemd && enabledUnitLinks.isNotEmpty,
+        appImageEnabled: appImageEnabled,
+        setupUnavailable: setupUnavailable,
+        alwaysStartIgpuOnly: alwaysStartIgpuOnly,
+      ),
+    );
+  }
+
+  Future<bool> _supportsLegionAttribute(String attribute) async {
+    for (final root in _legionPlatformRoots) {
+      final raw = await _readTrimmedFile('$root/issupport$attribute');
+      if (raw == null) continue;
+      final flag = int.tryParse(raw);
+      if (flag == null || flag <= 0) return false;
+      return await File('$root/$attribute').exists();
+    }
+    return false;
+  }
+
+  Future<String?> _readLegionAttribute(String attribute) async {
+    for (final path in _legionPaths(attribute)) {
+      final value = await _readTrimmedFile(path);
+      if (value != null) return value;
+    }
+    return null;
+  }
+
+  Future<DgpuTopology> _readNvidiaDgpuTopology() async {
+    final devicesDir = Directory(_sys('/sys/bus/pci/devices'));
+    if (!await devicesDir.exists()) return DgpuTopology.detached;
+    final functions = <Directory>[];
+    try {
+      await for (final entity in devicesDir.list(followLinks: false)) {
+        final vendor = await _readTrimmedFile('${entity.path}/vendor');
+        if (vendor == '0x10de') {
+          functions.add(Directory(entity.path));
+        }
+      }
+    } on FileSystemException {
+      return DgpuTopology.unknown;
+    }
+    if (functions.isEmpty) return DgpuTopology.detached;
+    var hasDisplay = false;
+    var allBound = true;
+    for (final device in functions) {
+      final devClass = await _readTrimmedFile('${device.path}/class');
+      if (devClass != null && devClass.startsWith('0x03')) {
+        hasDisplay = true;
+      }
+      final driverType = await FileSystemEntity.type(
+        '${device.path}/driver',
+        followLinks: false,
+      );
+      if (driverType != FileSystemEntityType.link) {
+        allBound = false;
+      }
+    }
+    return hasDisplay && allBound
+        ? DgpuTopology.attached
+        : DgpuTopology.partial;
+  }
+
+  Future<List<String>> _enabledGraphicsUnitLinks({
+    required List<String> systemUnitsDirs,
+    required String localUnitsDir,
+  }) async {
+    final links = <String>[];
+    for (final dir in [...systemUnitsDirs, localUnitsDir]) {
+      final link = '$dir/display-manager.service.wants/$_graphicsUnitName';
+      if (await _isEnabledUnitLink(link)) links.add(link);
+    }
+    return links;
+  }
+
+  Future<bool> _isEnabledUnitLink(String path) async {
+    final linkType = await FileSystemEntity.type(path, followLinks: false);
+    if (linkType != FileSystemEntityType.link) return false;
+    final targetType = await FileSystemEntity.type(path, followLinks: true);
+    return targetType == FileSystemEntityType.file;
+  }
+
+  Future<bool> _hasGraphicsUnitOwner(String path) async {
+    final type = await FileSystemEntity.type(path, followLinks: false);
+    if (type != FileSystemEntityType.file) return false;
+    try {
+      final text = await File(path).readAsString();
+      final firstLine = text.split('\n').first.trimRight();
+      return _graphicsUnitOwners.contains(firstLine);
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  Future<bool> _graphicsBootHasLsof({
+    required List<String> enabledUnitLinks,
+    required String bootPath,
+  }) async {
+    if (enabledUnitLinks.isEmpty) {
+      return _hasExecutableInPath('lsof', bootPath);
+    }
+    for (final link in enabledUnitLinks) {
+      final unitPath = await _parseGraphicsUnitPath(link, bootPath);
+      if (await _hasExecutableInPath('lsof', unitPath)) return true;
+    }
+    return false;
+  }
+
+  Future<String> _parseGraphicsUnitPath(
+    String unitFile,
+    String fallback,
+  ) async {
+    String text;
+    try {
+      text = await File(unitFile).readAsString();
+    } on FileSystemException {
+      return fallback;
+    }
+    var inService = false;
+    String? configured;
+    for (final rawLine in text.split('\n')) {
+      final line = rawLine.trim();
+      if (line.isEmpty || line.startsWith('#') || line.startsWith(';')) continue;
+      if (line.startsWith('[') && line.endsWith(']')) {
+        inService = line == '[Service]';
+        continue;
+      }
+      if (!inService || !line.startsWith('Environment=')) continue;
+      final value = line.substring('Environment='.length).trim();
+      if (value.isEmpty) {
+        configured = null;
+        continue;
+      }
+      for (final token in _splitUnitEnvironment(value)) {
+        if (token.startsWith('PATH=')) {
+          configured = token.substring('PATH='.length);
+        }
+      }
+    }
+    return configured == null || configured.isEmpty ? fallback : configured;
+  }
+
+  static List<String> _splitUnitEnvironment(String value) {
+    final tokens = <String>[];
+    final current = StringBuffer();
+    String? quote;
+    for (var i = 0; i < value.length; i++) {
+      final ch = value[i];
+      if (ch == r'\' && quote != "'" && i + 1 < value.length) {
+        current.write(value[++i]);
+      } else if (quote != null) {
+        if (ch == quote) {
+          quote = null;
+        } else {
+          current.write(ch);
+        }
+      } else if (ch == '"' || ch == "'") {
+        quote = ch;
+      } else if (ch.trim().isEmpty) {
+        if (current.isNotEmpty) {
+          tokens.add(current.toString());
+          current.clear();
+        }
+      } else {
+        current.write(ch);
+      }
+    }
+    if (current.isNotEmpty) tokens.add(current.toString());
+    return tokens;
+  }
+
+  Future<bool> _hasExecutableInPath(String name, String searchPath) async {
+    const executeBits = 0x49;
+    for (final dir in searchPath.split(':')) {
+      if (dir.isEmpty) continue;
+      final candidate = '$dir/$name';
+      try {
+        final stat = await FileStat.stat(candidate);
+        if (stat.type == FileSystemEntityType.file &&
+            (stat.mode & executeBits) != 0) {
+          return true;
+        }
+      } on FileSystemException {
+        continue;
+      }
+    }
+    return false;
   }
 
   Future<bool?> readOverdriveMode() async {

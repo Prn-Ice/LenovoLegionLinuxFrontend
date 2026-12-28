@@ -16,7 +16,7 @@ security.polkit.enable = true;
 environment.systemPackages = [ pkgs.lenovo-legion ];
 ```
 
-To uninstall, remove the module and rebuild. If no other package manages graphics boot support, run `sudo legion_cli graphics-mode boot-support cleanup` to clear any pending switch.
+To uninstall, remove the module and rebuild. If no other package manages graphics boot support, clear any pending or default policy with `sudo rm -f /var/lib/legion-graphics/igpu-only-request /var/lib/legion-graphics/boot-default`.
 
 ## Local AppImage
 

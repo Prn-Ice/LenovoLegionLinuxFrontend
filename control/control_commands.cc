@@ -145,8 +145,7 @@ Command PresetCommand(const std::string &preset) {
 }
 
 // Every command that host CLI qualification expects the installed
-// legion_cli --help output to advertise. graphics-mode is detected as an
-// optional command so upstream legion_cli works for all other controls.
+// legion_cli --help output to advertise.
 std::vector<std::string> InteractiveCliCommands() {
   std::vector<std::string> commands = {"set-feature",
                                        "boot-logo",
@@ -189,11 +188,19 @@ bool ValidateGraphicsMode(const std::string &mode, std::string *error) {
 }
 
 Command GraphicsModeCommand(const std::string &mode) {
-  return {{"--donotexpecthwmon", "graphics-mode", "set", mode}};
+  return {{"--graphics-set", mode}};
+}
+
+Command SwitchIntegratedLiveCommand() {
+  return {{"--graphics-switch-integrated-live"}};
+}
+
+Command GraphicsBootSupportCommand(bool enabled) {
+  return {{"--graphics-boot-support", enabled ? "enable" : "disable"}};
 }
 
 Command AlwaysStartIntegratedCommand(bool enabled) {
-  return {{"--donotexpecthwmon", "graphics-mode", "boot-default",
+  return {{"--graphics-boot-default",
            enabled ? "hybrid-igpu-only" : "keep"}};
 }
 

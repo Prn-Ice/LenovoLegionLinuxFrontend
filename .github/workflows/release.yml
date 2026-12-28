@@ -80,7 +80,7 @@ jobs:
           cmake --build build/native --parallel 2 --target \
             package_power_sampler_test control_commands_test managed_command_test \
             executable_snapshot_test helper_lifetime_test control_peer_test \
-            trusted_executable_test helper_cli_test \
+            trusted_executable_test helper_cli_test graphics_mode_test \
             control_probe legion_control_helper
           ctest --test-dir build/native --output-on-failure --no-tests=error
           dart run tool/diagnostics/probe_control.dart --helper build/native/control_probe

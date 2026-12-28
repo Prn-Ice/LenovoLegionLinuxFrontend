@@ -17,10 +17,13 @@
 #ifdef LEGION_HELPER_TEST
 #include "test/test_vm_guard.h"
 #endif
+#include "control_commands.h"
 #include "control_session.h"
+#include "graphics_mode.h"
 #include "helper_unit.h"
 #include "trusted_executable.h"
 
+#include <atomic>
 #include <cerrno>
 #include <climits>
 #include <cstdio>
@@ -39,6 +42,58 @@
 #include <unistd.h>
 
 namespace {
+std::atomic<bool> g_graphics_cancelled{false};
+
+void HandleGraphicsCancel(int) { g_graphics_cancelled.store(true); }
+
+int RunGraphicsCommand(const std::string &flag, const std::string &argument) {
+  if (getuid() != 0 || geteuid() != 0)
+    return 2;
+  legion_control::GraphicsResult result;
+  if (flag == "--graphics-set") {
+    std::string error;
+    if (!legion_control::ValidateGraphicsMode(argument, &error)) {
+      fprintf(stderr, "%s\n", error.c_str());
+      return 2;
+    }
+    result = legion_control::SetGraphicsMode(argument);
+  } else if (flag == "--graphics-switch-integrated-live") {
+    g_graphics_cancelled.store(false);
+    signal(SIGTERM, HandleGraphicsCancel);
+    legion_control::GraphicsPaths paths;
+    paths.cancel_flag = &g_graphics_cancelled;
+    result = legion_control::SwitchIntegratedLive(paths);
+  } else if (flag == "--graphics-apply") {
+    result = legion_control::ApplyGraphicsMode();
+  } else if (flag == "--graphics-boot-support") {
+    legion_control::GraphicsBootAction action;
+    if (argument == "enable")
+      action = legion_control::GraphicsBootAction::kEnable;
+    else if (argument == "disable")
+      action = legion_control::GraphicsBootAction::kDisable;
+    else if (argument == "cleanup")
+      action = legion_control::GraphicsBootAction::kCleanup;
+    else
+      return 2;
+    result = legion_control::ConfigureGraphicsBootSupport(action);
+  } else if (flag == "--graphics-boot-default") {
+    if (argument == "hybrid-igpu-only")
+      result = legion_control::SetGraphicsBootDefault(true);
+    else if (argument == "keep")
+      result = legion_control::SetGraphicsBootDefault(false);
+    else
+      return 2;
+  } else {
+    return 2;
+  }
+  if (!result.message.empty()) {
+    FILE *stream = result.exit_code == 0 ? stdout : stderr;
+    fprintf(stream, "%s\n", result.message.c_str());
+    fflush(stream);
+  }
+  return result.exit_code;
+}
+
 #ifdef LEGION_HELPER_TEST
 constexpr bool test_build = true;
 constexpr char unit_prefix[] = "legion-bootstrap-probe-";
@@ -688,6 +743,13 @@ int main(int argc, char **argv) {
     puts("Legion control cleanup complete.");
     return 0;
   }
+  if (argc == 2 && (std::string(argv[1]) == "--graphics-apply" ||
+                    std::string(argv[1]) == "--graphics-switch-integrated-live"))
+    return RunGraphicsCommand(argv[1], {});
+  if (argc == 3 && (std::string(argv[1]) == "--graphics-set" ||
+                    std::string(argv[1]) == "--graphics-boot-support" ||
+                    std::string(argv[1]) == "--graphics-boot-default"))
+    return RunGraphicsCommand(argv[1], argv[2]);
   // The control helper receives the app pid, app uid, and its unit name from
   // systemd. It validates all three before it reads the lifetime pipe.
   if (argc == 5 && (std::string(argv[1]) == "--control-helper" ||

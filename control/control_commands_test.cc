@@ -141,8 +141,7 @@ static void test_graphics_modes() {
     std::string error;
     g_assert_true(ValidateGraphicsMode(mode, &error));
     const auto command = GraphicsModeCommand(mode).argv;
-    const std::vector<std::string> expected = {
-        "--donotexpecthwmon", "graphics-mode", "set", mode};
+    const std::vector<std::string> expected = {"--graphics-set", mode};
     g_assert_true(command == expected);
   }
 
@@ -152,15 +151,27 @@ static void test_graphics_modes() {
     g_assert_cmpstr(error.c_str(), ==, "unsupported graphics mode");
   }
 
+  const std::vector<std::string> expected_live = {
+      "--graphics-switch-integrated-live"};
+  g_assert_true(SwitchIntegratedLiveCommand().argv == expected_live);
+
+  const std::vector<std::string> expected_boot_enable = {
+      "--graphics-boot-support", "enable"};
+  g_assert_true(GraphicsBootSupportCommand(true).argv == expected_boot_enable);
+
+  const std::vector<std::string> expected_boot_disable = {
+      "--graphics-boot-support", "disable"};
+  g_assert_true(GraphicsBootSupportCommand(false).argv ==
+                expected_boot_disable);
+
   const auto enable_boot_default = AlwaysStartIntegratedCommand(true).argv;
   const std::vector<std::string> expected_enable = {
-      "--donotexpecthwmon", "graphics-mode", "boot-default",
-      "hybrid-igpu-only"};
+      "--graphics-boot-default", "hybrid-igpu-only"};
   g_assert_true(enable_boot_default == expected_enable);
 
   const auto disable_boot_default = AlwaysStartIntegratedCommand(false).argv;
   const std::vector<std::string> expected_disable = {
-      "--donotexpecthwmon", "graphics-mode", "boot-default", "keep"};
+      "--graphics-boot-default", "keep"};
   g_assert_true(disable_boot_default == expected_disable);
 
   g_assert_true(ClassifyGraphicsExit(0) == GraphicsExit::kSuccess);

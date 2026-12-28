@@ -6,6 +6,7 @@ import '../../../core/models/gpu_process.dart';
 import '../../../core/models/gpu_process_scan.dart';
 import '../../../core/services/drm_process_service.dart';
 import '../../../core/services/legion_frontend_bridge_service.dart';
+import '../../../core/services/legion_sysfs_service.dart';
 import '../models/dgpu_snapshot.dart';
 import '../models/graphics_mode.dart';
 
@@ -22,21 +23,27 @@ class DgpuRepositoryException extends AppFailure {
 class DgpuRepository extends PrivilegedRepository {
   DgpuRepository({
     required super.bridgeService,
+    LegionSysfsService? sysfsService,
     this.findPciAddress,
     this.readRuntimeStatus,
     this.queryComputeProcesses,
     this.queryPciName,
     Future<GpuProcessScan?> Function(String pciAddress)? readOpenDevices,
+    Future<GraphicsModeStatus?> Function()? readGraphicsModeStatus,
   }) : _readOpenDevices =
-           readOpenDevices ?? DrmProcessService().readOpenDevices;
+           readOpenDevices ?? DrmProcessService().readOpenDevices,
+       _readGraphicsModeStatus =
+           readGraphicsModeStatus ??
+           (sysfsService ?? LegionSysfsService()).readGraphicsModeStatus;
 
-  /// Callbacks replace PCI and process reads in hardware-free tests.
-  /// Omitted callbacks use the sysfs and process readers below.
+  /// Callbacks replace PCI, graphics-mode, and process reads in hardware-free
+  /// tests. Omitted callbacks use the sysfs and process readers directly.
   final Future<String?> Function()? findPciAddress;
   final Future<bool?> Function(String path)? readRuntimeStatus;
   final Future<List<GpuProcess>> Function()? queryComputeProcesses;
   final Future<String?> Function(String pciAddress)? queryPciName;
   final Future<GpuProcessScan?> Function(String pciAddress) _readOpenDevices;
+  final Future<GraphicsModeStatus?> Function() _readGraphicsModeStatus;
 
   @override
   Exception wrapBridgeError(AppFailure failure) => DgpuRepositoryException(
@@ -68,48 +75,14 @@ class DgpuRepository extends PrivilegedRepository {
     bool required = false,
   }) async {
     try {
-      final result = await bridgeService.runCommand(
-        method: 'graphics_mode.status',
-        args: const ['graphics-mode', 'status', '--json'],
-        timeout: const Duration(seconds: 8),
-        detectUnavailableResponse: false,
-      );
-      if (result.ok) {
-        return GraphicsModeStatus.parse(result.stdout);
+      final status = await _readGraphicsModeStatus();
+      if (status == null && required) {
+        throw const DgpuRepositoryException(
+          'Graphics mode and NVIDIA GPU status could not be reloaded after the '
+          'mode request.',
+        );
       }
-
-      // Older legion_cli builds output JSON from `graphics-mode status` without
-      // `--json` and list supported modes through `graphics-mode choices`.
-      final legacyStatus = await bridgeService.runCommand(
-        method: 'graphics_mode.status',
-        args: const ['graphics-mode', 'status'],
-        timeout: const Duration(seconds: 8),
-        detectUnavailableResponse: false,
-      );
-      if (!legacyStatus.ok) {
-        if (required) {
-          throw DgpuRepositoryException(
-            'Graphics mode and NVIDIA GPU status could not be reloaded after the '
-            'mode request. Backend output: ${result.stderr}',
-          );
-        }
-        return null;
-      }
-      final choicesResult = await bridgeService.runCommand(
-        method: 'graphics_mode.choices',
-        args: const ['graphics-mode', 'choices'],
-        timeout: const Duration(seconds: 8),
-        detectUnavailableResponse: false,
-      );
-      final availableModes = <GraphicsMode>[
-        if (choicesResult.ok)
-          for (final line in choicesResult.stdout.split('\n'))
-            if (line.trim().isNotEmpty) GraphicsMode.parse(line.trim()),
-      ];
-      return GraphicsModeStatus.parseLegacyStatus(
-        legacyStatus.stdout,
-        availableModes,
-      );
+      return status;
     } on DgpuRepositoryException {
       rethrow;
     } catch (error) {

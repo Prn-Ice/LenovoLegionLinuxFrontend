@@ -241,7 +241,7 @@ int RunControlSession(pid_t client_pid, uid_t client_uid,
         legion_control::CreateManagedCommandRunner(manager, parent_unit);
     if (!legion_control::QualifyHelperCli(
             session.control.runner, session.control.cli_path, STDIN_FILENO,
-            launcher_pidfd, &error, &session.control.supports_graphics_mode)) {
+            launcher_pidfd, &error)) {
       printf("CONTROL_SETUP_ERROR %s\n",
              error ? error->message : "CLI qualification failed");
       fflush(stdout);

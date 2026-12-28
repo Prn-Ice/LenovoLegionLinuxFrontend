@@ -75,7 +75,13 @@
                 *) exit 0 ;;
               esac
             fi
-            igpumode_path="''${LEGION_IGPUMODE_PATH:-/sys/devices/platform/legion/igpumode}"
+            if [ -n "''${LEGION_IGPUMODE_PATH:-}" ]; then
+              igpumode_path="$LEGION_IGPUMODE_PATH"
+            elif [ -e /sys/module/legion_laptop/drivers/platform:legion/legion/igpumode ]; then
+              igpumode_path=/sys/module/legion_laptop/drivers/platform:legion/legion/igpumode
+            else
+              igpumode_path=/sys/module/legion_laptop/drivers/platform:legion/PNP0C09:00/igpumode
+            fi
             [ -e "$igpumode_path" ] || exit 0
             export PATH="''${LEGION_SLEEP_PATH:-${pkgs.lsof}/bin:${pkgs.kbd}/bin:${pkgs.systemd}/bin:/run/current-system/sw/bin:${pkgs.coreutils}/bin}"
             pci_devices_dir="''${LEGION_PCI_DEVICES_DIR:-/sys/bus/pci/devices}"
@@ -161,9 +167,10 @@
             esac
 
             status=0
-            if /run/current-system/sw/bin/legion_cli graphics-mode apply --help >/dev/null 2>&1; then
+            helper="''${LEGION_GRAPHICS_HELPER:-${frontend}/app/legion-linux-frontend/libexec/legion-control-helper}"
+            if [ -x "$helper" ]; then
               LEGION_GRAPHICS_APPLY_TRIGGER=resume ${pkgs.coreutils}/bin/timeout --kill-after=5s 90s \
-                /run/current-system/sw/bin/legion_cli graphics-mode apply || status=$?
+                "$helper" --graphics-apply || status=$?
             fi
 
             restore_vt
@@ -189,13 +196,15 @@
             wantedBy = [ "display-manager.service" ];
             path = [ pkgs.lsof ];
             restartIfChanged = false;
-            unitConfig.ConditionPathExists = "/sys/devices/platform/legion/igpumode";
+            unitConfig.ConditionPathExists = [
+              "|/sys/module/legion_laptop/drivers/platform:legion/legion/igpumode"
+              "|/sys/module/legion_laptop/drivers/platform:legion/PNP0C09:00/igpumode"
+            ];
             serviceConfig = {
               Type = "oneshot";
               RemainAfterExit = true;
               Environment = "LEGION_GRAPHICS_APPLY_TRIGGER=boot";
-              ExecCondition = "${pkgs.runtimeShell} -c '/run/current-system/sw/bin/legion_cli graphics-mode apply --help >/dev/null 2>&1'";
-              ExecStart = "/run/current-system/sw/bin/legion_cli graphics-mode apply";
+              ExecStart = "${frontend}/app/legion-linux-frontend/libexec/legion-control-helper --graphics-apply";
               TimeoutStartSec = "90s";
             };
           };
